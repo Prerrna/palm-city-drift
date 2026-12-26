@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.zip
+.playwright-mcp/
+test-results/
+.claude/
+UPLOAD_TO_CRAZYGAMES/
+.DS_Store
+*.log
