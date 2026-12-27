@@ -52,48 +52,63 @@ class SoundManagerImpl {
         data[i] = Math.random() * 2 - 1;
       }
 
-      // Rich multi-oscillator engine synth
+      // Rich warm sports-car engine synth (dual detuned chorus + deep sub-rumble, zero harsh buzz!)
       this.engineFilter = this.ctx.createBiquadFilter();
       this.engineFilter.type = 'lowpass';
-      this.engineFilter.frequency.value = 420;
-      this.engineFilter.Q.value = 3.2;
+      this.engineFilter.frequency.value = 280;
+      this.engineFilter.Q.value = 1.8;
 
       this.engineGain = this.ctx.createGain();
       this.engineGain.gain.value = 0;
 
       this.engineOsc = this.ctx.createOscillator();
       this.engineOsc.type = 'sawtooth';
-      this.engineOsc.frequency.value = 60;
+      this.engineOsc.frequency.value = 54;
+      const oscGain = this.ctx.createGain();
+      oscGain.gain.value = 0.28;
+
+      this.engineOsc2 = this.ctx.createOscillator();
+      this.engineOsc2.type = 'sawtooth';
+      this.engineOsc2.frequency.value = 54.9; // gentle dual-bank exhaust detune
+      const osc2Gain = this.ctx.createGain();
+      osc2Gain.gain.value = 0.24;
 
       this.engineSub = this.ctx.createOscillator();
-      this.engineSub.type = 'triangle';
-      this.engineSub.frequency.value = 30;
+      this.engineSub.type = 'sine';
+      this.engineSub.frequency.value = 27;
+      const subGain = this.ctx.createGain();
+      subGain.gain.value = 0.65;
 
       this.engineHarm = this.ctx.createOscillator();
-      this.engineHarm.type = 'square';
-      this.engineHarm.frequency.value = 120;
+      this.engineHarm.type = 'triangle';
+      this.engineHarm.frequency.value = 108;
       const harmGain = this.ctx.createGain();
-      harmGain.gain.value = 0.22;
+      harmGain.gain.value = 0.14;
 
-      this.engineOsc.connect(this.engineFilter);
-      this.engineSub.connect(this.engineFilter);
+      this.engineOsc.connect(oscGain);
+      oscGain.connect(this.engineFilter);
+      this.engineOsc2.connect(osc2Gain);
+      osc2Gain.connect(this.engineFilter);
+      this.engineSub.connect(subGain);
+      subGain.connect(this.engineFilter);
       this.engineHarm.connect(harmGain);
       harmGain.connect(this.engineFilter);
       this.engineFilter.connect(this.engineGain);
       this.engineGain.connect(this.master);
       this.engineOsc.start();
+      this.engineOsc2.start();
       this.engineSub.start();
       this.engineHarm.start();
 
-      // Tire screech noise loop
+      // Gentle tire screech noise loop
       this.driftSource = this.ctx.createBufferSource();
       this.driftSource.buffer = this.noiseBuffer;
       this.driftSource.loop = true;
 
       this.driftFilter = this.ctx.createBiquadFilter();
       this.driftFilter.type = 'bandpass';
-      this.driftFilter.frequency.value = 1450;
-      this.driftFilter.Q.value = 4.6;
+      this.driftFilter.frequency.value = 1280;
+      this.driftFilter.Q.value = 3.2;
 
       this.driftGain = this.ctx.createGain();
       this.driftGain.gain.value = 0;
@@ -140,27 +155,28 @@ class SoundManagerImpl {
     const r = this.currentSpeedRatio;
     const gear = this.getGearFromRatio(r);
 
-    // Sawtooth RPM cycle across virtual gears
+    // Realistic smooth dual-bank engine RPM across virtual gears
     const gearSpan = 1 / 4.5;
     const gearProg = Math.min(1, ((r - (gear - 1) * gearSpan) / gearSpan));
-    const rpmPitch = (62 + gear * 14 + gearProg * 84 + (isBoosting ? 46 : 0)) * (this.enginePitchMult || 1.0);
+    const rpmPitch = (48 + gear * 11 + gearProg * 58 + (isBoosting ? 28 : 0)) * (this.enginePitchMult || 1.0);
 
-    // Subtle gear-shift exhaust pop / backfire crackle
-    if (gear > this.lastGear && r > 0.28) {
+    // Subtle soft upshift pop
+    if (gear > this.lastGear && r > 0.34) {
       this.playBackfire();
     }
     this.lastGear = gear;
 
-    this.engineOsc.frequency.setTargetAtTime(rpmPitch, now, 0.035);
-    this.engineSub.frequency.setTargetAtTime(rpmPitch * 0.5, now, 0.035);
-    this.engineHarm.frequency.setTargetAtTime(rpmPitch * 1.5, now, 0.035);
-    this.engineFilter.frequency.setTargetAtTime(420 + r * 920 + (isBoosting ? 650 : 0), now, 0.05);
-    this.engineGain.gain.setTargetAtTime(0.13 + r * 0.14 + (isBoosting ? 0.08 : 0), now, 0.05);
+    this.engineOsc.frequency.setTargetAtTime(rpmPitch, now, 0.055);
+    if (this.engineOsc2) this.engineOsc2.frequency.setTargetAtTime(rpmPitch * 1.014, now, 0.055);
+    this.engineSub.frequency.setTargetAtTime(rpmPitch * 0.5, now, 0.055);
+    this.engineHarm.frequency.setTargetAtTime(rpmPitch * 2.0, now, 0.055);
+    this.engineFilter.frequency.setTargetAtTime(240 + r * 540 + (isBoosting ? 360 : 0), now, 0.07);
+    this.engineGain.gain.setTargetAtTime(0.08 + r * 0.14 + (isBoosting ? 0.06 : 0), now, 0.07);
 
-    const driftVol = isDrifting && r > 0.22 ? Math.min(0.22, r * 0.18) : 0;
-    this.driftGain.gain.setTargetAtTime(driftVol, now, 0.04);
+    const driftVol = isDrifting && r > 0.24 ? Math.min(0.14, r * 0.12) : 0;
+    this.driftGain.gain.setTargetAtTime(driftVol, now, 0.05);
     if (driftVol > 0) {
-      this.driftFilter.frequency.setTargetAtTime(1180 + r * 640, now, 0.05);
+      this.driftFilter.frequency.setTargetAtTime(1060 + r * 420, now, 0.06);
     }
   }
 
@@ -300,47 +316,56 @@ class SoundManagerImpl {
   startMusic() {
     if (this.musicActive) return;
     this.musicActive = true;
-    // Driving outrun / synthwave 16-step sequence (A minor -> F -> C -> G feel)
-    const bassSeq = [
-      55, 55, 110, 55, 55, 55, 110, 55,
-      43.65, 43.65, 87.3, 43.65, 49, 49, 98, 49
+    // Slow, chill 78 BPM night-drive lo-fi synthwave progression (Am7 -> Fmaj7 -> Cmaj7 -> G6)
+    const chords = [
+      [220.0, 261.63, 329.63, 392.0], // Am7
+      [174.61, 220.0, 261.63, 329.63], // Fmaj7
+      [196.0, 246.94, 293.66, 392.0], // G/C warm
+      [164.81, 246.94, 293.66, 329.63] // Em7
     ];
-    const arpSeq = [
-      440, 523.25, 659.25, 523.25, 440, 523.25, 659.25, 783.99,
-      349.23, 440, 523.25, 440, 392, 493.88, 587.33, 659.25
+    const bassNotes = [55.0, 43.65, 65.41, 49.0];
+    const melody = [
+      440, null, 523.25, null, 493.88, null, 392.0, null,
+      349.23, null, 440.0, null, 392.0, null, 329.63, null
     ];
 
     this.beatTimer = setInterval(() => {
       if (!this.initialized || !this.ctx || this.ctx.state !== 'running' || this.muted || !this.musicActive) return;
       const step = this.beatStep % 16;
-      const speedCutoff = 480 + this.currentSpeedRatio * 1400;
+      const bar = Math.floor((this.beatStep % 64) / 16);
 
-      // Driving bassline
-      const bNote = bassSeq[step];
-      this.playTone(bNote, 0.125, 'sawtooth', 0.15, bNote * 0.99, speedCutoff);
+      // Warm sustained analog pad chord at start of every bar
+      if (step === 0) {
+        const chord = chords[bar % chords.length];
+        chord.forEach((freq) => {
+          this.playTone(freq, 4.6, 'sine', 0.028, null, 720);
+        });
+      }
 
-      // Synthwave kick (4-on-the-floor)
-      if (step % 4 === 0) {
-        this.playTone(138, 0.14, 'sine', 0.26, 38);
+      // Deep slow bass pulse on beats 1 & 3 (steps 0 and 8)
+      if (step === 0 || step === 8) {
+        const b = bassNotes[bar % bassNotes.length];
+        this.playTone(b, 0.95, 'sine', 0.095, b * 0.995, 220);
       }
-      // Crisp snare on 4 & 12
-      if (step % 8 === 4) {
-        this.playNoiseBurst(0.11, 1850, 0.13);
-        this.playTone(190, 0.07, 'triangle', 0.09, 95);
+
+      // Soft warm kick heartbeat
+      if (step === 0 || step === 10) {
+        this.playTone(98, 0.19, 'sine', 0.11, 38);
       }
-      // Hi-hat ticks on off-beats
-      if (step % 2 === 1) {
-        this.playNoiseBurst(0.03, 7200, 0.052);
+
+      // Gentle brushed rim/shaker on backbeat
+      if (step === 4 || step === 12) {
+        this.playNoiseBurst(0.08, 1200, 0.026);
       }
-      // Shimmering neon arpeggio opens up as speed climbs
-      if (this.currentSpeedRatio > 0.15 || step % 2 === 0) {
-        const aNote = arpSeq[step];
-        const aVol = 0.055 + Math.min(0.055, this.currentSpeedRatio * 0.05);
-        this.playTone(aNote, 0.095, 'triangle', aVol, null, speedCutoff + 1100);
+
+      // Relaxed dreamy electric-piano bell melody
+      const mNote = melody[step];
+      if (mNote) {
+        this.playTone(mNote, 0.72, 'triangle', 0.036, null, 1150);
       }
 
       this.beatStep++;
-    }, 125); // ~120 BPM 16th-note pulse
+    }, 290); // ~78 BPM slow chill cruise!
   }
 
   stopMusic() {
