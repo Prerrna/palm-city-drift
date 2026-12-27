@@ -113,6 +113,64 @@ function getRotorTexture() {
   return cachedRotorTex;
 }
 
+// Cached shared contact shadow, plate & underglow textures (zero per-spawn leaks!)
+let cachedShadowTex = null;
+function getContactShadowTexture() {
+  if (cachedShadowTex) return cachedShadowTex;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(32, 64, 12, 32, 64, 62);
+  g.addColorStop(0, 'rgba(0,0,0,0.88)');
+  g.addColorStop(0.62, 'rgba(0,0,0,0.44)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 128);
+  cachedShadowTex = new THREE.CanvasTexture(c);
+  return cachedShadowTex;
+}
+
+let cachedPlateTex = null;
+function getPlateTexture() {
+  if (cachedPlateTex) return cachedPlateTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 40;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff5dc';
+  ctx.fillRect(0, 0, 128, 40);
+  ctx.strokeStyle = '#ff2ea6';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 124, 36);
+  ctx.fillStyle = '#18142b';
+  ctx.font = 'bold 20px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('PALM 305', 64, 21);
+  cachedPlateTex = new THREE.CanvasTexture(c);
+  return cachedPlateTex;
+}
+
+const underglowTexCache = new Map();
+function getUnderglowTexture(colorHex) {
+  if (underglowTexCache.has(colorHex)) return underglowTexCache.get(colorHex);
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const hex = `#${colorHex.toString(16).padStart(6, '0')}`;
+  const g = ctx.createRadialGradient(32, 64, 10, 32, 64, 60);
+  g.addColorStop(0, hex + 'ff');
+  g.addColorStop(0.55, hex + '77');
+  g.addColorStop(1, hex + '00');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 128);
+  const tex = new THREE.CanvasTexture(c);
+  underglowTexCache.set(colorHex, tex);
+  return tex;
+}
+
 let cachedFlakeTex = null;
 function getMetallicFlakeRoughness() {
   if (cachedFlakeTex) return cachedFlakeTex;
@@ -241,7 +299,7 @@ function createWheel(radius, width, rimColor = 0xe2e9f2, side = 1, caliperColor 
     new THREE.Vector2(rRim + 0.02, hw * 0.98),
     new THREE.Vector2(rRim - 0.015, hw * 0.94)
   ];
-  const tireGeom = new THREE.LatheGeometry(tirePts, 36);
+  const tireGeom = new THREE.LatheGeometry(tirePts, 20);
   tireGeom.rotateZ(Math.PI / 2);
   const tireMat = new THREE.MeshStandardMaterial({
     color: 0x0f1218,
@@ -249,16 +307,14 @@ function createWheel(radius, width, rimColor = 0xe2e9f2, side = 1, caliperColor 
     metalness: 0.1
   });
   const tire = new THREE.Mesh(tireGeom, tireMat);
-  tire.castShadow = true;
   spin.add(tire);
 
   // Deep-dish stepped forged alloy barrel via LatheGeometry
-  const barrelMat = new THREE.MeshPhysicalMaterial({
+  const barrelMat = new THREE.MeshStandardMaterial({
     color: rimColor,
-    metalness: 0.96,
-    roughness: rimColor === 0xffffff ? 0.05 : 0.14,
-    clearcoat: 1.0,
-    envMapIntensity: 1.8,
+    metalness: 0.94,
+    roughness: rimColor === 0xffffff ? 0.06 : 0.16,
+    envMapIntensity: 1.6,
     side: THREE.DoubleSide
   });
   const barrelPts = [
@@ -270,7 +326,7 @@ function createWheel(radius, width, rimColor = 0xe2e9f2, side = 1, caliperColor 
     new THREE.Vector2(rRim * 0.91, hw * 0.78),
     new THREE.Vector2(rRim * 0.86, hw * 0.3)
   ];
-  const barrelGeom = new THREE.LatheGeometry(barrelPts, 36);
+  const barrelGeom = new THREE.LatheGeometry(barrelPts, 20);
   barrelGeom.rotateZ(side > 0 ? -Math.PI / 2 : Math.PI / 2);
   spin.add(new THREE.Mesh(barrelGeom, barrelMat));
 
@@ -502,7 +558,7 @@ function buildSculptedBodyGeometry(spec, wideAdd) {
   const archR = wR + 0.075;
 
   const zStops = [];
-  const nSeg = 56;
+  const nSeg = 32;
   for (let i = 0; i <= nSeg; i++) {
     zStops.push(-halfLen + (i / nSeg) * spec.len);
   }
@@ -584,7 +640,7 @@ function buildSculptedGlassGeometry(spec, wideAdd) {
   const span = z1 - z0;
 
   const zStops = [];
-  const nSeg = 22;
+  const nSeg = 14;
   for (let i = 0; i <= nSeg; i++) {
     zStops.push(z0 + (i / nSeg) * span);
   }
@@ -711,62 +767,52 @@ export function buildCarModel3D(carDef, options = {}) {
   const wR = spec.wR;
   const isLight = (style === 'mustang' || style === 'jesko') && carDef.paintId === 'factory';
 
-  // Live realistic automotive paint finish PBR shader (Metallic / Matte / Chrome / Pearl)!
+  // Full PBR clearcoat on player car; fast high-gloss StandardMaterial on AI rivals!
   const isMatte = finishOpt.id === 'matte';
-  const paintMat = new THREE.MeshPhysicalMaterial({
-    color: carDef.primaryColor,
-    metalness: isLight && finishOpt.id === 'metallic' ? 0.34 : finishOpt.metalness,
-    roughness: finishOpt.roughness,
-    roughnessMap: isMatte ? null : getMetallicFlakeRoughness(),
-    clearcoat: finishOpt.clearcoat,
-    clearcoatRoughness: finishOpt.ccRough,
-    reflectivity: isMatte ? 0.2 : 1.0,
-    envMapIntensity: finishOpt.env
-  });
-  const secMat = new THREE.MeshPhysicalMaterial({
+  const paintMat = options.isPlayer
+    ? new THREE.MeshPhysicalMaterial({
+      color: carDef.primaryColor,
+      metalness: isLight && finishOpt.id === 'metallic' ? 0.34 : finishOpt.metalness,
+      roughness: finishOpt.roughness,
+      roughnessMap: isMatte ? null : getMetallicFlakeRoughness(),
+      clearcoat: finishOpt.clearcoat,
+      clearcoatRoughness: finishOpt.ccRough,
+      reflectivity: isMatte ? 0.2 : 1.0,
+      envMapIntensity: finishOpt.env
+    })
+    : new THREE.MeshStandardMaterial({
+      color: carDef.primaryColor,
+      metalness: isLight ? 0.34 : 0.82,
+      roughness: 0.16,
+      envMapIntensity: 1.5
+    });
+  const secMat = new THREE.MeshStandardMaterial({
     color: carDef.secondaryColor,
     metalness: 0.72,
-    roughness: 0.18,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
-    envMapIntensity: 1.45
+    roughness: 0.2,
+    envMapIntensity: 1.35
   });
-  // Glossy shimmering carbon-fiber (bright weave so sky reflects smoothly!)
-  const carbonMat = new THREE.MeshPhysicalMaterial({
+  const carbonMat = new THREE.MeshStandardMaterial({
     map: getCarbonTexture(),
     color: 0x677287,
-    roughness: 0.22,
+    roughness: 0.24,
     metalness: 0.65,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
-    envMapIntensity: 1.55
+    envMapIntensity: 1.4
   });
-  const glassMat = new THREE.MeshPhysicalMaterial({
+  const glassMat = new THREE.MeshStandardMaterial({
     color: tintOpt.color,
-    metalness: 0.95,
-    roughness: 0.03,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.02,
+    metalness: 0.92,
+    roughness: 0.05,
     transparent: true,
     opacity: Math.max(0.62, Math.min(0.84, tintOpt.opacity)),
-    envMapIntensity: 1.95
+    envMapIntensity: 1.75
   });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x0b0d12, roughness: 0.85, metalness: 0.25 });
 
-  // Grounded ambient occlusion contact shadow
-  const shadowCanvas = document.createElement('canvas');
-  shadowCanvas.width = 64;
-  shadowCanvas.height = 128;
-  const sctx = shadowCanvas.getContext('2d');
-  const sgrad = sctx.createRadialGradient(32, 64, 12, 32, 64, 62);
-  sgrad.addColorStop(0, 'rgba(0,0,0,0.88)');
-  sgrad.addColorStop(0.62, 'rgba(0,0,0,0.44)');
-  sgrad.addColorStop(1, 'rgba(0,0,0,0)');
-  sctx.fillStyle = sgrad;
-  sctx.fillRect(0, 0, 64, 128);
+  // Grounded cached ambient occlusion contact shadow
   const shadowPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(wid + 1.35, len + 1.25),
-    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shadowCanvas), transparent: true, depthWrite: false })
+    new THREE.MeshBasicMaterial({ map: getContactShadowTexture(), transparent: true, depthWrite: false })
   );
   shadowPlane.rotation.x = -Math.PI / 2;
   shadowPlane.position.y = 0.04;
@@ -1125,24 +1171,10 @@ export function buildCarModel3D(carDef, options = {}) {
     flames.push(flame);
   }
 
-  // Rear license plate (clearly proud of rear bumper!)
-  const plateCanvas = document.createElement('canvas');
-  plateCanvas.width = 128;
-  plateCanvas.height = 40;
-  const pctx = plateCanvas.getContext('2d');
-  pctx.fillStyle = '#fff5dc';
-  pctx.fillRect(0, 0, 128, 40);
-  pctx.strokeStyle = '#ff2ea6';
-  pctx.lineWidth = 4;
-  pctx.strokeRect(2, 2, 124, 36);
-  pctx.fillStyle = '#18142b';
-  pctx.font = 'bold 20px system-ui, sans-serif';
-  pctx.textAlign = 'center';
-  pctx.textBaseline = 'middle';
-  pctx.fillText('PALM 305', 64, 21);
+  // Rear license plate (cached texture!)
   const plate = new THREE.Mesh(
     new THREE.PlaneGeometry(0.52, 0.165),
-    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(plateCanvas) })
+    new THREE.MeshBasicMaterial({ map: getPlateTexture() })
   );
   plate.rotation.y = Math.PI;
   plate.position.set(0, 0.44, -halfLen - 0.045);
@@ -1160,23 +1192,12 @@ export function buildCarModel3D(carDef, options = {}) {
   rr.pivot.position.set(trackHalf + 0.03, wR + 0.03, spec.rearZ);
   root.add(fl.pivot, fr.pivot, rl.pivot, rr.pivot);
 
-  // 11. Neon Underglow Kit
+  // 11. Neon Underglow Kit (cached texture!)
   if (glowOpt.color !== null) {
-    const gCanvas = document.createElement('canvas');
-    gCanvas.width = 64;
-    gCanvas.height = 128;
-    const gctx = gCanvas.getContext('2d');
-    const hex = `#${glowOpt.color.toString(16).padStart(6, '0')}`;
-    const ggrad = gctx.createRadialGradient(32, 64, 10, 32, 64, 60);
-    ggrad.addColorStop(0, hex + 'ff');
-    ggrad.addColorStop(0.55, hex + '77');
-    ggrad.addColorStop(1, hex + '00');
-    gctx.fillStyle = ggrad;
-    gctx.fillRect(0, 0, 64, 128);
     const glowPlane = new THREE.Mesh(
       new THREE.PlaneGeometry(wid + 1.8, len + 1.5),
       new THREE.MeshBasicMaterial({
-        map: new THREE.CanvasTexture(gCanvas),
+        map: getUnderglowTexture(glowOpt.color),
         transparent: true,
         blending: THREE.AdditiveBlending,
         depthWrite: false
@@ -1221,19 +1242,16 @@ export function buildCarModel3D(carDef, options = {}) {
  */
 export function buildTrafficCar(colorHex, isSuv = false) {
   const g = new THREE.Group();
-  const bodyMat = new THREE.MeshPhysicalMaterial({
+  const bodyMat = new THREE.MeshStandardMaterial({
     color: colorHex,
-    roughness: 0.18,
-    metalness: 0.68,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
-    envMapIntensity: 1.35
+    roughness: 0.22,
+    metalness: 0.65,
+    envMapIntensity: 1.25
   });
-  const glassMat = new THREE.MeshPhysicalMaterial({
+  const glassMat = new THREE.MeshStandardMaterial({
     color: 0x0b1524,
-    roughness: 0.04,
-    metalness: 0.94,
-    clearcoat: 1.0
+    roughness: 0.08,
+    metalness: 0.88
   });
   const spec = isSuv
     ? {
