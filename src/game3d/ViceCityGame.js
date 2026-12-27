@@ -74,12 +74,12 @@ export class ViceCityGame {
     // Input state
     this.keys = {};
 
-    // Initialize Three.js WebGL renderer
+    // Initialize Three.js WebGL renderer (smooth 60 FPS DPR cap + crisp fast PCF shadows!)
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.18;
     this.renderer.domElement.className = 'three-canvas';
@@ -2596,6 +2596,11 @@ export class ViceCityGame {
 
     // Update world shader time, swaying palms, NFS racing line & sun shadow center
     CityBuilder.update(this.world, tSec, carPos, dt, p.nextGate);
+
+    // Show player dynamic SpotLight only in Night/Rain driving (saves massive per-pixel shader cost!)
+    if (this.playerModel?.headLight) {
+      this.playerModel.headLight.visible = this.phase === 'playing' && (this.timeKey === 'night' || this.rainEnabled);
+    }
 
     if (this.phase === 'garage') {
       // Dedicated luxury dark-studio 3D rotating turntable bay!
