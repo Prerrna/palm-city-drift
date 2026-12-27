@@ -704,16 +704,18 @@ export class ViceCityGame {
         <div class="vc-dock-mid">
           <div class="vc-swatch-list" id="menu-swatches"></div>
           <div class="vc-dock-actions">
-            <button class="vc-dock-btn pink" id="btn-customize">CUSTOMIZE</button>
-            <button class="vc-dock-btn cyan" id="btn-all-cars">GARAGE</button>
+            <button class="vc-dock-btn cyan" id="btn-all-cars">GARAGE &amp; TUNE</button>
           </div>
         </div>
 
         <div class="vc-dock-launch">
-          <div class="vc-lap-seg">
-            <button class="vc-seg-btn" id="btn-lap-1">1L</button>
-            <button class="vc-seg-btn active" id="btn-lap-2">2L</button>
-            <button class="vc-seg-btn" id="btn-lap-3">3L</button>
+          <div class="vc-lap-wrap">
+            <div class="vc-lap-label">LAPS</div>
+            <div class="vc-lap-seg">
+              <button class="vc-seg-btn" id="btn-lap-1">1</button>
+              <button class="vc-seg-btn active" id="btn-lap-2">2</button>
+              <button class="vc-seg-btn" id="btn-lap-3">3</button>
+            </div>
           </div>
           <button class="vc-play-btn vc-dock-race" id="btn-play">START RACE</button>
         </div>
@@ -1034,11 +1036,6 @@ export class ViceCityGame {
     this.menuEl.querySelector('#btn-prev-car').onclick = () => this.selectCar((this.carIndex - 1 + CARS.length) % CARS.length);
     this.menuEl.querySelector('#btn-next-car').onclick = () => this.selectCar((this.carIndex + 1) % CARS.length);
     this.menuEl.querySelector('#btn-all-cars').onclick = () => this.openGarageModal('cars');
-    this.menuEl.querySelector('#btn-customize').onclick = () => {
-      SoundManager.unlock();
-      SoundManager.playClick();
-      this.openGarageModal('paint');
-    };
     this.customEl.querySelector('#btn-close-custom').onclick = () => this.customEl.classList.add('hidden');
     this.customEl.querySelector('#tab-styling').onclick = () => {
       this.customTab = 'styling';
