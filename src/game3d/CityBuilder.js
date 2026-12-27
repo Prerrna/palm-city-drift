@@ -456,7 +456,7 @@ export class CityBuilder {
           colliders.push({ minX: bx - 11.4, maxX: bx + 11.4, minZ: bz - 11.4, maxZ: bz + 11.4 });
 
           for (const [px, pz] of [[-22, -22], [22, -22], [-22, 22], [22, 22]]) {
-            palmCrowns.push(this.addPalmTree(scene, bx + px, bz + pz, 11 + Math.random() * 4));
+            palmCrowns.push(this.addPalmTree(scene, bx + px, bz + pz, 11 + Math.random() * 4, colliders));
           }
           continue;
         }
@@ -518,13 +518,13 @@ export class CityBuilder {
         }
 
         // Corner palm trees framing sidewalks
-        palmCrowns.push(this.addPalmTree(scene, bx - bw / 2 + 3.2, bz - bd / 2 + 3.2, 10 + Math.random() * 4));
-        palmCrowns.push(this.addPalmTree(scene, bx + bw / 2 - 3.2, bz + bd / 2 - 3.2, 10 + Math.random() * 4));
+        palmCrowns.push(this.addPalmTree(scene, bx - bw / 2 + 3.2, bz - bd / 2 + 3.2, 10 + Math.random() * 4, colliders));
+        palmCrowns.push(this.addPalmTree(scene, bx + bw / 2 - 3.2, bz + bd / 2 - 3.2, 10 + Math.random() * 4, colliders));
       }
     }
 
     // 6. Iconic Ocean Drive palm tree boulevard + street-level bollards & downtown lamps!
-    buildStreetLevelProps(scene, roadXs, roadZs, OCEAN_X, lampBulbMaterials, preset);
+    buildStreetLevelProps(scene, roadXs, roadZs, OCEAN_X, lampBulbMaterials, preset, colliders);
     const pinkGlowTex = makeGlowPoolTexture('#ff2ea6');
     const cyanGlowTex = makeGlowPoolTexture('#00f0ff');
     const pinkPoolMat = new THREE.MeshBasicMaterial({ map: pinkGlowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -532,8 +532,8 @@ export class CityBuilder {
     const neonPools = [];
 
     for (let z = -420; z <= 420; z += 32) {
-      palmCrowns.push(this.addPalmTree(scene, OCEAN_X - 9.5, z, 11.5 + Math.random() * 3.5));
-      palmCrowns.push(this.addPalmTree(scene, OCEAN_X + 6, z + 14, 12.5 + Math.random() * 3.5));
+      palmCrowns.push(this.addPalmTree(scene, OCEAN_X - 9.5, z, 11.5 + Math.random() * 3.5, colliders));
+      palmCrowns.push(this.addPalmTree(scene, OCEAN_X + 6, z + 14, 12.5 + Math.random() * 3.5, colliders));
 
       // Alternating NFS Heat hot-pink / electric-cyan palm uplight pools reflected on road!
       const pool = new THREE.Mesh(
@@ -546,7 +546,7 @@ export class CityBuilder {
       neonPools.push(pool);
 
       if (z % 64 === 0) {
-        this.addStreetLamp(scene, OCEAN_X - 16, z, -Math.PI / 2, lampBulbMaterials, preset.lampGlow);
+        this.addStreetLamp(scene, OCEAN_X - 16, z, -Math.PI / 2, lampBulbMaterials, preset.lampGlow, colliders);
       }
     }
 
@@ -577,6 +577,9 @@ export class CityBuilder {
         const leg = new THREE.Mesh(new THREE.BoxGeometry(0.9, 13, 0.9), poleSteel);
         leg.position.set(px, 6.5, 0);
         bg.add(leg);
+        // Solid collider for every billboard steel support leg!
+        const lx = bb.x + px;
+        colliders.push({ minX: lx - 0.65, maxX: lx + 0.65, minZ: bb.z - 0.65, maxZ: bb.z + 0.65 });
       }
       const boardTex = makeNeonSignTexture(bb.text, bb.color);
       const board = new THREE.Mesh(
@@ -590,8 +593,8 @@ export class CityBuilder {
 
     // Streetlamps along main downtown avenue (x = 0) with subtle reflection pools
     for (let z = -390; z <= 390; z += 78) {
-      this.addStreetLamp(scene, -ROAD_WIDTH / 2 - 2.2, z, Math.PI / 2, lampBulbMaterials, preset.lampGlow);
-      this.addStreetLamp(scene, ROAD_WIDTH / 2 + 2.2, z + 39, -Math.PI / 2, lampBulbMaterials, preset.lampGlow);
+      this.addStreetLamp(scene, -ROAD_WIDTH / 2 - 2.2, z, Math.PI / 2, lampBulbMaterials, preset.lampGlow, colliders);
+      this.addStreetLamp(scene, ROAD_WIDTH / 2 + 2.2, z + 39, -Math.PI / 2, lampBulbMaterials, preset.lampGlow, colliders);
       const dp = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), cyanPoolMat);
       dp.rotation.x = -Math.PI / 2;
       dp.position.set(-8, 0.05, z);
@@ -609,6 +612,7 @@ export class CityBuilder {
       );
       pole.position.set(ux, 2.2, z);
       scene.add(pole);
+      colliders.push({ minX: ux - 0.45, maxX: ux + 0.45, minZ: z - 0.45, maxZ: z + 0.45 });
       const top = new THREE.Mesh(
         new THREE.ConeGeometry(4.2, 1.5, 10),
         new THREE.MeshStandardMaterial({ color: umbrellaColors[Math.abs(z) % umbrellaColors.length], roughness: 0.7 })
@@ -655,6 +659,10 @@ export class CityBuilder {
     const raceTrackFX = buildNFSRaceTrackFX(scene, raceWaypoints);
     const gateGroup = raceTrackFX.group;
     const gateMeshes = raceTrackFX.gates;
+    // Solid colliders for every Race Portal Gantry steel pillar!
+    if (raceTrackFX.pillarColliders) {
+      colliders.push(...raceTrackFX.pillarColliders);
+    }
 
     const world = {
       skyDome,
@@ -683,7 +691,10 @@ export class CityBuilder {
     return world;
   }
 
-  static addPalmTree(scene, x, z, height = 12) {
+  static addPalmTree(scene, x, z, height = 12, colliders = null) {
+    if (colliders) {
+      colliders.push({ minX: x - 0.85, maxX: x + 0.85, minZ: z - 0.85, maxZ: z + 0.85 });
+    }
     const group = new THREE.Group();
     group.position.set(x, 0, z);
 
@@ -730,7 +741,10 @@ export class CityBuilder {
     return crown;
   }
 
-  static addStreetLamp(scene, x, z, rotY, lampBulbMaterials, glow) {
+  static addStreetLamp(scene, x, z, rotY, lampBulbMaterials, glow, colliders = null) {
+    if (colliders) {
+      colliders.push({ minX: x - 0.55, maxX: x + 0.55, minZ: z - 0.55, maxZ: z + 0.55 });
+    }
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     g.rotation.y = rotY;
