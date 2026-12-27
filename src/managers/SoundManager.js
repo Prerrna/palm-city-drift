@@ -41,7 +41,7 @@ class SoundManagerImpl {
     try {
       this.ctx = new AudioCtx();
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.34;
+      this.master.gain.value = this.muted ? 0 : 0.72;
       this.master.connect(this.ctx.destination);
 
       // Shared noise buffer for screech, snare & hi-hat
@@ -110,9 +110,12 @@ class SoundManagerImpl {
   }
 
   setMuted(muted) {
-    this.muted = muted;
+    this.muted = Boolean(muted);
     if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(muted ? 0 : 0.34, this.ctx.currentTime, 0.04);
+      if (!this.muted && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      this.master.gain.setTargetAtTime(this.muted ? 0 : 0.72, this.ctx.currentTime, 0.03);
     }
   }
 
@@ -128,7 +131,11 @@ class SoundManagerImpl {
 
   updateContinuous(speedRatio, isDrifting, isBoosting) {
     this.currentSpeedRatio = Math.max(0, Math.min(1.5, speedRatio));
-    if (!this.initialized || !this.ctx || this.ctx.state !== 'running') return;
+    if (!this.initialized || !this.ctx) return;
+    if (this.ctx.state === 'suspended' && !this.muted) {
+      this.ctx.resume().catch(() => {});
+    }
+    if (this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
     const r = this.currentSpeedRatio;
     const gear = this.getGearFromRatio(r);
@@ -136,7 +143,7 @@ class SoundManagerImpl {
     // Sawtooth RPM cycle across virtual gears
     const gearSpan = 1 / 4.5;
     const gearProg = Math.min(1, ((r - (gear - 1) * gearSpan) / gearSpan));
-    const rpmPitch = (58 + gear * 12 + gearProg * 78 + (isBoosting ? 42 : 0)) * (this.enginePitchMult || 1.0);
+    const rpmPitch = (62 + gear * 14 + gearProg * 84 + (isBoosting ? 46 : 0)) * (this.enginePitchMult || 1.0);
 
     // Subtle gear-shift exhaust pop / backfire crackle
     if (gear > this.lastGear && r > 0.28) {
@@ -147,10 +154,10 @@ class SoundManagerImpl {
     this.engineOsc.frequency.setTargetAtTime(rpmPitch, now, 0.035);
     this.engineSub.frequency.setTargetAtTime(rpmPitch * 0.5, now, 0.035);
     this.engineHarm.frequency.setTargetAtTime(rpmPitch * 1.5, now, 0.035);
-    this.engineFilter.frequency.setTargetAtTime(320 + r * 680 + (isBoosting ? 500 : 0), now, 0.05);
-    this.engineGain.gain.setTargetAtTime(0.055 + r * 0.075 + (isBoosting ? 0.04 : 0), now, 0.05);
+    this.engineFilter.frequency.setTargetAtTime(420 + r * 920 + (isBoosting ? 650 : 0), now, 0.05);
+    this.engineGain.gain.setTargetAtTime(0.13 + r * 0.14 + (isBoosting ? 0.08 : 0), now, 0.05);
 
-    const driftVol = isDrifting && r > 0.22 ? Math.min(0.11, r * 0.095) : 0;
+    const driftVol = isDrifting && r > 0.22 ? Math.min(0.22, r * 0.18) : 0;
     this.driftGain.gain.setTargetAtTime(driftVol, now, 0.04);
     if (driftVol > 0) {
       this.driftFilter.frequency.setTargetAtTime(1180 + r * 640, now, 0.05);
@@ -287,7 +294,7 @@ class SoundManagerImpl {
     if (!this.initialized || !this.ctx || this.muted) return;
     const start = high ? 680 : 960;
     const end = high ? 980 : 640;
-    this.playTone(start, 0.36, 'triangle', 0.055, end);
+    this.playTone(start, 0.36, 'triangle', 0.13, end);
   }
 
   startMusic() {
@@ -310,26 +317,26 @@ class SoundManagerImpl {
 
       // Driving bassline
       const bNote = bassSeq[step];
-      this.playTone(bNote, 0.125, 'sawtooth', 0.068, bNote * 0.99, speedCutoff);
+      this.playTone(bNote, 0.125, 'sawtooth', 0.15, bNote * 0.99, speedCutoff);
 
       // Synthwave kick (4-on-the-floor)
       if (step % 4 === 0) {
-        this.playTone(138, 0.13, 'sine', 0.12, 38);
+        this.playTone(138, 0.14, 'sine', 0.26, 38);
       }
       // Crisp snare on 4 & 12
       if (step % 8 === 4) {
-        this.playNoiseBurst(0.11, 1850, 0.065);
-        this.playTone(190, 0.07, 'triangle', 0.045, 95);
+        this.playNoiseBurst(0.11, 1850, 0.13);
+        this.playTone(190, 0.07, 'triangle', 0.09, 95);
       }
       // Hi-hat ticks on off-beats
       if (step % 2 === 1) {
-        this.playNoiseBurst(0.03, 7200, 0.026);
+        this.playNoiseBurst(0.03, 7200, 0.052);
       }
       // Shimmering neon arpeggio opens up as speed climbs
       if (this.currentSpeedRatio > 0.15 || step % 2 === 0) {
         const aNote = arpSeq[step];
-        const aVol = 0.022 + Math.min(0.026, this.currentSpeedRatio * 0.024);
-        this.playTone(aNote, 0.09, 'triangle', aVol, null, speedCutoff + 900);
+        const aVol = 0.055 + Math.min(0.055, this.currentSpeedRatio * 0.05);
+        this.playTone(aNote, 0.095, 'triangle', aVol, null, speedCutoff + 1100);
       }
 
       this.beatStep++;
