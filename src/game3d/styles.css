@@ -681,10 +681,10 @@ body {
 }
 
 .vc-tile-title {
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 900;
   font-style: italic;
-  letter-spacing: 0.3px;
+  letter-spacing: 0.2px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1957,13 +1957,14 @@ body {
   background: transparent;
   border: none;
   color: #9cb4d8;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 900;
   font-style: italic;
-  letter-spacing: 1px;
-  padding: 8px 14px;
+  letter-spacing: 0.7px;
+  padding: 7px 10px;
   border-radius: 7px;
   white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: background 0.15s, color 0.15s, box-shadow 0.15s;
 }
