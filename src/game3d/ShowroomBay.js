@@ -59,11 +59,11 @@ export function buildShowroomBay(scene) {
     new THREE.MeshPhysicalMaterial({
       map: makeTurntableTexture(),
       color: 0xffffff,
-      metalness: 0.72,
-      roughness: 0.14,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.05,
-      envMapIntensity: 1.4
+      metalness: 0.62,
+      roughness: 0.24,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 0.72
     })
   );
   deck.position.y = -0.12;
@@ -151,7 +151,7 @@ export function buildShowroomBay(scene) {
   cyanRim.position.set(-5.8, 3.4, -4.4);
   const pinkRim = new THREE.PointLight(0xff3ea5, 36, 24, 1.35);
   pinkRim.position.set(5.4, 2.4, -4.8);
-  const overhead = new THREE.PointLight(0xeef6ff, 40, 22, 1.3);
+  const overhead = new THREE.PointLight(0xeef6ff, 18, 22, 1.4);
   overhead.position.set(0, 4.7, 0);
   group.add(key, cyanRim, pinkRim, overhead);
 
