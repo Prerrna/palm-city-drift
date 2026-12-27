@@ -12,13 +12,13 @@ import {
   savePrefs,
   formatTime
 } from '../data/catalog.js';
-import { drawCarArt } from '../data/carArt2D.js';
 import { SoundManager } from '../managers/SoundManager.js';
 import { CityBuilder, TIME_PRESETS, OCEAN_X } from './CityBuilder.js';
 import { buildCarModel3D, buildTrafficCar } from './CarModel3D.js';
 import { DrivingPhysics3D } from './DrivingPhysics3D.js';
 import { CrazyGamesSDK } from './CrazyGamesSDK.js';
 import { getCarEnvMap } from './EnvMap.js';
+import { IntroCutscene } from './IntroCutscene.js';
 import { buildPoliceCar, buildSpeedTraps, buildRainSystem, updateRainSystem } from './NFSFeatures.js';
 import {
   buildBlueZone,
@@ -90,6 +90,9 @@ export class ViceCityGame {
 
     // Build Miami / Vice City 3D world
     this.world = CityBuilder.build(this.scene, this.timeKey);
+
+    // Heroic action-star pre-race car entry cutscene!
+    this.intro = new IntroCutscene(this.scene);
 
     // Dedicated glossy automotive showroom studio light rig (active in menu orbit)
     this.showroomLights = new THREE.Group();
@@ -405,23 +408,48 @@ export class ViceCityGame {
     this.resetPlayerAtStart();
     this.menuEl.classList.add('hidden');
     if (this.customEl) this.customEl.classList.add('hidden');
-    this.hudEl.classList.remove('hidden');
-    if (this.onboardEl) {
-      this.onboardEl.classList.toggle('hidden', this.onboardDismissed);
-    }
+    this.hudEl.classList.add('hidden');
     this.pauseEl.classList.add('hidden');
-    if (this.mode === 'race') {
-      this.phase = 'countdown';
-      this.countdownTimer = 3.2;
-      this.lastCountNum = 4;
-    } else {
-      this.phase = 'playing';
-      this.countdownEl.textContent = '';
-      this.showCallout('OCEAN DRIVE · FREE ROAM', 2.2);
-    }
+    if (this.introOverlayEl) this.introOverlayEl.classList.remove('hidden');
+    this.phase = 'intro';
+    this.intro.start(this.playerState, this.playerModel, {
+      onDoorOpen: () => { SoundManager.playClick(); },
+      onDoorSlam: () => {
+        SoundManager.playBump(0.6);
+        this.shake = Math.max(this.shake, 0.35);
+      },
+      onEngineRoar: () => {
+        SoundManager.playBoost();
+        this.flashAlpha = 0.25;
+        if (this.playerModel?.flames) {
+          this.playerModel.flames.forEach((f) => { f.visible = true; f.scale.y = 0.9; });
+        }
+      },
+      onDone: () => {
+        if (this.playerModel?.flames) {
+          this.playerModel.flames.forEach((f) => { f.visible = false; });
+        }
+        if (this.introOverlayEl) this.introOverlayEl.classList.add('hidden');
+        this.hudEl.classList.remove('hidden');
+        if (this.onboardEl) {
+          this.onboardEl.classList.toggle('hidden', this.onboardDismissed);
+        }
+        if (this.mode === 'race') {
+          this.phase = 'countdown';
+          this.countdownTimer = 3.2;
+          this.lastCountNum = 4;
+        } else {
+          this.phase = 'playing';
+          this.countdownEl.textContent = '';
+          this.showCallout(this.mode === 'royale' ? 'ROYALE · LAST CAR STANDING!' : 'OCEAN DRIVE · FREE ROAM', 2.2);
+        }
+      }
+    });
   }
 
   returnToMenu() {
+    if (this.intro && this.intro.active) this.intro.finish();
+    if (this.introOverlayEl) this.introOverlayEl.classList.add('hidden');
     SoundManager.silenceContinuous();
     SoundManager.stopMusic();
     CrazyGamesSDK.gameplayStop();
@@ -690,14 +718,34 @@ export class ViceCityGame {
     `;
     this.container.appendChild(this.customEl);
 
-    // 2. All 10 Cars Modal
+    // 2. Premium AAA Showroom Dealership Modal (Real 3D Studio-Rendered 10-Car Grid!)
+    this.introOverlayEl = document.createElement('div');
+    this.introOverlayEl.className = 'vc-intro-overlay hidden';
+    this.introOverlayEl.innerHTML = `
+      <div class="vc-letterbox-top"></div>
+      <div class="vc-letterbox-bot">
+        <span class="vc-intro-tag">PALM CITY · LAUNCH SEQUENCE</span>
+        <button class="vc-intro-skip" id="btn-skip-intro">SKIP INTRO [SPACE] ▸</button>
+      </div>
+    `;
+    this.introOverlayEl.querySelector('#btn-skip-intro').onclick = () => {
+      if (this.intro && this.intro.active) this.intro.finish();
+    };
+    this.container.appendChild(this.introOverlayEl);
+
     this.garageEl = document.createElement('div');
     this.garageEl.className = 'vc-garage-modal hidden';
     this.garageEl.innerHTML = `
       <div class="vc-garage-inner">
         <div class="vc-garage-head">
-          <div style="font-size:24px;font-weight:900;color:#00f0ff;letter-spacing:1px;">SELECT YOUR SUPERCAR (10 LEGENDS)</div>
-          <button class="vc-chip" id="btn-close-garage">CLOSE ✕</button>
+          <div>
+            <div class="vc-garage-eyebrow">PALM CITY DEALERSHIP &amp; GARAGE</div>
+            <div class="vc-garage-title">SELECT YOUR MACHINE</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div class="vc-wallet-pill" id="garage-wallet">$3,500 · ★ 0</div>
+            <button class="vc-chip" id="btn-close-garage">CLOSE ✕</button>
+          </div>
         </div>
         <div class="vc-garage-grid cols-5" id="garage-grid"></div>
       </div>
@@ -1189,34 +1237,129 @@ export class ViceCityGame {
     this.refreshMenuUI();
   }
 
+  renderGarageThumb(carDef, customCfg) {
+    const key = `${carDef.id}:${carDef.primaryColor}:${customCfg.spoiler}:${customCfg.rims}:${customCfg.widebody}`;
+    if (!this.garageThumbs) this.garageThumbs = new Map();
+    if (this.garageThumbs.has(key)) return this.garageThumbs.get(key);
+
+    const w = 360;
+    const h = 200;
+    if (!this.thumbRT) {
+      this.thumbRT = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+      this.thumbScene = new THREE.Scene();
+      this.thumbScene.environment = getCarEnvMap(this.renderer, 'sunset');
+      this.thumbScene.background = new THREE.Color(0x0b0e1c);
+
+      // Glossy dark dealership floor disc
+      const floor = new THREE.Mesh(
+        new THREE.CircleGeometry(9, 40),
+        new THREE.MeshPhysicalMaterial({ color: 0x0d1222, metalness: 0.65, roughness: 0.2, clearcoat: 0.9 })
+      );
+      floor.rotation.x = -Math.PI / 2;
+      this.thumbScene.add(floor);
+
+      // Crisp 3-point automotive studio lighting
+      this.thumbScene.add(new THREE.AmbientLight(0x8899cc, 0.9));
+      const keyL = new THREE.DirectionalLight(0xfff1dc, 2.2);
+      keyL.position.set(5, 7, 6);
+      const rimL = new THREE.PointLight(0x00f0ff, 28, 18, 1.3);
+      rimL.position.set(-5.2, 3.2, -3.8);
+      const pinkL = new THREE.PointLight(0xff2ea6, 22, 16, 1.3);
+      pinkL.position.set(5.2, 2.4, -4.0);
+      this.thumbScene.add(keyL, rimL, pinkL);
+
+      this.thumbCam = new THREE.PerspectiveCamera(34, w / h, 0.5, 40);
+      this.thumbCam.position.set(4.9, 2.05, 5.4);
+      this.thumbCam.lookAt(0, 0.62, 0.1);
+      this.thumbPixels = new Uint8Array(w * h * 4);
+      this.thumbCanvas = document.createElement('canvas');
+      this.thumbCanvas.width = w;
+      this.thumbCanvas.height = h;
+      this.thumbCtx = this.thumbCanvas.getContext('2d');
+      this.thumbTmpCanvas = document.createElement('canvas');
+      this.thumbTmpCanvas.width = w;
+      this.thumbTmpCanvas.height = h;
+      this.thumbTmpCtx = this.thumbTmpCanvas.getContext('2d');
+    }
+
+    const model = buildCarModel3D(carDef, { isPlayer: false, custom: customCfg });
+    model.root.rotation.y = 0.24;
+    this.thumbScene.add(model.root);
+
+    const prevTarget = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.thumbRT);
+    this.renderer.render(this.thumbScene, this.thumbCam);
+    this.renderer.readRenderTargetPixels(this.thumbRT, 0, 0, w, h, this.thumbPixels);
+    this.renderer.setRenderTarget(prevTarget);
+    this.thumbScene.remove(model.root);
+
+    const imgData = this.thumbTmpCtx.createImageData(w, h);
+    imgData.data.set(this.thumbPixels);
+    this.thumbTmpCtx.putImageData(imgData, 0, 0);
+    this.thumbCtx.save();
+    this.thumbCtx.setTransform(1, 0, 0, -1, 0, h);
+    this.thumbCtx.drawImage(this.thumbTmpCanvas, 0, 0);
+    this.thumbCtx.restore();
+
+    const url = this.thumbCanvas.toDataURL('image/jpeg', 0.88);
+    this.garageThumbs.set(key, url);
+    return url;
+  }
+
   openGarageModal() {
+    const walletEl = this.garageEl.querySelector('#garage-wallet');
+    if (walletEl) walletEl.textContent = `$${this.cash.toLocaleString()} · ★ ${this.rep.toLocaleString()}`;
     const grid = this.garageEl.querySelector('#garage-grid');
     grid.innerHTML = '';
+
+    const tierFor = (c) => {
+      if (['jesko', 'bugatti', 'mclaren'].includes(c.style)) return 'HYPER';
+      if (['lambo', 'f40'].includes(c.style)) return 'EXOTIC';
+      if (['porsche', 'amg'].includes(c.style)) return 'TRACK';
+      if (c.style === 'mustang') return 'MUSCLE';
+      return 'JDM';
+    };
+
     CARS.forEach((raw, idx) => {
-      const car = resolveCarPaint(raw, this.paintIndex);
-      const tile = document.createElement('div');
-      tile.className = `vc-car-tile clickable ${idx === this.carIndex ? 'active' : ''}`;
-      const c = document.createElement('canvas');
-      c.width = 180;
-      c.height = 86;
-      c.style.width = '100%';
-      c.style.height = 'auto';
-      drawCarArt(c.getContext('2d'), car, 90, 43, 1.65, 0);
-      tile.appendChild(c);
-      const title = document.createElement('div');
-      title.className = 'vc-tile-title';
-      title.style.color = car.glowColor;
-      title.textContent = raw.shortName;
-      const sub = document.createElement('div');
-      sub.className = 'vc-tile-sub';
-      sub.textContent = `${raw.engine} · ${raw.drivetrain}`;
-      const badge = document.createElement('div');
+      const car = resolveCarPaint(raw, idx === this.carIndex ? this.paintIndex : 0);
       const isOwned = this.isCarOwned(idx);
-      badge.className = `vc-price-tag ${isOwned ? '' : 'locked'}`;
-      badge.textContent = isOwned ? 'OWNED' : `BUY $${raw.price.toLocaleString()}`;
-      tile.appendChild(title);
-      tile.appendChild(sub);
-      tile.appendChild(badge);
+      const isActive = idx === this.carIndex;
+      const tile = document.createElement('div');
+      tile.className = `vc-car-tile clickable ${isActive ? 'active' : ''}`;
+      tile.style.setProperty('--accent', car.glowColor);
+
+      const stage = document.createElement('div');
+      stage.className = 'vc-tile-stage';
+      const tier = document.createElement('span');
+      tier.className = 'vc-tile-tier';
+      tier.textContent = tierFor(raw);
+      stage.appendChild(tier);
+
+      const img = document.createElement('img');
+      img.className = 'vc-tile-photo';
+      img.alt = raw.shortName;
+      img.src = this.renderGarageThumb(car, isActive ? this.custom : DEFAULT_CUSTOM);
+      stage.appendChild(img);
+      tile.appendChild(stage);
+
+      const meta = document.createElement('div');
+      meta.className = 'vc-tile-meta';
+      meta.innerHTML = `
+        <div class="vc-tile-toprow">
+          <div class="vc-tile-title" style="color:${car.glowColor}">${raw.shortName}</div>
+          <div class="vc-price-tag ${isActive ? 'equipped' : isOwned ? '' : 'locked'}">
+            ${isActive ? 'EQUIPPED' : isOwned ? 'OWNED' : `$${raw.price.toLocaleString()}`}
+          </div>
+        </div>
+        <div class="vc-tile-sub">${raw.engine} · ${raw.drivetrain} · ${raw.zeroTo100}</div>
+        <div class="vc-tile-bars">
+          <div><span>SPD</span><i><b style="width:${raw.ratings.speed}%;background:${car.glowColor}"></b></i></div>
+          <div><span>ACC</span><i><b style="width:${raw.ratings.accel}%;background:#00f0ff"></b></i></div>
+          <div><span>GRP</span><i><b style="width:${raw.ratings.grip}%;background:#ff4fa3"></b></i></div>
+        </div>
+      `;
+      tile.appendChild(meta);
+
       tile.onclick = () => {
         this.selectCar(idx);
         this.garageEl.classList.add('hidden');
@@ -1303,6 +1446,10 @@ export class ViceCityGame {
 
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
         e.preventDefault();
+      }
+      if (this.phase === 'intro' && (code === 'Space' || code === 'Enter' || code === 'Escape')) {
+        if (this.intro && this.intro.active) this.intro.finish();
+        return;
       }
       if (this.phase === 'menu') {
         if (code === 'Escape' && this.helpEl && !this.helpEl.classList.contains('hidden')) {
@@ -1401,22 +1548,29 @@ export class ViceCityGame {
       }
       t.mesh.position.set(t.x, 0, t.z);
 
-      // Collision / Near-miss with player car
+      // Solid elastic collision & knockback / Near-miss with player car
       if (this.phase === 'playing') {
         const dx = p.x - t.x;
         const dz = p.z - t.z;
         const dist = Math.hypot(dx, dz);
-        if (dist < 3.4) {
-          const nx = dx / (dist || 1);
-          const nz = dz / (dist || 1);
-          p.x += nx * (3.4 - dist);
-          p.z += nz * (3.4 - dist);
-          p.vx *= 0.68;
-          p.vz *= 0.68;
-          p.vx += nx * 12;
-          p.vz += nz * 12;
-          this.shake = Math.max(this.shake, 0.55);
-          SoundManager.playBump(0.8);
+        const minDist = 3.85;
+        if (dist < minDist) {
+          const nx = dx / (dist || 0.001);
+          const nz = dz / (dist || 0.001);
+          const overlap = minDist - dist;
+          p.x += nx * overlap * 0.65;
+          p.z += nz * overlap * 0.65;
+          if (t.axis === 'z') t.z -= nz * overlap * 0.65;
+          else t.x -= nx * overlap * 0.65;
+          const vn = p.vx * nx + p.vz * nz;
+          if (vn < 0) {
+            p.vx -= nx * vn * 1.4;
+            p.vz -= nz * vn * 1.4;
+          }
+          p.vx *= 0.72;
+          p.vz *= 0.72;
+          this.shake = Math.max(this.shake, 0.62);
+          SoundManager.playBump(0.88);
         } else if (dist < 6.4 && p.speed > 38 && this.nearMissCooldown <= 0) {
           this.nearMissCooldown = 1.1;
           this.driftScore += 350;
@@ -1506,6 +1660,31 @@ export class ViceCityGame {
       r.model.wheels.fr.spin.rotation.x = r.wheelSpin;
       r.model.wheels.rl.spin.rotation.x = r.wheelSpin;
       r.model.wheels.rr.spin.rotation.x = r.wheelSpin;
+
+      // Real solid car-vs-car rubbing & collision with AI Street Race rivals!
+      const p = this.playerState;
+      const rdx = p.x - r.x;
+      const rdz = p.z - r.z;
+      const rdist = Math.hypot(rdx, rdz);
+      const minRDist = 3.85;
+      if (rdist < minRDist) {
+        const nx = rdx / (rdist || 0.001);
+        const nz = rdz / (rdist || 0.001);
+        const overlap = minRDist - rdist;
+        p.x += nx * overlap * 0.55;
+        p.z += nz * overlap * 0.55;
+        r.x -= nx * overlap * 0.55;
+        r.z -= nz * overlap * 0.55;
+        const vn = p.vx * nx + p.vz * nz;
+        if (vn < 0) {
+          p.vx -= nx * vn * 1.25;
+          p.vz -= nz * vn * 1.25;
+        }
+        p.vx *= 0.88;
+        p.vz *= 0.88;
+        this.shake = Math.max(this.shake, 0.42);
+        SoundManager.playBump(0.7);
+      }
 
       if (dist < 26) {
         if (r.finished) {
@@ -2025,6 +2204,15 @@ export class ViceCityGame {
       return;
     }
     this.showroomLights.visible = false;
+
+    if (this.phase === 'intro') {
+      this.showroomLights.visible = true;
+      this.showroomLights.position.set(p.x, 0, p.z);
+      this.intro.update(dt, this.camera);
+      this.updateTraffic(dt);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
 
     if (this.phase === 'countdown') {
       this.countdownTimer -= dt;
