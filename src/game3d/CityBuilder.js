@@ -529,6 +529,9 @@ export class CityBuilder {
           waterTop.position.set(bx, 1.18, bz);
           scene.add(waterTop);
 
+          // Solid collider for central plaza fountain!
+          colliders.push({ minX: bx - 11.4, maxX: bx + 11.4, minZ: bz - 11.4, maxZ: bz + 11.4 });
+
           for (const [px, pz] of [[-22, -22], [22, -22], [-22, 22], [22, 22]]) {
             palmCrowns.push(this.addPalmTree(scene, bx + px, bz + pz, 11 + Math.random() * 4));
           }
@@ -711,6 +714,9 @@ export class CityBuilder {
     towerRoof.rotation.y = Math.PI / 4;
     towerRoof.position.set(OCEAN_X + 76, 8.2, 20);
     scene.add(towerRoof);
+
+    // Solid collider for lifeguard tower on Ocean Beach
+    colliders.push({ minX: OCEAN_X + 72.5, maxX: OCEAN_X + 79.5, minZ: 16.5, maxZ: 23.5 });
 
     // Scenic Street Race Loop (clockwise around Ocean Drive -> South -> Downtown -> North!)
     const raceWaypoints = [
