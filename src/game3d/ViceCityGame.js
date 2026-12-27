@@ -105,7 +105,7 @@ export class ViceCityGame {
     this.showroomBay = buildShowroomBay(this.scene);
     this.driftSparks = new DriftSparksFX(this.scene);
     this.fxPlus = new RaceFXPlus(this.scene);
-    this.circuitIndex = Math.max(0, Math.min(CIRCUITS.length - 1, Number(CrazyGamesSDK.getItem('palm_circuit') || 0)));
+    this.circuitIndex = 0; // Single Ocean Drive circuit; DUSK / NIGHT / DAY controls sky & weather!
     this.raceWins = Number(CrazyGamesSDK.getItem('palm_race_wins') || 0);
     this.bossMode = false;
     this.bossDef = null;
@@ -240,7 +240,6 @@ export class ViceCityGame {
 
     // Build crisp HTML/CSS Showroom Menu + In-Game HUD
     this.buildUI();
-    if (this.circuitIndex !== 0) this.selectCircuit(this.circuitIndex, true);
     this.bindEvents();
 
     // Respect CrazyGames platform audio mute setting
@@ -790,14 +789,6 @@ export class ViceCityGame {
 
         <div class="vc-dock-launch">
           <div class="vc-lap-wrap">
-            <div class="vc-lap-label">CIRCUIT</div>
-            <div class="vc-lap-seg vc-circuit-seg">
-              <button class="vc-seg-btn active" id="btn-cir-0">OCEAN</button>
-              <button class="vc-seg-btn" id="btn-cir-1">EXPRESS</button>
-              <button class="vc-seg-btn" id="btn-cir-2">MARINA</button>
-            </div>
-          </div>
-          <div class="vc-lap-wrap">
             <div class="vc-lap-label">LAPS</div>
             <div class="vc-lap-seg">
               <button class="vc-seg-btn" id="btn-lap-1">1</button>
@@ -1170,10 +1161,6 @@ export class ViceCityGame {
     this.menuEl.querySelector('#btn-lap-1').onclick = () => { this.raceTotalLaps = 1; this.refreshMenuUI(); };
     this.menuEl.querySelector('#btn-lap-2').onclick = () => { this.raceTotalLaps = 2; this.refreshMenuUI(); };
     this.menuEl.querySelector('#btn-lap-3').onclick = () => { this.raceTotalLaps = 3; this.refreshMenuUI(); };
-    CIRCUITS.forEach((_, idx) => {
-      const cb = this.menuEl.querySelector(`#btn-cir-${idx}`);
-      if (cb) cb.onclick = () => this.selectCircuit(idx);
-    });
     // Create 3 lightweight pooled floating rival badges (#1 / #2 / #3 + gap)
     for (let i = 0; i < 3; i++) {
       const b = document.createElement('div');
@@ -1181,9 +1168,19 @@ export class ViceCityGame {
       this.container.appendChild(b);
       this.rivalBadges.push(b);
     }
-    this.menuEl.querySelector('#btn-tod-sunset').onclick = () => { this.timeKey = 'sunset'; CityBuilder.applyTimePreset(this.scene, this.world, 'sunset'); this.scene.environment = getCarEnvMap(this.renderer, 'sunset'); this.refreshMenuUI(); };
-    this.menuEl.querySelector('#btn-tod-night').onclick = () => { this.timeKey = 'night'; CityBuilder.applyTimePreset(this.scene, this.world, 'night'); this.scene.environment = getCarEnvMap(this.renderer, 'night'); this.refreshMenuUI(); };
-    this.menuEl.querySelector('#btn-tod-day').onclick = () => { this.timeKey = 'day'; CityBuilder.applyTimePreset(this.scene, this.world, 'day'); this.scene.environment = getCarEnvMap(this.renderer, 'day'); this.refreshMenuUI(); };
+    const setSky = (tk) => {
+      SoundManager.unlock();
+      SoundManager.playClick();
+      this.timeKey = tk;
+      CityBuilder.applyTimePreset(this.scene, this.world, tk);
+      this.scene.environment = getCarEnvMap(this.renderer, tk);
+      this.rainEnabled = tk === 'night';
+      if (this.rainLines) this.rainLines.visible = this.rainEnabled;
+      this.refreshMenuUI();
+    };
+    this.menuEl.querySelector('#btn-tod-sunset').onclick = () => setSky('sunset');
+    this.menuEl.querySelector('#btn-tod-night').onclick = () => setSky('night');
+    this.menuEl.querySelector('#btn-tod-day').onclick = () => setSky('day');
     this.menuEl.querySelector('#btn-audio').onclick = () => {
       SoundManager.unlock();
       const m = SoundManager.toggleMute();
@@ -1818,9 +1815,6 @@ export class ViceCityGame {
     this.menuEl.querySelector('#btn-lap-1').classList.toggle('active', this.raceTotalLaps === 1);
     this.menuEl.querySelector('#btn-lap-2').classList.toggle('active', this.raceTotalLaps === 2);
     this.menuEl.querySelector('#btn-lap-3').classList.toggle('active', this.raceTotalLaps === 3);
-    CIRCUITS.forEach((_, idx) => {
-      this.menuEl.querySelector(`#btn-cir-${idx}`)?.classList.toggle('active', this.circuitIndex === idx);
-    });
     this.world.gateGroup.visible = true;
     const ownedCar = this.isCarOwned(this.carIndex);
     const bossReady = ownedCar && this.isBossReady();
