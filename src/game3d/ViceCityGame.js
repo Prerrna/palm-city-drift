@@ -109,7 +109,7 @@ export class ViceCityGame {
 
     this.scene = new THREE.Scene();
     this.scene.environment = getCarEnvMap(this.renderer, this.timeKey);
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.4, 2200);
+    this.camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.4, 2400);
     this.postFX = createPostFX2026(this.renderer, this.scene, this.camera);
 
     // Build Miami / Vice City 3D world
@@ -242,7 +242,13 @@ export class ViceCityGame {
     this.sirenHigh = true;
     this.rainEnabled = false;
     this.rainLines = buildRainSystem(this.scene, 480);
-    this.speedTraps = buildSpeedTraps(this.scene, this.world.colliders);
+    this.speedTraps = buildSpeedTraps(this.scene, this.world.trackColliders || this.world.colliders);
+    this.world.colliders = [
+      ...(this.world.trackColliders || []),
+      ...(this.world.beachColliders || []),
+      ...(this.world.cityColliders || []),
+      ...(this.atmosphereFX?.propColliders || [])
+    ];
     this.cops = [];
     this.spawnPolice();
     this.flashAlpha = 0;
@@ -2462,19 +2468,42 @@ export class ViceCityGame {
     SoundManager.playClick();
     this.biomeIndex = Math.max(0, Math.min(BIOMES.length - 1, idx));
     const b = BIOMES[this.biomeIndex];
+    const isCity = b.id === 'city';
+    const isCoastal = b.id === 'city' || b.id === 'sea';
+
+    // ACTUALLY SWAP THE ENTIRE MAP! Hide all city buildings & neon outside CITY!
+    if (this.world.cityGroup) this.world.cityGroup.visible = isCity;
+    if (this.world.beachGroup) this.world.beachGroup.visible = isCoastal;
+    if (this.atmosphereFX?.group) this.atmosphereFX.group.visible = isCity;
+    if (this.pedestrians) {
+      this.pedestrians.forEach((ped) => { ped.group.visible = isCity; });
+    }
     if (this.biomeFX?.groups) {
       Object.entries(this.biomeFX.groups).forEach(([id, grp]) => {
         grp.visible = id === b.id;
       });
     }
+
+    // Rebuild active solid colliders EXACTLY 1:1 to what is visible (zero ghost hits!)
+    const activeColliders = [...(this.world.trackColliders || [])];
+    if (isCoastal) activeColliders.push(...(this.world.beachColliders || []));
+    if (isCity) {
+      activeColliders.push(...(this.world.cityColliders || []), ...(this.atmosphereFX?.propColliders || []));
+    } else {
+      activeColliders.push(...(this.biomeFX?.biomeColliders?.[b.id] || []));
+    }
+    this.world.colliders = activeColliders;
+
     if (this.world.groundMat) this.world.groundMat.color.setHex(b.groundColor);
-    if (this.world.beachMat) this.world.beachMat.color.setHex(b.id === 'ice' ? 0xdff2ff : b.id === 'mountain' ? 0x9aa4b2 : 0xffffff);
     if (this.world.roadMat) this.world.roadMat.color.setHex(b.roadTint);
     this.timeKey = b.timeKey;
     CityBuilder.applyTimePreset(this.scene, this.world, b.timeKey);
     this.scene.environment = getCarEnvMap(this.renderer, b.timeKey);
     this.rainEnabled = Boolean(b.rain);
     if (this.rainLines) this.rainLines.visible = this.rainEnabled;
+    if (this.postFX?.bloomPass) {
+      this.postFX.bloomPass.strength = isCity ? 0.14 : 0.08;
+    }
     this.menuEl.querySelectorAll('[data-biome]').forEach((el) => {
       el.classList.toggle('active', Number(el.dataset.biome) === this.biomeIndex);
     });
@@ -3360,7 +3389,10 @@ export class ViceCityGame {
       } else if (this.hasPerk('twin_nos')) {
         p.boostCharge = Math.min(100, p.boostCharge + 8 * dt);
       }
+      const curBiome = BIOMES[this.biomeIndex] || BIOMES[0];
       DrivingPhysics3D.step(dt, p, input, this.playerDef.stats, this.world.colliders, {
+        gripMult: curBiome.gripMult || 1.0,
+        openCoast: curBiome.id === 'city' || curBiome.id === 'sea',
         onBoost: () => {
           if (MISSION_DEFS[this.missionIdx % MISSION_DEFS.length].id === 'nitro_3') this.missionProg++;
           if (this.hasPerk('twin_nos')) p.boostTimer *= 1.45;
@@ -3601,10 +3633,10 @@ export class ViceCityGame {
     const fwdX = Math.sin(p.yaw);
     const fwdZ = Math.cos(p.yaw);
 
-    // Subtle dynamic FOV warp with speed & boost
+    // Natural human-eye camera FOV (52° base — eliminates warped 2000s fisheye distortion!)
     const targetFov = mode === 'HOOD'
-      ? 68 + (p.boostActive ? 10 : p.speed * 0.14)
-      : 60 + (p.boostActive ? 14 : p.speed * 0.18);
+      ? 58 + (p.boostActive ? 8 : p.speed * 0.1)
+      : 52 + (p.boostActive ? 10 : p.speed * 0.12);
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
     this.camera.updateProjectionMatrix();
 
