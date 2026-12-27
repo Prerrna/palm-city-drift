@@ -7,16 +7,67 @@ function normalizeAngle(a) {
 }
 
 /**
- * Satisfying GTA / Forza Horizon arcade 3D driving physics.
- * Forward direction is (+sin(yaw), 0, +cos(yaw)) matching Three.js car models (+Z forward).
+ * Resolves a circle (x, z, r) solidly against an axis-aligned rectangle (c).
+ * Handles both exterior edge contact AND exact interior containment so a car
+ * can NEVER ghost through any building, pole, fountain, or wall at any speed.
+ */
+function resolveCircleAABB(state, r, c, events) {
+  const closestX = Math.max(c.minX, Math.min(state.x, c.maxX));
+  const closestZ = Math.max(c.minZ, Math.min(state.z, c.maxZ));
+  let dx = state.x - closestX;
+  let dz = state.z - closestZ;
+  const distSq = dx * dx + dz * dz;
+
+  if (distSq >= r * r) return;
+
+  let nx = 0;
+  let nz = 0;
+  let push = 0;
+
+  if (distSq < 1e-6) {
+    // Car center is strictly INSIDE the box — eject cleanly out the nearest face!
+    const dLeft = Math.abs(state.x - c.minX);
+    const dRight = Math.abs(c.maxX - state.x);
+    const dFront = Math.abs(c.maxZ - state.z);
+    const dBack = Math.abs(state.z - c.minZ);
+    const minD = Math.min(dLeft, dRight, dFront, dBack);
+    if (minD === dLeft) { nx = -1; push = dLeft + r; }
+    else if (minD === dRight) { nx = 1; push = dRight + r; }
+    else if (minD === dBack) { nz = -1; push = dBack + r; }
+    else { nz = 1; push = dFront + r; }
+  } else {
+    const dist = Math.sqrt(distSq);
+    nx = dx / dist;
+    nz = dz / dist;
+    push = r - dist;
+  }
+
+  state.x += nx * push;
+  state.z += nz * push;
+
+  const vn = state.vx * nx + state.vz * nz;
+  if (vn < 0) {
+    state.vx -= nx * vn * 1.38;
+    state.vz -= nz * vn * 1.38;
+    state.vx *= 0.78;
+    state.vz *= 0.78;
+    if (events.onHit && Math.abs(vn) > 4.5) {
+      events.onHit(Math.min(1, Math.abs(vn) / 34));
+    }
+  }
+}
+
+/**
+ * Satisfying GTA / NFS arcade 3D driving physics with sub-stepped solid
+ * collision resolution so cars never tunnel or ghost through obstacles.
+ * Forward direction is (+sin(yaw), 0, +cos(yaw)) matching Three.js (+Z forward).
  */
 export const DrivingPhysics3D = {
   step(dt, state, input, stats, colliders, events = {}) {
     const safeDt = Math.min(0.05, Math.max(0.001, dt));
 
-    // Scale car catalog stats (built for 2D px/s) to crisp real-world m/s (1 m/s = 3.6 km/h)
-    const maxSpeedMs = (stats.maxSpeed || 560) * 0.145; // ~75-90 m/s (~270-324 km/h)
-    const accelMs = (stats.accel || 560) * 0.048;       // Punchy 0-100 feeling!
+    const maxSpeedMs = (stats.maxSpeed || 560) * 0.145;
+    const accelMs = (stats.accel || 560) * 0.048;
     const steerRate = (stats.handling || 3.2) * 0.72;
 
     const fwdX = Math.sin(state.yaw);
@@ -43,34 +94,29 @@ export const DrivingPhysics3D = {
     const boostMult = state.boostActive ? 1.32 : 1.0;
     const drifting = Boolean(input.handbrake) && speed > 10;
 
-    // Steering response with smooth wheel angle visual
+    // Steering response with smooth visual wheel angle
     const targetWheelSteer = (input.steer || 0) * 0.42;
     state.steerAngle += (targetWheelSteer - state.steerAngle) * Math.min(1, safeDt * 12);
 
     const speedTurnFactor = Math.min(1, speed / 12);
     const reverseSign = forwardSpeed < -1.5 ? -1 : 1;
-    const turnDir = -(input.steer || 0); // Right steer turns yaw negative (clockwise from above)
+    const turnDir = -(input.steer || 0);
     state.yaw = normalizeAngle(
       state.yaw + turnDir * steerRate * (drifting ? 1.38 : 1.0) * speedTurnFactor * reverseSign * safeDt
     );
 
-    // Recompute basis after turning
     const nFwdX = Math.sin(state.yaw);
     const nFwdZ = Math.cos(state.yaw);
     const nRightX = Math.cos(state.yaw);
     const nRightZ = -Math.sin(state.yaw);
 
-    // Acceleration / Braking / Reverse
     const throttle = input.throttle || 0;
     const cap = maxSpeedMs * boostMult * (drifting ? 0.94 : 1.0);
     if (throttle > 0 || state.boostActive) {
       forwardSpeed += accelMs * (state.boostActive ? 1.65 : throttle) * safeDt;
     } else if (throttle < 0) {
-      if (forwardSpeed > 2) {
-        forwardSpeed -= accelMs * 2.1 * safeDt;
-      } else {
-        forwardSpeed -= accelMs * 0.85 * safeDt;
-      }
+      if (forwardSpeed > 2) forwardSpeed -= accelMs * 2.1 * safeDt;
+      else forwardSpeed -= accelMs * 0.85 * safeDt;
     } else {
       forwardSpeed *= Math.pow(0.55, safeDt);
     }
@@ -78,22 +124,40 @@ export const DrivingPhysics3D = {
     if (forwardSpeed > cap) forwardSpeed += (cap - forwardSpeed) * Math.min(1, safeDt * 5);
     if (forwardSpeed < -20) forwardSpeed = -20;
 
-    // Lateral grip (drops dramatically while holding Space to drift!)
     const grip = drifting ? 1.65 : 6.8 + (stats.grip || 60) * 0.04;
     if (drifting && Math.abs(input.steer || 0) > 0.1) {
       lateralSpeed += (input.steer || 0) * 14 * safeDt;
     }
     lateralSpeed *= Math.exp(-grip * safeDt);
 
-    // World velocity
     state.vx = nFwdX * forwardSpeed + nRightX * lateralSpeed;
     state.vz = nFwdZ * forwardSpeed + nRightZ * lateralSpeed;
 
-    // Integrate position
-    state.x += state.vx * safeDt;
-    state.z += state.vz * safeDt;
+    // Sub-step integration so even 320 KM/H never tunnels through any wall or building!
+    const travel = Math.hypot(state.vx, state.vz) * safeDt;
+    const subSteps = Math.max(1, Math.min(6, Math.ceil(travel / 0.85)));
+    const subDt = safeDt / subSteps;
+    const maxBeachX = OCEAN_X + 104;
+    const r = 1.92;
 
-    // Compute drift slip angle & charge nitro
+    for (let s = 0; s < subSteps; s++) {
+      state.x += state.vx * subDt;
+      state.z += state.vz * subDt;
+
+      // Solid outer city & beach boundary walls
+      if (state.x > maxBeachX) { state.x = maxBeachX; if (state.vx > 0) state.vx *= -0.35; }
+      if (state.x < -344) { state.x = -344; if (state.vx < 0) state.vx *= -0.35; }
+      if (state.z > 448) { state.z = 448; if (state.vz > 0) state.vz *= -0.35; }
+      if (state.z < -448) { state.z = -448; if (state.vz < 0) state.vz *= -0.35; }
+
+      // Multi-pass solid building / fountain / pillar AABB resolution
+      for (let pass = 0; pass < 2; pass++) {
+        for (const c of colliders) {
+          resolveCircleAABB(state, r, c, events);
+        }
+      }
+    }
+
     const finalSpeed = Math.hypot(state.vx, state.vz);
     state.speed = finalSpeed;
     state.forwardSpeed = forwardSpeed;
@@ -112,51 +176,10 @@ export const DrivingPhysics3D = {
       state.boostCharge = Math.min(100, state.boostCharge + (finalSpeed / maxSpeedMs) * 4 * safeDt);
     }
 
-    // Suspension pitch & body roll animation values
     const targetRoll = (input.steer || 0) * Math.min(1, finalSpeed / 30) * (drifting ? 0.095 : 0.055);
     const targetPitch = state.boostActive ? -0.05 : throttle > 0 ? -0.025 : throttle < 0 && forwardSpeed > 4 ? 0.042 : 0;
     state.roll += (targetRoll - state.roll) * Math.min(1, safeDt * 10);
     state.pitch += (targetPitch - state.pitch) * Math.min(1, safeDt * 10);
-
-    // Wheel spin angle
     state.wheelSpin += (forwardSpeed / 0.37) * safeDt;
-
-    // World bounds (city + beach edge, keep out of deep ocean!)
-    const maxBeachX = OCEAN_X + 108;
-    if (state.x > maxBeachX) {
-      state.x = maxBeachX;
-      if (state.vx > 0) state.vx *= -0.25;
-    }
-    if (state.x < -348) { state.x = -348; if (state.vx < 0) state.vx *= -0.25; }
-    if (state.z > 450) { state.z = 450; if (state.vz > 0) state.vz *= -0.25; }
-    if (state.z < -450) { state.z = -450; if (state.vz < 0) state.vz *= -0.25; }
-
-    // Smooth building AABB collisions
-    const r = 1.65;
-    for (const c of colliders) {
-      const closestX = Math.max(c.minX, Math.min(state.x, c.maxX));
-      const closestZ = Math.max(c.minZ, Math.min(state.z, c.maxZ));
-      const dx = state.x - closestX;
-      const dz = state.z - closestZ;
-      const distSq = dx * dx + dz * dz;
-      if (distSq < r * r) {
-        const dist = Math.sqrt(distSq) || 0.001;
-        const nx = dx / dist;
-        const nz = dz / dist;
-        const push = r - dist;
-        state.x += nx * push;
-        state.z += nz * push;
-        const vn = state.vx * nx + state.vz * nz;
-        if (vn < 0) {
-          state.vx -= nx * vn * 1.32;
-          state.vz -= nz * vn * 1.32;
-          state.vx *= 0.8;
-          state.vz *= 0.8;
-          if (events.onHit && Math.abs(vn) > 6) {
-            events.onHit(Math.min(1, Math.abs(vn) / 38));
-          }
-        }
-      }
-    }
   }
 };
