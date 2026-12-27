@@ -754,25 +754,29 @@ export class ViceCityGame {
           <div class="vc-bay-carname" id="bay-car-name">R-34 GT</div>
           <div class="vc-bay-spec" id="bay-car-spec">2.6L RB26 I6 · 0-100 4.1s · AWD</div>
         </div>
-        <div style="display:flex;align-items:center;gap:10px;pointer-events:auto;">
-          <div class="vc-wallet-pill" id="garage-wallet">$3,500 · ★ 0</div>
-          <button class="vc-chip" id="btn-bay-tune">CUSTOMIZE</button>
-          <button class="vc-chip" id="btn-close-garage">← BACK</button>
-          <button class="vc-play-btn" id="btn-bay-race" style="font-size:14px;padding:10px 22px;">RACE THIS CAR</button>
+        <div class="vc-top-hud">
+          <div class="vc-wallet-clean" id="garage-wallet">$3,500 · ★ 0</div>
+          <button class="vc-dock-btn cyan" id="btn-close-garage">← BACK</button>
+          <button class="vc-play-btn vc-dock-race" id="btn-bay-race">RACE THIS CAR</button>
         </div>
       </div>
 
-      <div class="vc-bay-camrow">
-        <button class="vc-chip active" data-cam="hero">3/4 HERO</button>
-        <button class="vc-chip" data-cam="side">SIDE</button>
-        <button class="vc-chip" data-cam="wheels">WHEELS &amp; BRAKES</button>
-        <button class="vc-chip" data-cam="rear">SPOILER &amp; REAR</button>
-        <button class="vc-chip" data-cam="front">HEADLIGHTS</button>
-        <button class="vc-chip" id="btn-bay-spin">AUTO-SPIN: ON</button>
-      </div>
+      <div class="vc-bay-bottom">
+        <div class="vc-bay-tabs-row">
+          <div class="vc-bay-tabs" id="bay-cat-tabs">
+            <button class="vc-bay-tab active" data-cat="cars">CARS</button>
+            <button class="vc-bay-tab" data-cat="paint">PAINT &amp; BODY</button>
+            <button class="vc-bay-tab" data-cat="wheels">WHEELS &amp; BRAKES</button>
+            <button class="vc-bay-tab" data-cat="rear">SPOILER &amp; REAR</button>
+            <button class="vc-bay-tab" data-cat="front">HEADLIGHTS</button>
+            <button class="vc-bay-tab" data-cat="perf">PERFORMANCE</button>
+          </div>
+          <button class="vc-icon-sq vc-spin-pill" id="btn-bay-spin" title="Toggle Turntable Auto-Spin">⟳ SPIN</button>
+        </div>
 
-      <div class="vc-bay-carousel-wrap">
-        <div class="vc-bay-carousel" id="garage-grid"></div>
+        <div class="vc-bay-strip-wrap">
+          <div class="vc-bay-carousel" id="garage-grid"></div>
+        </div>
       </div>
     `;
     this.container.appendChild(this.garageEl);
@@ -1022,13 +1026,11 @@ export class ViceCityGame {
     // Menu actions
     this.menuEl.querySelector('#btn-prev-car').onclick = () => this.selectCar((this.carIndex - 1 + CARS.length) % CARS.length);
     this.menuEl.querySelector('#btn-next-car').onclick = () => this.selectCar((this.carIndex + 1) % CARS.length);
-    this.menuEl.querySelector('#btn-all-cars').onclick = () => this.openGarageModal();
+    this.menuEl.querySelector('#btn-all-cars').onclick = () => this.openGarageModal('cars');
     this.menuEl.querySelector('#btn-customize').onclick = () => {
       SoundManager.unlock();
       SoundManager.playClick();
-      this.openGarageModal();
-      this.customEl.classList.remove('hidden');
-      this.renderCustomizer();
+      this.openGarageModal('paint');
     };
     this.customEl.querySelector('#btn-close-custom').onclick = () => this.customEl.classList.add('hidden');
     this.customEl.querySelector('#tab-styling').onclick = () => {
@@ -1040,18 +1042,13 @@ export class ViceCityGame {
       this.renderCustomizer();
     };
     this.garageEl.querySelector('#btn-close-garage').onclick = () => this.closeGarageBay();
-    this.garageEl.querySelector('#btn-bay-tune').onclick = () => {
-      SoundManager.unlock();
-      SoundManager.playClick();
-      this.customEl.classList.toggle('hidden');
-      if (!this.customEl.classList.contains('hidden')) this.renderCustomizer();
-    };
     this.garageEl.querySelector('#btn-bay-race').onclick = () => {
       if (!this.isCarOwned(this.carIndex)) {
         const car = CARS[this.carIndex];
         this.tryPurchase(car.price, car.shortName, () => {
           this.owned.cars.push(car.id);
-          this.openGarageModal();
+          this.refreshGarageHeader();
+          this.renderGarageStrip();
         });
         return;
       }
@@ -1060,10 +1057,11 @@ export class ViceCityGame {
     };
     this.garageEl.querySelector('#btn-bay-spin').onclick = () => {
       this.garageAutoSpin = !this.garageAutoSpin;
-      this.garageEl.querySelector('#btn-bay-spin').textContent = `AUTO-SPIN: ${this.garageAutoSpin ? 'ON' : 'OFF'}`;
+      const b = this.garageEl.querySelector('#btn-bay-spin');
+      if (b) b.classList.toggle('active', this.garageAutoSpin);
     };
-    this.garageEl.querySelectorAll('[data-cam]').forEach((btn) => {
-      btn.onclick = () => this.setGarageCamPreset(btn.dataset.cam);
+    this.garageEl.querySelectorAll('[data-cat]').forEach((btn) => {
+      btn.onclick = () => this.setGarageCategory(btn.dataset.cat);
     });
     this.menuEl.querySelector('#btn-play').onclick = () => {
       if (!this.isCarOwned(this.carIndex)) {
@@ -1128,11 +1126,9 @@ export class ViceCityGame {
     this.spawnPlayerCar();
     if (this.phase === 'garage') {
       this.placeCarOnTurntable();
-      if (key === 'rims' || key === 'calipers') this.setGarageCamPreset('wheels');
-      else if (key === 'spoiler' || key === 'flames') this.setGarageCamPreset('rear');
-      else if (key === 'headlights') this.setGarageCamPreset('front');
+      this.renderGarageStrip();
+      this.refreshGarageHeader();
     }
-    this.renderCustomizer();
     this.refreshMenuUI();
   }
 
@@ -1291,42 +1287,270 @@ export class ViceCityGame {
   setGarageCamPreset(preset) {
     this.garageAutoSpin = preset === 'hero';
     const spinBtn = this.garageEl.querySelector('#btn-bay-spin');
-    if (spinBtn) spinBtn.textContent = `AUTO-SPIN: ${this.garageAutoSpin ? 'ON' : 'OFF'}`;
-    this.garageEl.querySelectorAll('[data-cam]').forEach((b) => {
-      b.classList.toggle('active', b.dataset.cam === preset);
-    });
+    if (spinBtn) spinBtn.classList.toggle('active', this.garageAutoSpin);
     if (preset !== 'hero' && this.showroomBay?.turntable) {
-      // Face the exact requested side/wheel/rear/front of the car cleanly!
       this.showroomBay.turntable.rotation.y = 0;
     }
     if (preset === 'wheels') {
       this.targetOrbitAngle = Math.PI * 0.5;
       this.targetOrbitPitch = 0.08;
-      this.targetOrbitDist = 4.6;
-      this.garageTargetY = 0.45;
+      this.targetOrbitDist = 4.55;
+      this.garageTargetY = 0.44;
     } else if (preset === 'side') {
       this.targetOrbitAngle = Math.PI * 0.5;
       this.targetOrbitPitch = 0.14;
-      this.targetOrbitDist = 6.2;
+      this.targetOrbitDist = 6.15;
       this.garageTargetY = 0.65;
     } else if (preset === 'rear') {
-      this.targetOrbitAngle = Math.PI - 0.35;
-      this.targetOrbitPitch = 0.22;
-      this.targetOrbitDist = 5.4;
+      this.targetOrbitAngle = Math.PI - 0.32;
+      this.targetOrbitPitch = 0.2;
+      this.targetOrbitDist = 5.25;
       this.garageTargetY = 0.72;
     } else if (preset === 'front') {
       this.targetOrbitAngle = 0.28;
       this.targetOrbitPitch = 0.18;
-      this.targetOrbitDist = 5.3;
-      this.garageTargetY = 0.6;
+      this.targetOrbitDist = 5.15;
+      this.garageTargetY = 0.58;
     } else {
       this.targetOrbitAngle = 0.62;
       this.targetOrbitPitch = 0.22;
-      this.targetOrbitDist = 6.4;
+      this.targetOrbitDist = 6.35;
       this.garageTargetY = 0.7;
     }
     this.orbitAngle = this.targetOrbitAngle;
     this.orbitPitch = this.targetOrbitPitch;
+  }
+
+  setGarageCategory(cat) {
+    SoundManager.unlock();
+    SoundManager.playClick();
+    this.garageCat = cat || 'cars';
+    this.garageEl.querySelectorAll('[data-cat]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.cat === this.garageCat);
+    });
+    const camFor = {
+      cars: 'hero',
+      paint: 'side',
+      wheels: 'wheels',
+      rear: 'rear',
+      front: 'front',
+      perf: 'hero'
+    };
+    this.setGarageCamPreset(camFor[this.garageCat] || 'hero');
+    this.renderGarageStrip();
+  }
+
+  renderGarageStrip() {
+    const walletEl = this.garageEl.querySelector('#garage-wallet');
+    if (walletEl) walletEl.textContent = `$${this.cash.toLocaleString()} · ★ ${this.rep.toLocaleString()}`;
+    const strip = this.garageEl.querySelector('#garage-grid');
+    if (!strip) return;
+    strip.innerHTML = '';
+
+    const buyOrEquip = (key, opt) => {
+      const token = `${key}:${opt.id}`;
+      if (!opt.price || this.owned.items.includes(token)) {
+        this.setCustom(key, opt.id);
+        return;
+      }
+      this.tryPurchase(opt.price, opt.label, () => {
+        this.owned.items.push(token);
+        this.setCustom(key, opt.id);
+      });
+    };
+
+    const addSectionLabel = (text) => {
+      const lbl = document.createElement('div');
+      lbl.className = 'vc-strip-divider';
+      lbl.innerHTML = `<span>${text}</span>`;
+      strip.appendChild(lbl);
+    };
+
+    const addPartCard = (title, sub, active, owned, price, swatchHex, onClick) => {
+      const card = document.createElement('button');
+      card.className = `vc-part-card clickable ${active ? 'active' : ''}`;
+      const swatchHtml = swatchHex !== undefined
+        ? `<span class="vc-part-orb" style="background:${swatchHex === null ? '#1a1e2c' : swatchHex}">${swatchHex === null ? '×' : ''}</span>`
+        : '';
+      const badgeText = active ? 'EQUIPPED' : owned ? 'OWNED' : `$${price.toLocaleString()}`;
+      const badgeCls = active ? 'equipped' : owned ? '' : 'locked';
+      card.innerHTML = `
+        <div class="vc-part-top">${swatchHtml}<span class="vc-price-tag ${badgeCls}">${badgeText}</span></div>
+        <div class="vc-part-title">${title}</div>
+        <div class="vc-part-sub">${sub}</div>
+      `;
+      card.onclick = onClick;
+      strip.appendChild(card);
+    };
+
+    const cat = this.garageCat || 'cars';
+
+    if (cat === 'cars') {
+      const tierFor = (c) => {
+        if (['jesko', 'bugatti', 'mclaren'].includes(c.style)) return 'HYPER';
+        if (['lambo', 'f40'].includes(c.style)) return 'EXOTIC';
+        if (['porsche', 'amg'].includes(c.style)) return 'TRACK';
+        if (c.style === 'mustang') return 'MUSCLE';
+        return 'JDM';
+      };
+      CARS.forEach((raw, idx) => {
+        const car = resolveCarPaint(raw, idx === this.carIndex ? this.paintIndex : 0);
+        const isOwned = this.isCarOwned(idx);
+        const isActive = idx === this.carIndex;
+        const tile = document.createElement('div');
+        tile.className = `vc-car-tile vc-carousel-card clickable ${isActive ? 'active' : ''}`;
+        tile.style.setProperty('--accent', car.glowColor);
+        const stage = document.createElement('div');
+        stage.className = 'vc-tile-stage';
+        const tier = document.createElement('span');
+        tier.className = 'vc-tile-tier';
+        tier.textContent = tierFor(raw);
+        stage.appendChild(tier);
+        const img = document.createElement('img');
+        img.className = 'vc-tile-photo';
+        img.alt = raw.shortName;
+        img.src = this.renderGarageThumb(car, isActive ? this.custom : DEFAULT_CUSTOM);
+        stage.appendChild(img);
+        tile.appendChild(stage);
+        const meta = document.createElement('div');
+        meta.className = 'vc-tile-meta';
+        meta.innerHTML = `
+          <div class="vc-tile-toprow">
+            <div class="vc-tile-title" style="color:${car.glowColor}">${raw.shortName}</div>
+            <div class="vc-price-tag ${isActive ? 'equipped' : isOwned ? '' : 'locked'}">
+              ${isActive ? 'EQUIPPED' : isOwned ? 'OWNED' : `$${raw.price.toLocaleString()}`}
+            </div>
+          </div>
+          <div class="vc-tile-sub">${raw.engine} · ${raw.drivetrain}</div>
+        `;
+        tile.appendChild(meta);
+        tile.onclick = () => {
+          this.selectCar(idx);
+          this.renderGarageStrip();
+        };
+        strip.appendChild(tile);
+      });
+      return;
+    }
+
+    if (cat === 'paint') {
+      addSectionLabel('FINISH');
+      ACCESSORY_OPTIONS.paintFinish.forEach((opt) => {
+        const owned = !opt.price || this.owned.items.includes(`paintFinish:${opt.id}`);
+        addPartCard(opt.label, 'PBR Coat', this.custom.paintFinish === opt.id, owned, opt.price, undefined, () => buyOrEquip('paintFinish', opt));
+      });
+      addSectionLabel('COLOR');
+      const raw = CARS[this.carIndex];
+      PAINT_SWATCHES.forEach((sw, idx) => {
+        const hex = `#${(sw.primary === null ? raw.primaryColor : sw.primary).toString(16).padStart(6, '0')}`;
+        addPartCard(sw.name, 'Body Paint', this.paintIndex === idx, true, 0, hex, () => {
+          SoundManager.unlock();
+          SoundManager.playClick();
+          this.paintIndex = idx;
+          this.prefs.paintIndex = idx;
+          savePrefs(this.prefs);
+          this.spawnPlayerCar();
+          this.placeCarOnTurntable();
+          this.refreshGarageHeader();
+          this.renderGarageStrip();
+          this.refreshMenuUI();
+        });
+      });
+      addSectionLabel('BODY KIT');
+      const hasWb = this.owned.items.includes('kit:widebody');
+      addPartCard('WIDEBODY', 'Flared Arches', this.custom.widebody, hasWb, WIDEBODY_PRICE, undefined, () => {
+        if (hasWb) this.setCustom('widebody', !this.custom.widebody);
+        else this.tryPurchase(WIDEBODY_PRICE, 'WIDEBODY KIT', () => { this.owned.items.push('kit:widebody'); this.setCustom('widebody', true); });
+      });
+      const hasSc = this.owned.items.includes('kit:scoop');
+      addPartCard('ROOF SCOOP', 'Carbon Intake', this.custom.roofScoop, hasSc, SCOOP_PRICE, undefined, () => {
+        if (hasSc) this.setCustom('roofScoop', !this.custom.roofScoop);
+        else this.tryPurchase(SCOOP_PRICE, 'ROOF SCOOP', () => { this.owned.items.push('kit:scoop'); this.setCustom('roofScoop', true); });
+      });
+      addSectionLabel('TINT');
+      ACCESSORY_OPTIONS.tint.forEach((opt) => {
+        const owned = !opt.price || this.owned.items.includes(`tint:${opt.id}`);
+        addPartCard(opt.label, 'Glass Shade', this.custom.tint === opt.id, owned, opt.price, undefined, () => buyOrEquip('tint', opt));
+      });
+      return;
+    }
+
+    if (cat === 'wheels') {
+      addSectionLabel('RIM FINISH');
+      ACCESSORY_OPTIONS.rims.forEach((opt) => {
+        const owned = !opt.price || this.owned.items.includes(`rims:${opt.id}`);
+        const hex = `#${opt.color.toString(16).padStart(6, '0')}`;
+        addPartCard(opt.label, 'Forged Alloy', this.custom.rims === opt.id, owned, opt.price, hex, () => buyOrEquip('rims', opt));
+      });
+      addSectionLabel('CALIPERS');
+      ACCESSORY_OPTIONS.calipers.forEach((opt) => {
+        const owned = !opt.price || this.owned.items.includes(`calipers:${opt.id}`);
+        const hex = `#${opt.color.toString(16).padStart(6, '0')}`;
+        addPartCard(opt.label, '6-Piston Brake', this.custom.calipers === opt.id, owned, opt.price, hex, () => buyOrEquip('calipers', opt));
+      });
+      return;
+    }
+
+    if (cat === 'rear') {
+      addSectionLabel('SPOILER');
+      ACCESSORY_OPTIONS.spoilers.forEach((opt) => {
+        const owned = !opt.price || this.owned.items.includes(`spoiler:${opt.id}`);
+        addPartCard(opt.label, 'Downforce Wing', this.custom.spoiler === opt.id, owned, opt.price, undefined, () => buyOrEquip('spoiler', opt));
+      });
+      addSectionLabel('EXHAUST FLAMES');
+      ACCESSORY_OPTIONS.flames.forEach((opt) => {
+        const owned = !opt.price || this.owned.items.includes(`flames:${opt.id}`);
+        const hex = `#${opt.color.toString(16).padStart(6, '0')}`;
+        addPartCard(opt.label, 'Nitro Pop', this.custom.flames === opt.id, owned, opt.price, hex, () => buyOrEquip('flames', opt));
+      });
+      addSectionLabel('UNDERGLOW');
+      ACCESSORY_OPTIONS.underglow.forEach((opt) => {
+        const owned = !opt.price || this.owned.items.includes(`underglow:${opt.id}`);
+        const hex = opt.color === null ? null : `#${opt.color.toString(16).padStart(6, '0')}`;
+        addPartCard(opt.label, 'Neon Kit', this.custom.underglow === opt.id, owned, opt.price, hex, () => buyOrEquip('underglow', opt));
+      });
+      return;
+    }
+
+    if (cat === 'front') {
+      addSectionLabel('LED HEADLIGHTS');
+      ACCESSORY_OPTIONS.headlights.forEach((opt) => {
+        const owned = !opt.price || this.owned.items.includes(`headlights:${opt.id}`);
+        const hex = `#${opt.color.toString(16).padStart(6, '0')}`;
+        addPartCard(opt.label, 'Projector Beam', this.custom.headlights === opt.id, owned, opt.price, hex, () => buyOrEquip('headlights', opt));
+      });
+      addSectionLabel('UNDERGLOW');
+      ACCESSORY_OPTIONS.underglow.forEach((opt) => {
+        const owned = !opt.price || this.owned.items.includes(`underglow:${opt.id}`);
+        const hex = opt.color === null ? null : `#${opt.color.toString(16).padStart(6, '0')}`;
+        addPartCard(opt.label, 'Neon Kit', this.custom.underglow === opt.id, owned, opt.price, hex, () => buyOrEquip('underglow', opt));
+      });
+      addSectionLabel('GLASS TINT');
+      ACCESSORY_OPTIONS.tint.forEach((opt) => {
+        const owned = !opt.price || this.owned.items.includes(`tint:${opt.id}`);
+        addPartCard(opt.label, 'Windshield', this.custom.tint === opt.id, owned, opt.price, undefined, () => buyOrEquip('tint', opt));
+      });
+      return;
+    }
+
+    if (cat === 'perf') {
+      addSectionLabel('ENGINE TUNE');
+      ACCESSORY_OPTIONS.tune.forEach((opt) => {
+        const owned = !opt.price || this.owned.items.includes(`tune:${opt.id}`);
+        addPartCard(opt.label, `${Math.round((opt.mult - 1) * 100)}% Top Speed`, this.custom.tune === opt.id, owned, opt.price, undefined, () => buyOrEquip('tune', opt));
+      });
+      addSectionLabel('PRO PERKS');
+      SPECIAL_PERKS.forEach((perk) => {
+        const owned = this.hasPerk(perk.id);
+        addPartCard(`${perk.icon} ${perk.name}`, perk.desc, owned, owned, perk.price, undefined, () => {
+          if (owned) return;
+          this.tryPurchase(perk.price, perk.name, () => {
+            this.owned.perks.push(perk.id);
+            this.renderGarageStrip();
+          });
+        });
+      });
+    }
   }
 
   closeGarageBay() {
@@ -1442,70 +1666,14 @@ export class ViceCityGame {
     return url;
   }
 
-  openGarageModal() {
+  openGarageModal(initialCat = 'cars') {
     this.phase = 'garage';
     this.menuEl.classList.add('hidden');
+    this.customEl.classList.add('hidden');
     this.showroomBay.group.visible = true;
     this.placeCarOnTurntable();
-    this.setGarageCamPreset('hero');
     this.refreshGarageHeader();
-
-    const walletEl = this.garageEl.querySelector('#garage-wallet');
-    if (walletEl) walletEl.textContent = `$${this.cash.toLocaleString()} · ★ ${this.rep.toLocaleString()}`;
-    const grid = this.garageEl.querySelector('#garage-grid');
-    grid.innerHTML = '';
-
-    const tierFor = (c) => {
-      if (['jesko', 'bugatti', 'mclaren'].includes(c.style)) return 'HYPER';
-      if (['lambo', 'f40'].includes(c.style)) return 'EXOTIC';
-      if (['porsche', 'amg'].includes(c.style)) return 'TRACK';
-      if (c.style === 'mustang') return 'MUSCLE';
-      return 'JDM';
-    };
-
-    CARS.forEach((raw, idx) => {
-      const car = resolveCarPaint(raw, idx === this.carIndex ? this.paintIndex : 0);
-      const isOwned = this.isCarOwned(idx);
-      const isActive = idx === this.carIndex;
-      const tile = document.createElement('div');
-      tile.className = `vc-car-tile vc-carousel-card clickable ${isActive ? 'active' : ''}`;
-      tile.style.setProperty('--accent', car.glowColor);
-
-      const stage = document.createElement('div');
-      stage.className = 'vc-tile-stage';
-      const tier = document.createElement('span');
-      tier.className = 'vc-tile-tier';
-      tier.textContent = tierFor(raw);
-      stage.appendChild(tier);
-
-      const img = document.createElement('img');
-      img.className = 'vc-tile-photo';
-      img.alt = raw.shortName;
-      img.src = this.renderGarageThumb(car, isActive ? this.custom : DEFAULT_CUSTOM);
-      stage.appendChild(img);
-      tile.appendChild(stage);
-
-      const meta = document.createElement('div');
-      meta.className = 'vc-tile-meta';
-      meta.innerHTML = `
-        <div class="vc-tile-toprow">
-          <div class="vc-tile-title" style="color:${car.glowColor}">${raw.shortName}</div>
-          <div class="vc-price-tag ${isActive ? 'equipped' : isOwned ? '' : 'locked'}">
-            ${isActive ? 'EQUIPPED' : isOwned ? 'OWNED' : `$${raw.price.toLocaleString()}`}
-          </div>
-        </div>
-        <div class="vc-tile-sub">${raw.engine} · ${raw.drivetrain}</div>
-      `;
-      tile.appendChild(meta);
-
-      tile.onclick = () => {
-        this.selectCar(idx);
-        this.garageEl.querySelectorAll('.vc-carousel-card').forEach((el, i) => {
-          el.classList.toggle('active', i === idx);
-        });
-      };
-      grid.appendChild(tile);
-    });
+    this.setGarageCategory(initialCat);
     this.garageEl.classList.remove('hidden');
   }
 
