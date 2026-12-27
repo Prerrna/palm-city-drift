@@ -386,6 +386,21 @@ body {
   flex-shrink: 0;
 }
 
+.vc-lap-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.vc-lap-label {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: #9cb4d8;
+  line-height: 1;
+}
+
 .vc-lap-seg {
   display: flex;
   padding: 3px;
