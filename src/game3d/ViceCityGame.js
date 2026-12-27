@@ -36,6 +36,7 @@ import {
   updatePedestrians,
   MISSION_DEFS
 } from './WorldBiomesAndLife.js';
+import { createPostFX2026 } from './PostFX2026.js';
 import { buildPoliceCar, buildSpeedTraps, buildRainSystem, updateRainSystem } from './NFSFeatures.js';
 import {
   buildBlueZone,
@@ -100,15 +101,16 @@ export class ViceCityGame {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.toneMappingExposure = 0.96;
     this.renderer.domElement.className = 'three-canvas';
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
     this.scene.environment = getCarEnvMap(this.renderer, this.timeKey);
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.4, 2200);
+    this.postFX = createPostFX2026(this.renderer, this.scene, this.camera);
 
     // Build Miami / Vice City 3D world
     this.world = CityBuilder.build(this.scene, this.timeKey);
@@ -1956,6 +1958,7 @@ export class ViceCityGame {
       this.camera.aspect = window.innerWidth / window.innerHeight;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(window.innerWidth, window.innerHeight);
+      this.postFX?.resize(window.innerWidth, window.innerHeight);
       if (this.speedLinesCanvas) {
         this.speedLinesCanvas.width = window.innerWidth;
         this.speedLinesCanvas.height = window.innerHeight;
@@ -2427,7 +2430,8 @@ export class ViceCityGame {
   }
 
   savePhotoSnapshot() {
-    this.renderer.render(this.scene, this.camera);
+    if (this.postFX) this.postFX.render();
+    else this.renderer.render(this.scene, this.camera);
     const src = this.renderer.domElement;
     const out = document.createElement('canvas');
     out.width = src.width;
@@ -3182,7 +3186,7 @@ export class ViceCityGame {
         p.z + Math.cos(this.orbitAngle) * horiz
       );
       this.camera.lookAt(p.x, 0.85, p.z);
-      this.renderer.render(this.scene, this.camera);
+      this.postFX.render();
       return;
     }
 
@@ -3228,7 +3232,7 @@ export class ViceCityGame {
         SHOWROOM_POS.z + Math.cos(this.orbitAngle) * horiz
       );
       this.camera.lookAt(SHOWROOM_POS.x, SHOWROOM_POS.y + this.garageFocusY, SHOWROOM_POS.z);
-      this.renderer.render(this.scene, this.camera);
+      this.postFX.render();
       return;
     }
 
@@ -3263,7 +3267,7 @@ export class ViceCityGame {
         }
       }
       if (this.rainEnabled) updateRainSystem(this.rainLines, dt, carPos, 18);
-      this.renderer.render(this.scene, this.camera);
+      this.postFX.render();
       return;
     }
     this.showroomLights.visible = false;
@@ -3288,7 +3292,7 @@ export class ViceCityGame {
         }
       }
       if (this.rainEnabled) updateRainSystem(this.rainLines, dt, carPos, 18);
-      this.renderer.render(this.scene, this.camera);
+      this.postFX.render();
       return;
     }
 
@@ -3341,7 +3345,7 @@ export class ViceCityGame {
       this.camera.position.set(p.x + Math.sin(ang) * 7.6, 2.55, p.z + Math.cos(ang) * 7.6);
       this.camera.lookAt(p.x, 0.9, p.z);
       this.updateHUD(dt);
-      this.renderer.render(this.scene, this.camera);
+      this.postFX.render();
       if (this.slowMoTimer <= 0 && this.pendingResults) {
         this.finalizeRaceResults(this.pendingResults.entries, this.pendingResults.myRank);
       }
@@ -3568,7 +3572,7 @@ export class ViceCityGame {
     this.updateCamera(dt);
     this.updateRivalBadges();
     this.updateHUD(dt);
-    this.renderer.render(this.scene, this.camera);
+    this.postFX.render();
 
     // Live Rear-View Mirror inset rendered straight to top-center WebGL scissor box (zero stall!)
     const showMirror = this.phase === 'playing' && this.mode === 'race';
