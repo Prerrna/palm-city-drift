@@ -97,42 +97,42 @@ export function getCarEnvMap(renderer, presetKey = 'sunset') {
     ctx.restore();
   };
 
-  // Top sweeping studio lightbanks
-  drawSoftbox(60, 48, 340, 26, p.softboxMain, 22, 0.98);
-  drawSoftbox(560, 56, 360, 24, p.softboxMain, 22, 0.96);
+  // Top sweeping studio lightbanks (scaled cleanly inside 512x256!)
+  drawSoftbox(28, 22, 180, 14, p.softboxMain, 14, 0.98);
+  drawSoftbox(280, 26, 195, 13, p.softboxMain, 14, 0.96);
 
   // Mid-angle colored neon reflection strips (wrap cleanly along car doors & fenders!)
-  drawSoftbox(110, 128, 280, 16, p.softboxCyan, 20, 0.88);
-  drawSoftbox(610, 136, 310, 16, p.softboxPink, 20, 0.86);
+  drawSoftbox(48, 64, 155, 10, p.softboxCyan, 12, 0.92);
+  drawSoftbox(300, 68, 170, 10, p.softboxPink, 12, 0.9);
 
   // Thin crisp lower shoulder glint strip right above horizon
-  drawSoftbox(24, 212, 420, 10, p.horizonGlow, 12, 0.9);
-  drawSoftbox(540, 210, 440, 10, p.softboxMain, 12, 0.85);
+  drawSoftbox(12, 106, 225, 6, p.horizonGlow, 8, 0.92);
+  drawSoftbox(268, 104, 228, 6, p.softboxMain, 8, 0.88);
 
   // Intense solar specular hotspot
   const sunX = w * 0.72;
   const sunY = h * 0.44;
-  const sunGrad = ctx.createRadialGradient(sunX, sunY, 6, sunX, sunY, 105);
+  const sunGrad = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 64);
   sunGrad.addColorStop(0.0, '#ffffff');
   sunGrad.addColorStop(0.18, p.horizonGlow);
   sunGrad.addColorStop(0.45, p.horizonHi + 'aa');
   sunGrad.addColorStop(1.0, 'rgba(255,255,255,0)');
   ctx.fillStyle = sunGrad;
-  ctx.fillRect(sunX - 120, sunY - 120, 240, 240);
+  ctx.fillRect(sunX - 72, sunY - 72, 144, 144);
 
   // Secondary cool fill glow on opposite side for dramatic two-tone clearcoat rim
   const rimX = w * 0.22;
   const rimY = h * 0.42;
-  const rimGrad = ctx.createRadialGradient(rimX, rimY, 4, rimX, rimY, 95);
+  const rimGrad = ctx.createRadialGradient(rimX, rimY, 3, rimX, rimY, 56);
   rimGrad.addColorStop(0.0, p.softboxCyan);
   rimGrad.addColorStop(0.5, p.softboxCyan + '33');
   rimGrad.addColorStop(1.0, 'rgba(255,255,255,0)');
   ctx.fillStyle = rimGrad;
-  ctx.fillRect(rimX - 105, rimY - 105, 210, 210);
+  ctx.fillRect(rimX - 64, rimY - 64, 128, 128);
 
   // Reflected neon road ribbons on lower hemisphere (gleam across lower sills & rims)
-  drawSoftbox(80, 294, 340, 9, p.softboxPink, 16, 0.5);
-  drawSoftbox(540, 308, 380, 8, p.softboxCyan, 16, 0.48);
+  drawSoftbox(34, 152, 190, 6, p.softboxPink, 10, 0.56);
+  drawSoftbox(276, 160, 196, 6, p.softboxCyan, 10, 0.52);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.mapping = THREE.EquirectangularReflectionMapping;
