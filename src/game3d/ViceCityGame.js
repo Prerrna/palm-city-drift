@@ -20,6 +20,7 @@ import { CrazyGamesSDK } from './CrazyGamesSDK.js';
 import { getCarEnvMap } from './EnvMap.js';
 import { IntroCutscene } from './IntroCutscene.js';
 import { buildShowroomBay, SHOWROOM_POS } from './ShowroomBay.js';
+import { DriftSparksFX } from './DriftSparksFX.js';
 import { buildPoliceCar, buildSpeedTraps, buildRainSystem, updateRainSystem } from './NFSFeatures.js';
 import {
   buildBlueZone,
@@ -95,6 +96,7 @@ export class ViceCityGame {
     // Heroic launch sequence + dedicated luxury 3D Showroom Garage Bay!
     this.intro = new IntroCutscene(this.scene);
     this.showroomBay = buildShowroomBay(this.scene);
+    this.driftSparks = new DriftSparksFX(this.scene);
     this.orbitDist = 6.75;
     this.targetOrbitDist = 6.75;
     this.targetOrbitAngle = 0.6;
@@ -412,6 +414,7 @@ export class ViceCityGame {
     this.playerState.boostTimer = 0;
     this.driftScore = 0;
     this.raceElapsedMs = 0;
+    if (this.driftSparks) this.driftSparks.clearSkidmarks();
     this.playerModel.root.position.set(this.playerState.x, 0, this.playerState.z);
     this.playerModel.root.rotation.y = this.playerState.yaw;
   }
@@ -1918,6 +1921,7 @@ export class ViceCityGame {
           p.vz *= 0.72;
           this.shake = Math.max(this.shake, 0.62);
           SoundManager.playBump(0.88);
+          this.driftSparks?.emitSparks((p.x + t.x) * 0.5, (p.z + t.z) * 0.5, nx, nz, 18);
         } else if (dist < 6.4 && p.speed > 38 && this.nearMissCooldown <= 0) {
           this.nearMissCooldown = 1.1;
           this.driftScore += 350;
@@ -2051,6 +2055,7 @@ export class ViceCityGame {
         p.vz *= 0.88;
         this.shake = Math.max(this.shake, 0.42);
         SoundManager.playBump(0.7);
+        this.driftSparks?.emitSparks((p.x + r.x) * 0.5, (p.z + r.z) * 0.5, nx, nz, 14);
       }
 
       if (dist < 26) {
@@ -2507,6 +2512,7 @@ export class ViceCityGame {
           c.speed *= 0.72;
           this.shake = Math.max(this.shake, 0.65);
           SoundManager.playBump(0.85);
+          this.driftSparks?.emitSparks((p.x + c.x) * 0.5, (p.z + c.z) * 0.5, nx, nz, 18);
           this.showCallout('COP HIT!', 0.8);
         }
       } else {
@@ -2707,8 +2713,14 @@ export class ViceCityGame {
           }
           SoundManager.playBump(intensity);
           this.shake = Math.max(this.shake, intensity * (this.hasPerk('armor') ? 0.3 : 0.65));
+          this.driftSparks?.emitSparks(p.x, p.z, -Math.sin(p.yaw), -Math.cos(p.yaw), Math.round(10 + intensity * 14));
         }
       });
+
+      // Persistent twin tire skidmarks on drifts & hard braking (subtle neon tint if underglow equipped!)
+      const underOpt = ACCESSORY_OPTIONS.underglow.find((u) => u.id === this.custom.underglow);
+      const layingRubber = (p.isDrifting || (input.throttle < 0 && p.forwardSpeed > 18)) && p.speed > 10;
+      this.driftSparks?.recordTireMarks(p.x, p.z, p.yaw, layingRubber, p.isDrifting ? (underOpt?.color ?? null) : null);
 
       if (p.isDrifting) {
         const dPts = p.speed * dt * (this.hasPerk('drift_pro') ? 3.0 : 2.2);
@@ -2762,6 +2774,7 @@ export class ViceCityGame {
     }
 
     if (this.phase !== 'paused') {
+      this.driftSparks?.update(dt);
       this.updateTraffic(dt);
       this.updatePoliceAndTraps(dt, tSec);
       this.updateCrossGameSystems(dt, tSec);
