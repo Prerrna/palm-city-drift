@@ -12,6 +12,20 @@ export const PAINT_SWATCHES = [
 ];
 
 export const ACCESSORY_OPTIONS = {
+  paintFinish: [
+    { id: 'metallic', label: 'METALLIC', metalness: 0.84, roughness: 0.16, clearcoat: 1.0, ccRough: 0.03, env: 1.75, price: 0 },
+    { id: 'matte', label: 'MATTE', metalness: 0.22, roughness: 0.68, clearcoat: 0.08, ccRough: 0.72, env: 0.65, price: 900 },
+    { id: 'chrome', label: 'CHROME', metalness: 1.0, roughness: 0.04, clearcoat: 1.0, ccRough: 0.01, env: 2.35, price: 1800 },
+    { id: 'pearl', label: 'PEARL', metalness: 0.65, roughness: 0.12, clearcoat: 1.0, ccRough: 0.02, env: 2.05, price: 1400 }
+  ],
+  calipers: [
+    { id: 'red', label: 'RED', color: 0xff2238, price: 0 },
+    { id: 'yellow', label: 'YELLOW', color: 0xffcf00, price: 400 },
+    { id: 'cyan', label: 'CYAN', color: 0x00e5ff, price: 500 },
+    { id: 'lime', label: 'LIME', color: 0x39ff14, price: 500 },
+    { id: 'orange', label: 'ORANGE', color: 0xff6a00, price: 400 },
+    { id: 'black', label: 'BLACK', color: 0x181c24, price: 300 }
+  ],
   spoilers: [
     { id: 'stock', label: 'STOCK', price: 0 },
     { id: 'none', label: 'NONE', price: 0 },
@@ -72,6 +86,8 @@ export const WIDEBODY_PRICE = 2400;
 export const SCOOP_PRICE = 900;
 
 export const DEFAULT_CUSTOM = {
+  paintFinish: 'metallic',
+  calipers: 'red',
   spoiler: 'stock',
   rims: 'silver',
   underglow: 'off',
