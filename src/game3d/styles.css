@@ -2160,6 +2160,99 @@ body {
   filter: contrast(1.22) saturate(1.6) hue-rotate(18deg);
 }
 
+/* ─── BIOME SELECTOR PILLS, ROTATING GPS RADAR & SMALL MISSIONS ─── */
+.vc-biome-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 3px;
+  border-radius: 8px;
+  background: rgba(8, 10, 22, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  pointer-events: auto;
+}
+
+.vc-biome-btn {
+  background: transparent;
+  border: none;
+  color: #a9c0e0;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s;
+}
+
+.vc-biome-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.vc-biome-btn.active {
+  background: linear-gradient(125deg, #00f0ff, #ff4fa3);
+  color: #0c0714;
+}
+
+.vc-minimap {
+  width: 176px;
+  height: 176px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(0, 240, 255, 0.72);
+  background: radial-gradient(circle, rgba(16, 26, 48, 0.9), rgba(6, 10, 20, 0.96));
+  box-shadow: 0 0 24px rgba(0, 240, 255, 0.28), 0 12px 30px rgba(0, 0, 0, 0.55), inset 0 0 22px rgba(0, 240, 255, 0.12);
+}
+
+.vc-mission-card {
+  background: rgba(10, 12, 26, 0.86);
+  border: 1px solid rgba(255, 209, 102, 0.55);
+  border-left: 3px solid #ffd166;
+  border-radius: 10px;
+  padding: 7px 12px;
+  min-width: 185px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+
+.vc-mission-eyebrow {
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 1.8px;
+  color: #ffd166;
+}
+
+.vc-mission-title {
+  font-size: 12px;
+  font-weight: 900;
+  color: #ffffff;
+  margin-top: 2px;
+}
+
+.vc-mission-bar {
+  margin-top: 5px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+
+.vc-mission-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #ffd166, #39ff14);
+  transition: width 0.12s linear;
+}
+
+.vc-mission-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #a9c4e6;
+  margin-top: 3px;
+}
+
 .vc-bay-strip-wrap {
   width: 100%;
   pointer-events: auto;
