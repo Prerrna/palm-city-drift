@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildNFSRaceTrackFX, updateNFSRaceTrackFX } from './RaceTrackFX.js';
 
 export const WORLD_HALF = 520;
 export const BLOCK_SIZE = 104; // Distance between road centers
@@ -724,24 +725,11 @@ export class CityBuilder {
       new THREE.Vector3(208, 0, -312)
     ];
 
-    // Glowing Race Checkpoint Gates (visible in Race mode only)
-    const gateGroup = new THREE.Group();
-    const gateMeshes = raceWaypoints.map((wp, idx) => {
-      const next = raceWaypoints[(idx + 1) % raceWaypoints.length];
-      const angle = Math.atan2(next.x - wp.x, next.z - wp.z);
-      const isStart = idx === 0;
-      const col = isStart ? 0x39ff14 : 0x00f0ff;
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(10.5, 0.55, 10, 28),
-        new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.8 })
-      );
-      ring.position.set(wp.x, 4.2, wp.z);
-      ring.rotation.y = angle;
-      gateGroup.add(ring);
-      return { mesh: ring, pos: wp };
-    });
-    gateGroup.visible = false;
-    scene.add(gateGroup);
+    // Full Need for Speed Heat × Unbound street-race circuit:
+    // animated scrolling neon chevron ribbon + braking zones + portal gantries + corner flares!
+    const raceTrackFX = buildNFSRaceTrackFX(scene, raceWaypoints);
+    const gateGroup = raceTrackFX.group;
+    const gateMeshes = raceTrackFX.gates;
 
     const world = {
       skyDome,
@@ -759,6 +747,7 @@ export class CityBuilder {
       roadXs,
       roadZs,
       raceWaypoints,
+      raceTrackFX,
       gateGroup,
       gateMeshes
     };
@@ -871,7 +860,7 @@ export class CityBuilder {
     }
   }
 
-  static update(world, timeSec, carPos) {
+  static update(world, timeSec, carPos, dt = 0.016, activeGateIdx = 0) {
     world.waterUniforms.time.value = timeSec;
     world.skyDome.position.copy(carPos);
 
@@ -885,11 +874,9 @@ export class CityBuilder {
       c.rotation.x = Math.cos(timeSec * 0.9 + c.userData.phase) * 0.04;
     }
 
-    // Subtle floating spin on checkpoint rings
-    if (world.gateGroup.visible) {
-      for (const g of world.gateMeshes) {
-        g.mesh.position.y = 4.5 + Math.sin(timeSec * 2.5 + g.pos.x * 0.05) * 0.55;
-      }
+    // Animate NFS scrolling neon racing line, pulsing flares & active gate gantry!
+    if (world.raceTrackFX && world.gateGroup.visible) {
+      updateNFSRaceTrackFX(world.raceTrackFX, dt, timeSec, activeGateIdx);
     }
   }
 }
