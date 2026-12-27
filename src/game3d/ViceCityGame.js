@@ -19,6 +19,7 @@ import { DrivingPhysics3D, resolveCircleAABB } from './DrivingPhysics3D.js';
 import { CrazyGamesSDK } from './CrazyGamesSDK.js';
 import { getCarEnvMap } from './EnvMap.js';
 import { IntroCutscene } from './IntroCutscene.js';
+import { buildShowroomBay, SHOWROOM_POS } from './ShowroomBay.js';
 import { buildPoliceCar, buildSpeedTraps, buildRainSystem, updateRainSystem } from './NFSFeatures.js';
 import {
   buildBlueZone,
@@ -91,8 +92,16 @@ export class ViceCityGame {
     // Build Miami / Vice City 3D world
     this.world = CityBuilder.build(this.scene, this.timeKey);
 
-    // Heroic action-star pre-race car entry cutscene!
+    // Heroic launch sequence + dedicated luxury 3D Showroom Garage Bay!
     this.intro = new IntroCutscene(this.scene);
+    this.showroomBay = buildShowroomBay(this.scene);
+    this.orbitDist = 6.75;
+    this.targetOrbitDist = 6.75;
+    this.targetOrbitAngle = 0.6;
+    this.targetOrbitPitch = 0.24;
+    this.garageAutoSpin = true;
+    this.garageFocusY = 0.72;
+    this.garageTargetY = 0.72;
 
     // Dedicated glossy automotive showroom studio light rig (active in menu orbit)
     this.showroomLights = new THREE.Group();
@@ -737,18 +746,31 @@ export class ViceCityGame {
     this.garageEl = document.createElement('div');
     this.garageEl.className = 'vc-garage-modal hidden';
     this.garageEl.innerHTML = `
-      <div class="vc-garage-inner">
-        <div class="vc-garage-head">
-          <div>
-            <div class="vc-garage-eyebrow">PALM CITY DEALERSHIP &amp; GARAGE</div>
-            <div class="vc-garage-title">SELECT YOUR MACHINE</div>
-          </div>
-          <div style="display:flex;align-items:center;gap:12px;">
-            <div class="vc-wallet-pill" id="garage-wallet">$3,500 · ★ 0</div>
-            <button class="vc-chip" id="btn-close-garage">CLOSE ✕</button>
-          </div>
+      <div class="vc-bay-topbar">
+        <div>
+          <div class="vc-garage-eyebrow">PALM CITY STUDIO GARAGE</div>
+          <div class="vc-bay-carname" id="bay-car-name">R-34 GT</div>
+          <div class="vc-bay-spec" id="bay-car-spec">2.6L RB26 I6 · 0-100 4.1s · AWD</div>
         </div>
-        <div class="vc-garage-grid cols-5" id="garage-grid"></div>
+        <div style="display:flex;align-items:center;gap:10px;pointer-events:auto;">
+          <div class="vc-wallet-pill" id="garage-wallet">$3,500 · ★ 0</div>
+          <button class="vc-chip" id="btn-bay-tune">CUSTOMIZE</button>
+          <button class="vc-chip" id="btn-close-garage">← BACK</button>
+          <button class="vc-play-btn" id="btn-bay-race" style="font-size:14px;padding:10px 22px;">RACE THIS CAR</button>
+        </div>
+      </div>
+
+      <div class="vc-bay-camrow">
+        <button class="vc-chip active" data-cam="hero">3/4 HERO</button>
+        <button class="vc-chip" data-cam="side">SIDE</button>
+        <button class="vc-chip" data-cam="wheels">WHEELS &amp; BRAKES</button>
+        <button class="vc-chip" data-cam="rear">SPOILER &amp; REAR</button>
+        <button class="vc-chip" data-cam="front">HEADLIGHTS</button>
+        <button class="vc-chip" id="btn-bay-spin">AUTO-SPIN: ON</button>
+      </div>
+
+      <div class="vc-bay-carousel-wrap">
+        <div class="vc-bay-carousel" id="garage-grid"></div>
       </div>
     `;
     this.container.appendChild(this.garageEl);
@@ -1002,7 +1024,8 @@ export class ViceCityGame {
     this.menuEl.querySelector('#btn-customize').onclick = () => {
       SoundManager.unlock();
       SoundManager.playClick();
-      this.customEl.classList.toggle('hidden');
+      this.openGarageModal();
+      this.customEl.classList.remove('hidden');
       this.renderCustomizer();
     };
     this.customEl.querySelector('#btn-close-custom').onclick = () => this.customEl.classList.add('hidden');
@@ -1014,7 +1037,32 @@ export class ViceCityGame {
       this.customTab = 'perks';
       this.renderCustomizer();
     };
-    this.garageEl.querySelector('#btn-close-garage').onclick = () => this.garageEl.classList.add('hidden');
+    this.garageEl.querySelector('#btn-close-garage').onclick = () => this.closeGarageBay();
+    this.garageEl.querySelector('#btn-bay-tune').onclick = () => {
+      SoundManager.unlock();
+      SoundManager.playClick();
+      this.customEl.classList.toggle('hidden');
+      if (!this.customEl.classList.contains('hidden')) this.renderCustomizer();
+    };
+    this.garageEl.querySelector('#btn-bay-race').onclick = () => {
+      if (!this.isCarOwned(this.carIndex)) {
+        const car = CARS[this.carIndex];
+        this.tryPurchase(car.price, car.shortName, () => {
+          this.owned.cars.push(car.id);
+          this.openGarageModal();
+        });
+        return;
+      }
+      this.closeGarageBay();
+      this.startSession();
+    };
+    this.garageEl.querySelector('#btn-bay-spin').onclick = () => {
+      this.garageAutoSpin = !this.garageAutoSpin;
+      this.garageEl.querySelector('#btn-bay-spin').textContent = `AUTO-SPIN: ${this.garageAutoSpin ? 'ON' : 'OFF'}`;
+    };
+    this.garageEl.querySelectorAll('[data-cam]').forEach((btn) => {
+      btn.onclick = () => this.setGarageCamPreset(btn.dataset.cam);
+    });
     this.menuEl.querySelector('#btn-play').onclick = () => {
       if (!this.isCarOwned(this.carIndex)) {
         const car = CARS[this.carIndex];
@@ -1076,6 +1124,12 @@ export class ViceCityGame {
     this.prefs.custom = { ...this.custom };
     savePrefs(this.prefs);
     this.spawnPlayerCar();
+    if (this.phase === 'garage') {
+      this.placeCarOnTurntable();
+      if (key === 'rims' || key === 'calipers') this.setGarageCamPreset('wheels');
+      else if (key === 'spoiler' || key === 'flames') this.setGarageCamPreset('rear');
+      else if (key === 'headlights') this.setGarageCamPreset('front');
+    }
     this.renderCustomizer();
     this.refreshMenuUI();
   }
@@ -1182,8 +1236,10 @@ export class ViceCityGame {
       return;
     }
 
+    addButtons('PAINT FINISH (REALISTIC PBR)', 'paintFinish', ACCESSORY_OPTIONS.paintFinish);
     addButtons('REAR SPOILER', 'spoiler', ACCESSORY_OPTIONS.spoilers);
     addDots('RIM FINISH ($400–$1400)', 'rims', ACCESSORY_OPTIONS.rims);
+    addDots('BRAKE CALIPER PAINT', 'calipers', ACCESSORY_OPTIONS.calipers);
     addDots('NEON UNDERGLOW ($800)', 'underglow', ACCESSORY_OPTIONS.underglow);
     addButtons('WINDOW TINT', 'tint', ACCESSORY_OPTIONS.tint);
     addButtons('HEADLIGHTS', 'headlights', ACCESSORY_OPTIONS.headlights);
@@ -1223,6 +1279,62 @@ export class ViceCityGame {
     body.appendChild(kitGrp);
   }
 
+  placeCarOnTurntable() {
+    if (!this.playerModel || !this.showroomBay) return;
+    this.showroomBay.turntable.add(this.playerModel.root);
+    this.playerModel.root.position.set(0, 0, 0);
+    this.playerModel.root.rotation.set(0, 0, 0);
+  }
+
+  setGarageCamPreset(preset) {
+    this.garageAutoSpin = preset === 'hero';
+    const spinBtn = this.garageEl.querySelector('#btn-bay-spin');
+    if (spinBtn) spinBtn.textContent = `AUTO-SPIN: ${this.garageAutoSpin ? 'ON' : 'OFF'}`;
+    this.garageEl.querySelectorAll('[data-cam]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.cam === preset);
+    });
+    if (preset === 'wheels') {
+      this.targetOrbitAngle = Math.PI * 0.5;
+      this.targetOrbitPitch = 0.08;
+      this.targetOrbitDist = 4.6;
+      this.garageTargetY = 0.45;
+    } else if (preset === 'side') {
+      this.targetOrbitAngle = Math.PI * 0.5;
+      this.targetOrbitPitch = 0.14;
+      this.targetOrbitDist = 6.2;
+      this.garageTargetY = 0.65;
+    } else if (preset === 'rear') {
+      this.targetOrbitAngle = Math.PI - 0.35;
+      this.targetOrbitPitch = 0.22;
+      this.targetOrbitDist = 5.4;
+      this.garageTargetY = 0.72;
+    } else if (preset === 'front') {
+      this.targetOrbitAngle = 0.28;
+      this.targetOrbitPitch = 0.18;
+      this.targetOrbitDist = 5.3;
+      this.garageTargetY = 0.6;
+    } else {
+      this.targetOrbitAngle = 0.62;
+      this.targetOrbitPitch = 0.22;
+      this.targetOrbitDist = 6.4;
+      this.garageTargetY = 0.7;
+    }
+    this.orbitAngle = this.targetOrbitAngle;
+    this.orbitPitch = this.targetOrbitPitch;
+  }
+
+  closeGarageBay() {
+    this.garageEl.classList.add('hidden');
+    this.customEl.classList.add('hidden');
+    this.menuEl.classList.remove('hidden');
+    this.showroomBay.group.visible = false;
+    this.scene.add(this.playerModel.root);
+    this.playerModel.root.position.set(this.playerState.x, 0, this.playerState.z);
+    this.playerModel.root.rotation.set(0, this.playerState.yaw, 0);
+    this.phase = 'menu';
+    this.refreshMenuUI();
+  }
+
   selectCar(idx) {
     SoundManager.unlock();
     SoundManager.playClick();
@@ -1230,7 +1342,29 @@ export class ViceCityGame {
     this.prefs.carIndex = idx;
     savePrefs(this.prefs);
     this.spawnPlayerCar();
+    if (this.phase === 'garage') {
+      this.placeCarOnTurntable();
+      this.refreshGarageHeader();
+    }
     this.refreshMenuUI();
+  }
+
+  refreshGarageHeader() {
+    const raw = CARS[this.carIndex];
+    const car = resolveCarPaint(raw, this.paintIndex);
+    const nameEl = this.garageEl.querySelector('#bay-car-name');
+    if (nameEl) {
+      nameEl.textContent = car.shortName;
+      nameEl.style.color = car.glowColor;
+    }
+    const specEl = this.garageEl.querySelector('#bay-car-spec');
+    if (specEl) specEl.textContent = `${raw.engine} · 0-100 ${raw.zeroTo100} · ${raw.drivetrain}`;
+    const raceBtn = this.garageEl.querySelector('#btn-bay-race');
+    if (raceBtn) {
+      raceBtn.textContent = this.isCarOwned(this.carIndex)
+        ? 'RACE THIS CAR'
+        : `BUY $${raw.price.toLocaleString()}`;
+    }
   }
 
   renderGarageThumb(carDef, customCfg) {
@@ -1303,6 +1437,13 @@ export class ViceCityGame {
   }
 
   openGarageModal() {
+    this.phase = 'garage';
+    this.menuEl.classList.add('hidden');
+    this.showroomBay.group.visible = true;
+    this.placeCarOnTurntable();
+    this.setGarageCamPreset('hero');
+    this.refreshGarageHeader();
+
     const walletEl = this.garageEl.querySelector('#garage-wallet');
     if (walletEl) walletEl.textContent = `$${this.cash.toLocaleString()} · ★ ${this.rep.toLocaleString()}`;
     const grid = this.garageEl.querySelector('#garage-grid');
@@ -1321,7 +1462,7 @@ export class ViceCityGame {
       const isOwned = this.isCarOwned(idx);
       const isActive = idx === this.carIndex;
       const tile = document.createElement('div');
-      tile.className = `vc-car-tile clickable ${isActive ? 'active' : ''}`;
+      tile.className = `vc-car-tile vc-carousel-card clickable ${isActive ? 'active' : ''}`;
       tile.style.setProperty('--accent', car.glowColor);
 
       const stage = document.createElement('div');
@@ -1347,18 +1488,15 @@ export class ViceCityGame {
             ${isActive ? 'EQUIPPED' : isOwned ? 'OWNED' : `$${raw.price.toLocaleString()}`}
           </div>
         </div>
-        <div class="vc-tile-sub">${raw.engine} · ${raw.drivetrain} · ${raw.zeroTo100}</div>
-        <div class="vc-tile-bars">
-          <div><span>SPD</span><i><b style="width:${raw.ratings.speed}%;background:${car.glowColor}"></b></i></div>
-          <div><span>ACC</span><i><b style="width:${raw.ratings.accel}%;background:#00f0ff"></b></i></div>
-          <div><span>GRP</span><i><b style="width:${raw.ratings.grip}%;background:#ff4fa3"></b></i></div>
-        </div>
+        <div class="vc-tile-sub">${raw.engine} · ${raw.drivetrain}</div>
       `;
       tile.appendChild(meta);
 
       tile.onclick = () => {
         this.selectCar(idx);
-        this.garageEl.classList.add('hidden');
+        this.garageEl.querySelectorAll('.vc-carousel-card').forEach((el, i) => {
+          el.classList.toggle('active', i === idx);
+        });
       };
       grid.appendChild(tile);
     });
@@ -1412,26 +1550,31 @@ export class ViceCityGame {
       }
     });
 
-    // Interactive showroom mouse drag orbit
+    // Interactive showroom & 3D garage mouse drag orbit + scroll zoom
     const canvas = this.renderer.domElement;
     canvas.addEventListener('pointerdown', (e) => {
-      if (this.phase !== 'menu') return;
+      if (this.phase !== 'menu' && this.phase !== 'garage') return;
       this.draggingOrbit = true;
       this.dragLastX = e.clientX;
       this.dragLastY = e.clientY;
     });
     window.addEventListener('pointermove', (e) => {
-      if (!this.draggingOrbit || this.phase !== 'menu') return;
+      if (!this.draggingOrbit || (this.phase !== 'menu' && this.phase !== 'garage')) return;
       const dx = e.clientX - this.dragLastX;
       const dy = e.clientY - this.dragLastY;
       this.dragLastX = e.clientX;
       this.dragLastY = e.clientY;
-      this.orbitAngle -= dx * 0.008;
-      this.orbitPitch = Math.max(0.12, Math.min(0.65, this.orbitPitch + dy * 0.004));
+      this.orbitAngle -= dx * 0.009;
+      this.orbitPitch = Math.max(0.06, Math.min(0.7, this.orbitPitch + dy * 0.005));
     });
     window.addEventListener('pointerup', () => {
       this.draggingOrbit = false;
     });
+    canvas.addEventListener('wheel', (e) => {
+      if (this.phase !== 'garage') return;
+      e.preventDefault();
+      this.targetOrbitDist = Math.max(4.0, Math.min(9.2, this.targetOrbitDist + e.deltaY * 0.004));
+    }, { passive: false });
 
     // Unlock Web Audio cleanly on first pointer/click gesture anywhere in the app
     window.addEventListener('pointerdown', () => {
@@ -1455,6 +1598,10 @@ export class ViceCityGame {
       }
       if (this.phase === 'intro' && (code === 'Space' || code === 'Enter' || code === 'Escape')) {
         if (this.intro && this.intro.active) this.intro.finish();
+        return;
+      }
+      if (this.phase === 'garage') {
+        if (code === 'Escape') this.closeGarageBay();
         return;
       }
       if (this.phase === 'menu') {
@@ -2273,6 +2420,27 @@ export class ViceCityGame {
 
     // Update world shader time, swaying palms, NFS racing line & sun shadow center
     CityBuilder.update(this.world, tSec, carPos, dt, p.nextGate);
+
+    if (this.phase === 'garage') {
+      // Dedicated luxury dark-studio 3D rotating turntable bay!
+      this.showroomLights.visible = false;
+      this.showroomBay.group.visible = true;
+      if (this.garageAutoSpin && !this.draggingOrbit) {
+        this.showroomBay.turntable.rotation.y += dt * 0.34;
+      }
+      this.orbitDist += (this.targetOrbitDist - this.orbitDist) * Math.min(1, dt * 7);
+      this.garageFocusY += (this.garageTargetY - this.garageFocusY) * Math.min(1, dt * 7);
+      const horiz = Math.cos(this.orbitPitch) * this.orbitDist;
+      const camY = Math.max(0.55, Math.sin(this.orbitPitch) * this.orbitDist + 0.25);
+      this.camera.position.set(
+        SHOWROOM_POS.x + Math.sin(this.orbitAngle) * horiz,
+        SHOWROOM_POS.y + camY,
+        SHOWROOM_POS.z + Math.cos(this.orbitAngle) * horiz
+      );
+      this.camera.lookAt(SHOWROOM_POS.x, SHOWROOM_POS.y + this.garageFocusY, SHOWROOM_POS.z);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
 
     if (this.phase === 'menu') {
       // Interactive NFS/Vice City showroom hero orbit with studio rim lights!
