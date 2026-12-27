@@ -141,7 +141,7 @@ export function buildPoliceCar() {
 /**
  * Builds glowing NFS-style Speed Trap portals along fast straightaways.
  */
-export function buildSpeedTraps(scene) {
+export function buildSpeedTraps(scene, colliders = null) {
   const spots = [
     { x: 208, z: -120, rotY: 0, label: 'OCEAN TRAP' },
     { x: 208, z: 180, rotY: 0, label: 'BEACH TRAP' },
@@ -163,6 +163,11 @@ export function buildSpeedTraps(scene) {
       const p = new THREE.Mesh(new THREE.BoxGeometry(0.85, 8.8, 0.85), pillarMat);
       p.position.set(px, 4.4, 0);
       g.add(p);
+      if (colliders) {
+        const wx = s.x + Math.cos(s.rotY) * px;
+        const wz = s.z - Math.sin(s.rotY) * px;
+        colliders.push({ minX: wx - 0.72, maxX: wx + 0.72, minZ: wz - 0.72, maxZ: wz + 0.72 });
+      }
       const glow = new THREE.Mesh(new THREE.BoxGeometry(0.28, 7.6, 0.95), stripMat);
       glow.position.set(px, 4.2, 0);
       g.add(glow);
