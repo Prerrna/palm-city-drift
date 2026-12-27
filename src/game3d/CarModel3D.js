@@ -787,13 +787,15 @@ export function buildCarModel3D(carDef, options = {}) {
       clearcoat: finishOpt.clearcoat,
       clearcoatRoughness: finishOpt.ccRough,
       reflectivity: isMatte ? 0.2 : 1.0,
-      envMapIntensity: finishOpt.env
+      envMapIntensity: finishOpt.env,
+      side: THREE.DoubleSide
     })
     : new THREE.MeshStandardMaterial({
       color: carDef.primaryColor,
-      metalness: isLight ? 0.34 : 0.82,
-      roughness: 0.16,
-      envMapIntensity: 1.5
+      metalness: isLight ? 0.34 : 0.72,
+      roughness: 0.18,
+      envMapIntensity: 1.5,
+      side: THREE.DoubleSide
     });
   const secMat = new THREE.MeshStandardMaterial({
     color: carDef.secondaryColor,
@@ -831,6 +833,7 @@ export function buildCarModel3D(carDef, options = {}) {
   const bodyMesh = new THREE.Mesh(buildSculptedBodyGeometry(spec, wideAdd), paintMat);
   bodyMesh.castShadow = true;
   bodyMesh.receiveShadow = true;
+  bodyMesh.frustumCulled = false;
   bodyTilt.add(bodyMesh);
 
   // 2. Subtle dark wheel well backing discs tucked strictly behind the carved arches
@@ -867,6 +870,7 @@ export function buildCarModel3D(carDef, options = {}) {
   // 4. Compound-curved wrap-around tinted glasshouse canopy
   const glassMesh = new THREE.Mesh(buildSculptedGlassGeometry(spec, wideAdd), glassMat);
   glassMesh.castShadow = true;
+  glassMesh.frustumCulled = false;
   bodyTilt.add(glassMesh);
 
   // Curved painted (or glossy carbon-fiber) roof cap sitting cleanly over glass crown
@@ -1243,14 +1247,18 @@ export function buildTrafficCar(colorHex, isSuv = false) {
   const g = new THREE.Group();
   const bodyMat = new THREE.MeshStandardMaterial({
     color: colorHex,
-    roughness: 0.22,
-    metalness: 0.65,
-    envMapIntensity: 1.25
+    roughness: 0.24,
+    metalness: 0.45,
+    envMapIntensity: 1.25,
+    emissive: colorHex,
+    emissiveIntensity: 0.08,
+    side: THREE.DoubleSide
   });
   const glassMat = new THREE.MeshStandardMaterial({
     color: 0x0b1524,
     roughness: 0.08,
-    metalness: 0.88
+    metalness: 0.85,
+    side: THREE.DoubleSide
   });
   const spec = isSuv
     ? {
@@ -1278,9 +1286,11 @@ export function buildTrafficCar(colorHex, isSuv = false) {
 
   const base = new THREE.Mesh(buildSculptedBodyGeometry(spec, 0), bodyMat);
   base.castShadow = true;
+  base.frustumCulled = false;
   g.add(base);
 
   const cabin = new THREE.Mesh(buildSculptedGlassGeometry(spec, 0), glassMat);
+  cabin.frustumCulled = false;
   g.add(cabin);
 
   const wm = new THREE.MeshStandardMaterial({ color: 0x11141a, roughness: 0.85 });
