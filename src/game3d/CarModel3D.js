@@ -492,16 +492,17 @@ function getCarSpec(style) {
 
 /**
  * Generates the sculpted compound-curved automotive main body shell
- * with clean painted wheel-arch lips wrapped right OVER the tires.
+ * with true carved semicircular wheel-arch cutouts so ALL FOUR WHEELS,
+ * tires, rims, and brake calipers are 100% visible, flush, and unobstructed!
  */
 function buildSculptedBodyGeometry(spec, wideAdd) {
   const halfLen = spec.len * 0.5;
   const baseHW = spec.halfW + wideAdd * 0.5;
   const wR = spec.wR;
-  const archR = wR + 0.055;
+  const archR = wR + 0.075;
 
   const zStops = [];
-  const nSeg = 48;
+  const nSeg = 56;
   for (let i = 0; i <= nSeg; i++) {
     zStops.push(-halfLen + (i / nSeg) * spec.len);
   }
@@ -514,49 +515,57 @@ function buildSculptedBodyGeometry(spec, wideAdd) {
     const yBelt = evalCurve(spec.beltKeys, zNorm);
     const yCenter = evalCurve(spec.centerCrown, zNorm);
 
-    // Muscular flare & gentle outer rocker arch lift right above tires
+    // Muscular flare & true circular wheel-arch recess cutout at both axles!
     const dFront = Math.abs(z - spec.frontZ);
     const dRear = Math.abs(z - spec.rearZ);
     let archFlare = 0;
-    let archLip = 0;
+    let archCutH = 0;
+    let inArch = 0;
     if (dFront < archR) {
       const s = smoothstep(archR, 0, dFront);
-      archFlare = Math.max(archFlare, s * (0.065 + wideAdd * 0.35));
-      archLip = Math.max(archLip, s * 0.42);
+      const circle = Math.sqrt(Math.max(0, archR * archR - dFront * dFront));
+      archFlare = Math.max(archFlare, s * (0.07 + wideAdd * 0.35));
+      archCutH = Math.max(archCutH, wR + circle * 0.92);
+      inArch = Math.max(inArch, s);
     }
-    if (dRear < archR + 0.02) {
-      const s = smoothstep(archR + 0.02, 0, dRear);
+    if (dRear < archR + 0.025) {
+      const ar = archR + 0.025;
+      const s = smoothstep(ar, 0, dRear);
+      const circle = Math.sqrt(Math.max(0, ar * ar - dRear * dRear));
       archFlare = Math.max(archFlare, s * (spec.rearHaunch + wideAdd * 0.4));
-      archLip = Math.max(archLip, s * 0.45);
+      archCutH = Math.max(archCutH, wR + 0.015 + circle * 0.92);
+      inArch = Math.max(inArch, s);
     }
 
     const hwOuter = baseHW * wScale + archFlare;
     const hwRock = hwOuter * 0.91;
-    // Clamp sill height safely below yBelt while opening clean arch clearance over rims!
-    const ySill = Math.min(yBelt - 0.14, yBotBase + archLip);
-    const yMidLo = ySill + (yBelt - ySill) * 0.38;
-    const yMidHi = ySill + (yBelt - ySill) * 0.74;
+    // Carve wheel-arch recess INWARD (x -> 0.66) so the tire & forged rim stand 100% clear!
+    const tuckFactor = smoothstep(0.05, 0.55, inArch);
+    const archWallX = hwOuter * (1 - tuckFactor) + 0.64 * tuckFactor;
+
+    const ySill = yBotBase + (archCutH > 0 ? Math.min(0.42, archCutH * 0.6) : 0);
+    const yMidLo = Math.max(ySill + 0.04, archCutH > 0 ? Math.min(yBelt - 0.14, archCutH * 0.95) : ySill + (yBelt - ySill) * 0.35);
+    const yMidHi = Math.max(yMidLo + 0.04, ySill + (yBelt - ySill) * 0.78);
 
     const inDoor = smoothstep(-1.05, -0.45, z) * (1 - smoothstep(0.45, 1.05, z));
     const doorScallop = inDoor * 0.055;
 
-    // Raised sculpted front fender peak above front axle (iconic supercar hood look!)
     const fPeak = (spec.fenderPeaks && zNorm > 0.35 && zNorm < 0.88)
-      ? 0.048 * Math.sin(((zNorm - 0.35) / 0.53) * Math.PI)
+      ? 0.052 * Math.sin(((zNorm - 0.35) / 0.53) * Math.PI)
       : 0;
-    const yShoulder = yBelt + fPeak;
+    const yShoulder = Math.max(yBelt + fPeak, archCutH > 0 ? Math.min(yBelt + 0.06, archCutH + 0.04) : yBelt);
     const yCrownMid = Math.max(yCenter, yShoulder) * 0.42 + Math.min(yCenter, yShoulder) * 0.58 + fPeak * 0.32;
 
     const tipPinch = 1 - 0.1 * Math.pow(Math.abs(zNorm), 10);
 
     return [
       [0, yBotBase],
-      [hwRock * 0.62 * tipPinch, yBotBase + 0.01],
-      [hwRock * tipPinch, ySill],
-      [(hwOuter - doorScallop * 0.75) * tipPinch, yMidLo],
+      [Math.min(hwRock * 0.62, archWallX) * tipPinch, yBotBase + 0.01],
+      [Math.min(hwRock, archWallX) * tipPinch, ySill],
+      [Math.min(hwOuter - doorScallop * 0.75, archWallX + (tuckFactor > 0.2 ? 0 : 0)) * tipPinch, yMidLo],
       [(hwOuter - doorScallop * 0.2) * tipPinch, yMidHi],
-      [hwOuter * 0.96 * tipPinch, yBelt - 0.015],
-      [hwOuter * 0.86 * tipPinch, yShoulder],
+      [hwOuter * 0.97 * tipPinch, Math.max(yMidHi + 0.02, yBelt - 0.015)],
+      [hwOuter * 0.88 * tipPinch, yShoulder],
       [hwOuter * 0.52 * tipPinch, yCrownMid],
       [0, yCenter]
     ];
@@ -766,15 +775,15 @@ export function buildCarModel3D(carDef, options = {}) {
   bodyMesh.receiveShadow = true;
   bodyTilt.add(bodyMesh);
 
-  // 2. Subtle recessed dark inner wheel well backing discs (strictly smaller & tucked INWARD behind tires!)
+  // 2. Subtle dark wheel well backing discs tucked strictly behind the carved arches
   for (const side of [-1, 1]) {
     for (const wz of [spec.frontZ, spec.rearZ]) {
       const liner = new THREE.Mesh(
-        new THREE.CylinderGeometry(wR + 0.015, wR + 0.015, 0.24, 24),
+        new THREE.CylinderGeometry(wR + 0.04, wR + 0.04, 0.26, 24),
         darkMat
       );
       liner.rotation.z = Math.PI / 2;
-      liner.position.set(side * (spec.halfW + wideAdd * 0.5 - 0.28), wR, wz);
+      liner.position.set(side * 0.68, wR + 0.01, wz);
       bodyTilt.add(liner);
     }
   }
@@ -859,6 +868,44 @@ export function buildCarModel3D(carDef, options = {}) {
     bodyTilt.add(fin);
   }
 
+  // 5b. Realism pass: side fender aero vent gills, flush door handles & real hinged driver door!
+  const doorPivot = new THREE.Group();
+  doorPivot.position.set(spec.halfW * 0.92 + wideAdd * 0.44, 0.56, spec.cabEnd * halfLen - 0.34);
+  bodyTilt.add(doorPivot);
+
+  const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.52, 1.18), paintMat);
+  doorPanel.position.set(0.02, 0.04, -0.58);
+  doorPivot.add(doorPanel);
+
+  // Subtle dark door seam trim + flush metallic aero handle
+  const doorHandle = new THREE.Mesh(
+    new THREE.BoxGeometry(0.04, 0.04, 0.22),
+    new THREE.MeshStandardMaterial({ color: 0x161b24, metalness: 0.92, roughness: 0.2 })
+  );
+  doorHandle.position.set(0.048, 0.17, -0.96);
+  doorPivot.add(doorHandle);
+
+  // Side glass strip attached to door so it swings open together!
+  const doorGlass = new THREE.Mesh(
+    new THREE.BoxGeometry(0.03, 0.26, 0.96),
+    glassMat
+  );
+  doorGlass.position.set(-0.08, 0.4, -0.56);
+  doorGlass.rotation.z = 0.38;
+  doorPivot.add(doorGlass);
+
+  // Side fender aero louver vents behind both front wheels (real Ferrari/Porsche/AMG detail!)
+  for (const side of [-1, 1]) {
+    const ventFrame = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.22, 0.46), darkMat);
+    ventFrame.position.set(side * (spec.halfW * 0.95 + wideAdd * 0.47), 0.54, spec.frontZ - 0.56);
+    bodyTilt.add(ventFrame);
+    for (let vy = -0.06; vy <= 0.06; vy += 0.06) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.018, 0.42), carbonMat);
+      fin.position.set(side * (spec.halfW * 0.955 + wideAdd * 0.47), 0.54 + vy, spec.frontZ - 0.56);
+      bodyTilt.add(fin);
+    }
+  }
+
   // 6. Signature model-specific exterior accents (tucked cleanly into curved bumper!)
   const frontIntake = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.4, 0.14, 0.08), darkMat);
   frontIntake.position.set(0, 0.29, halfLen - 0.07);
@@ -911,7 +958,7 @@ export function buildCarModel3D(carDef, options = {}) {
   const wingBaseY = evalCurve(spec.centerCrown, -0.84) - 0.02;
   addSpoiler(bodyTilt, custom.spoiler, spec.defaultWing, wid, len, wingBaseY, paintMat, carbonMat, secMat);
 
-  // 7. Recessed Flush LED Headlights (matched to exact hood height & tucked inside nose taper!)
+  // 7. Dual-Element Projector LED Headlights + DRL Blade Eyebrows!
   const glowTex = getGlowTexture();
   const headColor = headOpt.color;
   const headMat = new THREE.MeshBasicMaterial({ color: headColor });
@@ -927,19 +974,29 @@ export function buildCarModel3D(carDef, options = {}) {
   const headZ = halfLen - 0.28;
   for (const side of [-1, 1]) {
     const hx = side * (wid * 0.26);
-    const hl = new THREE.Mesh(
-      spec.headStyle === 'round'
-        ? new THREE.SphereGeometry(0.11, 16, 16)
-        : new THREE.BoxGeometry(0.32, 0.055, 0.1),
-      headMat
-    );
-    hl.position.set(hx, headY, headZ);
-    if (spec.headStyle !== 'round') hl.rotation.y = side * -0.4;
-    bodyTilt.add(hl);
+    // Smoked dark inner projector housing
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.1, 0.14), darkMat);
+    housing.position.set(hx, headY, headZ - 0.02);
+    housing.rotation.y = side * -0.36;
+    bodyTilt.add(housing);
+
+    // Twin glowing projector lens rings
+    for (const off of [-0.09, 0.09]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.012, 8, 16), headMat);
+      ring.position.set(hx + off * 0.9, headY, headZ + 0.04);
+      ring.rotation.y = side * -0.36;
+      bodyTilt.add(ring);
+    }
+
+    // Crisp angular LED DRL eyebrow blade
+    const drl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.022, 0.06), headMat);
+    drl.position.set(hx, headY + 0.045, headZ + 0.05);
+    drl.rotation.y = side * -0.36;
+    bodyTilt.add(drl);
 
     const hSprite = new THREE.Sprite(headGlowMat);
-    hSprite.scale.set(0.75, 0.48, 1);
-    hSprite.position.set(hx, headY + 0.01, headZ + 0.1);
+    hSprite.scale.set(0.85, 0.54, 1);
+    hSprite.position.set(hx, headY + 0.01, headZ + 0.12);
     bodyTilt.add(hSprite);
   }
 
@@ -1043,16 +1100,16 @@ export function buildCarModel3D(carDef, options = {}) {
   plate.position.set(0, 0.44, -halfLen + 0.01);
   bodyTilt.add(plate);
 
-  // 10. Real LatheGeometry tires + deep-dish concave forged rims tucked crisply inside fenders!
-  const trackHalf = spec.halfW + wideAdd * 0.5 - 0.1;
-  const fl = createWheel(wR, 0.25, rimOpt.color, -1);
-  const fr = createWheel(wR, 0.25, rimOpt.color, 1);
-  const rl = createWheel(wR + 0.015, 0.3, rimOpt.color, -1);
-  const rr = createWheel(wR + 0.015, 0.3, rimOpt.color, 1);
-  fl.pivot.position.set(-trackHalf, wR, spec.frontZ);
-  fr.pivot.position.set(trackHalf, wR, spec.frontZ);
-  rl.pivot.position.set(-trackHalf - 0.02, wR + 0.015, spec.rearZ);
-  rr.pivot.position.set(trackHalf + 0.02, wR + 0.015, spec.rearZ);
+  // 10. Real LatheGeometry tires + deep-dish concave forged rims pushed FLUSH with carved arches!
+  const trackHalf = spec.halfW + wideAdd * 0.5 - 0.01;
+  const fl = createWheel(wR + 0.015, 0.28, rimOpt.color, -1);
+  const fr = createWheel(wR + 0.015, 0.28, rimOpt.color, 1);
+  const rl = createWheel(wR + 0.03, 0.34, rimOpt.color, -1);
+  const rr = createWheel(wR + 0.03, 0.34, rimOpt.color, 1);
+  fl.pivot.position.set(-trackHalf, wR + 0.015, spec.frontZ);
+  fr.pivot.position.set(trackHalf, wR + 0.015, spec.frontZ);
+  rl.pivot.position.set(-trackHalf - 0.03, wR + 0.03, spec.rearZ);
+  rr.pivot.position.set(trackHalf + 0.03, wR + 0.03, spec.rearZ);
   root.add(fl.pivot, fr.pivot, rl.pivot, rr.pivot);
 
   // 11. Neon Underglow Kit
@@ -1101,6 +1158,7 @@ export function buildCarModel3D(carDef, options = {}) {
   return {
     root,
     bodyTilt,
+    doorPivot,
     wheels: { fl, fr, rl, rr },
     tailMat,
     tailGlowMat,
