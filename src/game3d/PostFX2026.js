@@ -18,12 +18,12 @@ export function createPostFX2026(renderer, scene, camera) {
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 
-  // Half-resolution bloom stays buttery smooth at 60 FPS even on laptops & mobile WebGL!
+  // Ultra-subtle real-camera bloom: ONLY true direct sun/headlights/taillights kiss softly!
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(Math.floor(w * 0.5), Math.floor(h * 0.5)),
-    0.34, // strength — crisp photographic lens glow, never muddy
-    0.4,  // radius
-    0.92  // threshold — only true bright lights/neon/sun bloom
+    0.14, // subtle strength — real matte look, zero washed-out shine!
+    0.25, // tight radius
+    1.18  // high threshold — roads, cars, and buildings NEVER bloom!
   );
   composer.addPass(bloomPass);
 
