@@ -465,7 +465,7 @@ export function addRealBuilding(scene, lib, cfg) {
  * Adds sleek street-level sidewalk bollards, planter boxes & avenue streetlamps
  * using InstancedMesh so hundreds of city props cost almost zero draw calls!
  */
-export function buildStreetLevelProps(scene, roadXs, roadZs, OCEAN_X, lampBulbMaterials, preset) {
+export function buildStreetLevelProps(scene, roadXs, roadZs, OCEAN_X, lampBulbMaterials, preset, colliders = null) {
   const bollardGeo = new THREE.CylinderGeometry(0.16, 0.2, 1.05, 6);
   const bollardMat = new THREE.MeshStandardMaterial({ color: 0x262d3d, metalness: 0.75, roughness: 0.35 });
   const spots = [];
@@ -482,6 +482,9 @@ export function buildStreetLevelProps(scene, roadXs, roadZs, OCEAN_X, lampBulbMa
     d.position.set(x, 0.62, z);
     d.updateMatrix();
     bollards.setMatrixAt(i, d.matrix);
+    if (colliders) {
+      colliders.push({ minX: x - 0.35, maxX: x + 0.35, minZ: z - 0.35, maxZ: z + 0.35 });
+    }
   });
   bollards.instanceMatrix.needsUpdate = true;
   scene.add(bollards);
@@ -515,6 +518,9 @@ export function buildStreetLevelProps(scene, roadXs, roadZs, OCEAN_X, lampBulbMa
     d.position.set(x + side * 1.4, 9.45, z);
     d.updateMatrix();
     bulbs.setMatrixAt(i, d.matrix);
+    if (colliders) {
+      colliders.push({ minX: x - 0.55, maxX: x + 0.55, minZ: z - 0.55, maxZ: z + 0.55 });
+    }
   });
   poles.instanceMatrix.needsUpdate = true;
   bulbs.instanceMatrix.needsUpdate = true;
