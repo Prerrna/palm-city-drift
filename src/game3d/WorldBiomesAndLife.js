@@ -1,25 +1,28 @@
 import * as THREE from 'three';
+import {
+  buildContinuousTerrain,
+  buildHighwayGuardrails,
+  buildRealisticPine,
+  makeNaturalGrainMap
+} from './RealTerrain2026.js';
 
 export const BIOMES = [
-  { id: 'city', label: 'CITY', timeKey: 'sunset', rain: false, groundColor: 0x3a3b42, roadTint: 0xffffff, mapBg: '#0b1426', mapRoad: 'rgba(220,234,255,0.52)', mapAccent: '#00f0ff', snow: false },
-  { id: 'sea', label: 'SEA VIEW', timeKey: 'day', rain: false, groundColor: 0xe6c795, roadTint: 0xeef3f8, mapBg: '#0a2540', mapRoad: 'rgba(255,250,238,0.6)', mapAccent: '#38e8ff', snow: false },
-  { id: 'mountain', label: 'MOUNTAIN', timeKey: 'sunset', rain: false, groundColor: 0x4e545c, roadTint: 0xcbd2dc, mapBg: '#161b26', mapRoad: 'rgba(218,224,234,0.58)', mapAccent: '#ffb866', snow: false },
-  { id: 'hill', label: 'HILL', timeKey: 'day', rain: false, groundColor: 0x4a7840, roadTint: 0xe6eadc, mapBg: '#13261a', mapRoad: 'rgba(235,244,225,0.58)', mapAccent: '#a8ff60', snow: false },
-  { id: 'ice', label: 'ICE', timeKey: 'night', rain: true, groundColor: 0xcfe8f7, roadTint: 0xaedcff, mapBg: '#0a1c30', mapRoad: 'rgba(210,242,255,0.72)', mapAccent: '#7ef6ff', snow: true }
+  { id: 'city', label: 'CITY', timeKey: 'sunset', rain: false, groundColor: 0x3a3b42, roadTint: 0xffffff, mapBg: '#0b1426', mapRoad: 'rgba(220,234,255,0.52)', mapAccent: '#00f0ff', snow: false, gripMult: 1.0 },
+  { id: 'sea', label: 'SEA VIEW', timeKey: 'day', rain: false, groundColor: 0xcab58f, roadTint: 0xd8dce2, mapBg: '#0c2640', mapRoad: 'rgba(245,240,228,0.6)', mapAccent: '#38d8f5', snow: false, gripMult: 1.0 },
+  { id: 'mountain', label: 'MOUNTAIN', timeKey: 'sunset', rain: false, groundColor: 0x4b4e54, roadTint: 0xc0c6d0, mapBg: '#181c24', mapRoad: 'rgba(218,224,234,0.58)', mapAccent: '#e6a860', snow: false, gripMult: 0.96 },
+  { id: 'hill', label: 'HILL', timeKey: 'day', rain: false, groundColor: 0x4b6e38, roadTint: 0xd4d8cf, mapBg: '#152418', mapRoad: 'rgba(232,240,224,0.58)', mapAccent: '#98db60', snow: false, gripMult: 1.0 },
+  { id: 'ice', label: 'ICE', timeKey: 'night', rain: true, groundColor: 0xc0d2e0, roadTint: 0xaec6d9, mapBg: '#0c1c2e', mapRoad: 'rgba(210,234,248,0.72)', mapAccent: '#70e2f5', snow: true, gripMult: 0.62 }
 ];
 
 /**
- * Builds sculpted outer scenic biome landmarks around the race perimeter:
- *  - MOUNTAIN: towering snow-capped alpine peaks + rocky ridges + pines
- *  - HILL: rolling sunlit green hills + cypress clusters
- *  - ICE: translucent glacier icebergs + crystalline snow banks + aurora ribbon
- *  - SEA VIEW: coastal limestone cliffs + glowing oceanfront wooden pier
- * Each biome group toggles cleanly via .visible = true/false (zero rebuild hitch!).
+ * Builds continuous FBM-sculpted real-world biome terrains around flat carved highways
+ * with 1:1 highway guardrails & exact solid colliders (zero primitive cones/spheres!).
  */
 export function buildBiomeBackdrops(scene) {
   const root = new THREE.Group();
   scene.add(root);
 
+  const grainMap = makeNaturalGrainMap();
   const groups = {
     city: new THREE.Group(),
     sea: new THREE.Group(),
@@ -27,102 +30,82 @@ export function buildBiomeBackdrops(scene) {
     hill: new THREE.Group(),
     ice: new THREE.Group()
   };
+  const biomeColliders = {
+    city: [],
+    sea: [],
+    mountain: [],
+    hill: [],
+    ice: []
+  };
 
-  // 1. MOUNTAIN — Dramatic ring of jagged snow-capped alpine peaks framing the horizon
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0x565d68, roughness: 0.92, flatShading: true });
-  const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xeff6ff, roughness: 0.72, flatShading: true });
-  const pineMat = new THREE.MeshStandardMaterial({ color: 0x1d4d32, roughness: 0.88, flatShading: true });
-  for (let i = 0; i < 20; i++) {
-    const ang = (i / 20) * Math.PI * 2;
-    const dist = 560 + (i % 3) * 90;
-    const x = Math.cos(ang) * dist - 40;
-    const z = Math.sin(ang) * dist;
-    const h = 155 + (i % 4) * 55;
-    const r = 110 + (i % 3) * 40;
-    const peak = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), rockMat);
-    peak.position.set(x, h * 0.45, z);
-    peak.rotation.y = ang * 1.7;
-    groups.mountain.add(peak);
-
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.44, h * 0.42, 7), snowCapMat);
-    cap.position.set(x, h * 0.74, z);
-    cap.rotation.y = peak.rotation.y;
-    groups.mountain.add(cap);
-  }
-  // Alpine pines tucked right outside road ring
-  for (let z = -390; z <= 390; z += 48) {
-    for (const px of [-360, -395, 250]) {
-      const tree = new THREE.Mesh(new THREE.ConeGeometry(6.5, 22, 6), pineMat);
-      tree.position.set(px + Math.sin(z) * 10, 11, z);
-      groups.mountain.add(tree);
+  const blockCenters = [];
+  const rXs = [-312, -208, -104, 0, 104, 208];
+  const rZs = [-416, -312, -208, -104, 0, 104, 208, 312, 416];
+  for (let xi = 0; xi < rXs.length - 1; xi++) {
+    for (let zi = 0; zi < rZs.length - 1; zi++) {
+      blockCenters.push([(rXs[xi] + rXs[xi + 1]) * 0.5, (rZs[zi] + rZs[zi + 1]) * 0.5]);
     }
   }
 
-  // 2. HILL — Lush rolling green hillside domes & slender Mediterranean cypress trees
-  const hillMatA = new THREE.MeshStandardMaterial({ color: 0x4b8f42, roughness: 0.92 });
-  const hillMatB = new THREE.MeshStandardMaterial({ color: 0x67a84a, roughness: 0.9 });
-  const cypMat = new THREE.MeshStandardMaterial({ color: 0x265c2b, roughness: 0.85 });
-  for (let i = 0; i < 18; i++) {
-    const ang = (i / 18) * Math.PI * 2;
-    const dist = 540 + (i % 2) * 85;
-    const x = Math.cos(ang) * dist - 40;
-    const z = Math.sin(ang) * dist;
-    const dome = new THREE.Mesh(
-      new THREE.SphereGeometry(120 + (i % 3) * 35, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
-      i % 2 === 0 ? hillMatA : hillMatB
-    );
-    dome.scale.set(1.25, 0.58, 1.0);
-    dome.position.set(x, -8, z);
-    groups.hill.add(dome);
-  }
-  for (let z = -390; z <= 390; z += 44) {
-    const c = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 3.6, 20, 7), cypMat);
-    c.position.set(-356 + (z % 20) * 0.5, 10, z);
-    groups.hill.add(c);
-  }
-
-  // 3. ICE — Shimmering blue glaciers, snow mounds & glowing polar aurora ribbons!
-  const iceMat = new THREE.MeshPhysicalMaterial({
-    color: 0x99dcff,
-    roughness: 0.14,
-    metalness: 0.15,
-    clearcoat: 0.9,
-    transparent: true,
-    opacity: 0.88
+  // 1. MOUNTAIN — Continuous ridged alpine peaks + organic multi-tier pines + steel guardrails!
+  groups.mountain.add(buildContinuousTerrain('mountain', grainMap));
+  buildHighwayGuardrails(groups.mountain, biomeColliders.mountain);
+  blockCenters.forEach(([bx, bz], idx) => {
+    const spots = idx % 2 === 0
+      ? [[-20, -16], [18, -12], [-8, 18]]
+      : [[-16, 12], [16, 16]];
+    for (const [ox, oz] of spots) {
+      const px = bx + ox;
+      const pz = bz + oz;
+      groups.mountain.add(buildRealisticPine(px, pz, 0.85 + ((idx * 7 + ox) & 3) * 0.14, false));
+      biomeColliders.mountain.push({ minX: px - 0.85, maxX: px + 0.85, minZ: pz - 0.85, maxZ: pz + 0.85 });
+    }
   });
-  const driftMat = new THREE.MeshStandardMaterial({ color: 0xe6f3ff, roughness: 0.65 });
-  for (let i = 0; i < 18; i++) {
-    const ang = (i / 18) * Math.PI * 2;
-    const dist = 520 + (i % 3) * 75;
-    const x = Math.cos(ang) * dist - 30;
-    const z = Math.sin(ang) * dist;
-    const h = 110 + (i % 4) * 45;
-    const berg = new THREE.Mesh(new THREE.ConeGeometry(75 + (i % 3) * 26, h, 5), i % 2 === 0 ? iceMat : driftMat);
-    berg.position.set(x, h * 0.42, z);
-    berg.rotation.y = ang * 2.1;
-    groups.ice.add(berg);
-  }
-  // Glowing teal/violet Northern Lights aurora ribbon high across sky!
+
+  // 2. HILL — Continuous rolling sunlit hills + cypress/pine hedgerows + guardrails!
+  groups.hill.add(buildContinuousTerrain('hill', grainMap));
+  buildHighwayGuardrails(groups.hill, biomeColliders.hill);
+  blockCenters.forEach(([bx, bz], idx) => {
+    const spots = [[-19, -15], [19, 15]];
+    for (const [ox, oz] of spots) {
+      const px = bx + ox;
+      const pz = bz + oz;
+      groups.hill.add(buildRealisticPine(px, pz, 0.72 + (idx % 3) * 0.1, false));
+      biomeColliders.hill.push({ minX: px - 0.8, maxX: px + 0.8, minZ: pz - 0.8, maxZ: pz + 0.8 });
+    }
+  });
+
+  // 3. ICE — Continuous Arctic glacier valley + frost-dusted conifers + steel guardrails!
+  groups.ice.add(buildContinuousTerrain('ice', grainMap));
+  buildHighwayGuardrails(groups.ice, biomeColliders.ice);
+  blockCenters.forEach(([bx, bz], idx) => {
+    if (idx % 2 === 0) {
+      const px = bx + 16;
+      const pz = bz - 14;
+      groups.ice.add(buildRealisticPine(px, pz, 0.82 + (idx % 3) * 0.12, true));
+      biomeColliders.ice.push({ minX: px - 0.8, maxX: px + 0.8, minZ: pz - 0.8, maxZ: pz + 0.8 });
+    }
+  });
   const auroraMat = new THREE.MeshBasicMaterial({
-    color: 0x38ffbe,
+    color: 0x3ecfa4,
     transparent: true,
-    opacity: 0.28,
+    opacity: 0.14,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
     depthWrite: false
   });
-  const aurora = new THREE.Mesh(new THREE.PlaneGeometry(1400, 140, 24, 1), auroraMat);
+  const aurora = new THREE.Mesh(new THREE.PlaneGeometry(1400, 120, 24, 1), auroraMat);
   const posAttr = aurora.geometry.attributes.position;
   for (let i = 0; i < posAttr.count; i++) {
-    const px = posAttr.getX(i);
-    posAttr.setZ(i, Math.sin(px * 0.009) * 80);
+    posAttr.setZ(i, Math.sin(posAttr.getX(i) * 0.009) * 80);
   }
   aurora.geometry.computeVertexNormals();
-  aurora.position.set(-100, 280, -480);
+  aurora.position.set(-100, 290, -520);
   groups.ice.add(aurora);
 
-  // 4. SEA VIEW — Glowing sunset boardwalk pier extending into the turquoise ocean!
-  const pierMat = new THREE.MeshStandardMaterial({ color: 0x8f623d, roughness: 0.86 });
+  // 4. SEA VIEW — Continuous coastal dunes + wooden ocean pier (zero city buildings!)
+  groups.sea.add(buildContinuousTerrain('sea', grainMap));
+  const pierMat = new THREE.MeshStandardMaterial({ color: 0x7d5a3b, roughness: 0.94, envMapIntensity: 0.1 });
   const pierDeck = new THREE.Mesh(new THREE.BoxGeometry(110, 0.7, 14), pierMat);
   pierDeck.position.set(315, 2.2, -160);
   groups.sea.add(pierDeck);
@@ -131,14 +114,14 @@ export function buildBiomeBackdrops(scene) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 5, 6), pierMat);
       post.position.set(x, 0, pz);
       groups.sea.add(post);
-      const lamp = new THREE.Mesh(
-        new THREE.SphereGeometry(0.45, 6, 6),
-        new THREE.MeshBasicMaterial({ color: 0xffe49e })
-      );
-      lamp.position.set(x, 3.6, pz);
-      groups.sea.add(lamp);
     }
   }
+  // West side highway guardrail keeping sea-view drivers cleanly on the coastal road
+  const seaRailMat = new THREE.MeshStandardMaterial({ color: 0x8d95a0, roughness: 0.5, metalness: 0.55 });
+  const westRail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.34, 864), seaRailMat);
+  westRail.position.set(-328, 0.68, 0);
+  groups.sea.add(westRail);
+  biomeColliders.sea.push({ minX: -328.8, maxX: -327.2, minZ: -432, maxZ: 432 });
 
   Object.values(groups).forEach((g) => {
     g.visible = false;
@@ -146,7 +129,7 @@ export function buildBiomeBackdrops(scene) {
   });
   groups.city.visible = true;
 
-  return { root, groups, aurora };
+  return { root, groups, biomeColliders, aurora };
 }
 
 /**
