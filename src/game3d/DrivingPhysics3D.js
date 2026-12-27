@@ -47,11 +47,12 @@ export function resolveCircleAABB(state, r, c, events = {}) {
 
   const vn = state.vx * nx + state.vz * nz;
   if (vn < 0) {
-    state.vx -= nx * vn * 1.38;
-    state.vz -= nz * vn * 1.38;
-    state.vx *= 0.78;
-    state.vz *= 0.78;
-    if (events.onHit && Math.abs(vn) > 4.5) {
+    // Smooth grounded wall-slide physics (no chaotic violent pinball bounce!)
+    state.vx -= nx * vn * 1.12;
+    state.vz -= nz * vn * 1.12;
+    state.vx *= 0.84;
+    state.vz *= 0.84;
+    if (events.onHit && Math.abs(vn) > 4.0) {
       events.onHit(Math.min(1, Math.abs(vn) / 34));
     }
   }
@@ -134,7 +135,8 @@ export const DrivingPhysics3D = {
     if (forwardSpeed < -20) forwardSpeed = -20;
 
     // Stronger planted lateral grip so normal cornering stays smooth & controlled (drifting stays fun!)
-    const grip = drifting ? 2.1 : 8.6 + (stats.grip || 60) * 0.05;
+    const gripMult = events.gripMult || 1.0;
+    const grip = (drifting ? 2.1 : 8.6 + (stats.grip || 60) * 0.05) * gripMult;
     if (drifting && Math.abs(state.smoothSteer) > 0.1) {
       lateralSpeed += state.smoothSteer * 10.5 * safeDt;
     }
@@ -147,18 +149,21 @@ export const DrivingPhysics3D = {
     const travel = Math.hypot(state.vx, state.vz) * safeDt;
     const subSteps = Math.max(1, Math.min(6, Math.ceil(travel / 0.85)));
     const subDt = safeDt / subSteps;
-    const maxBeachX = OCEAN_X + 104;
-    const r = 1.92;
+    const maxBeachX = events.openCoast ? OCEAN_X + 104 : 222.5;
+    const minWorldX = events.openCoast ? -344 : -326.5;
+    const maxWorldZ = events.openCoast ? 448 : 430.5;
+    const minWorldZ = events.openCoast ? -448 : -430.5;
+    const r = 1.85;
 
     for (let s = 0; s < subSteps; s++) {
       state.x += state.vx * subDt;
       state.z += state.vz * subDt;
 
-      // Solid outer city & beach boundary walls
-      if (state.x > maxBeachX) { state.x = maxBeachX; if (state.vx > 0) state.vx *= -0.35; }
-      if (state.x < -344) { state.x = -344; if (state.vx < 0) state.vx *= -0.35; }
-      if (state.z > 448) { state.z = 448; if (state.vz > 0) state.vz *= -0.35; }
-      if (state.z < -448) { state.z = -448; if (state.vz < 0) state.vz *= -0.35; }
+      // Solid outer city / beach / highway guardrail bounds
+      if (state.x > maxBeachX) { state.x = maxBeachX; if (state.vx > 0) state.vx *= -0.22; }
+      if (state.x < minWorldX) { state.x = minWorldX; if (state.vx < 0) state.vx *= -0.22; }
+      if (state.z > maxWorldZ) { state.z = maxWorldZ; if (state.vz > 0) state.vz *= -0.22; }
+      if (state.z < minWorldZ) { state.z = minWorldZ; if (state.vz < 0) state.vz *= -0.22; }
 
       // Multi-pass solid building / fountain / pillar AABB resolution
       for (let pass = 0; pass < 2; pass++) {
