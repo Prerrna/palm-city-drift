@@ -269,10 +269,10 @@ export function createCityMaterialLibrary(preset, windowMaterials) {
       roughnessMap: tex.roughnessMap,
       emissive: new THREE.Color(0xffffff),
       emissiveMap: tex.emissiveMap,
-      emissiveIntensity: preset.windowGlow * (s.kind === 'glass' ? 0.95 : 0.85),
-      roughness: s.kind === 'glass' ? 0.25 : 0.65,
-      metalness: s.kind === 'glass' ? 0.72 : s.kind === 'condo' ? 0.22 : 0.08,
-      envMapIntensity: s.kind === 'glass' ? 1.35 : 0.55
+      emissiveIntensity: preset.windowGlow * (s.kind === 'glass' ? 0.65 : 0.58),
+      roughness: s.kind === 'glass' ? 0.42 : 0.88,
+      metalness: s.kind === 'glass' ? 0.38 : s.kind === 'condo' ? 0.08 : 0.02,
+      envMapIntensity: s.kind === 'glass' ? 0.58 : 0.22
     });
     const neonMat = new THREE.MeshBasicMaterial({ color: s.accent });
     windowMaterials.push(mat);
@@ -290,9 +290,9 @@ export function createCityMaterialLibrary(preset, windowMaterials) {
   });
   windowMaterials.push(storefrontMat);
 
-  const concreteMat = new THREE.MeshStandardMaterial({ color: 0xcbd2db, roughness: 0.84, metalness: 0.08 });
-  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1d2332, roughness: 0.45, metalness: 0.68 });
-  const whiteSlabMat = new THREE.MeshStandardMaterial({ color: 0xf1f5fa, roughness: 0.62, metalness: 0.1 });
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0xcbd2db, roughness: 0.92, metalness: 0.02, envMapIntensity: 0.2 });
+  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1d2332, roughness: 0.62, metalness: 0.42, envMapIntensity: 0.35 });
+  const whiteSlabMat = new THREE.MeshStandardMaterial({ color: 0xe6eaf0, roughness: 0.86, metalness: 0.02, envMapIntensity: 0.2 });
   const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff1e3c });
 
   return { facades, storefrontMat, concreteMat, darkMetalMat, whiteSlabMat, beaconMat };
