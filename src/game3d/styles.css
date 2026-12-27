@@ -212,8 +212,7 @@ body {
   width: 100%;
   padding: 11px 16px;
   border-radius: 16px;
-  background: linear-gradient(180deg, rgba(16, 18, 34, 0.84), rgba(8, 9, 20, 0.94));
-  backdrop-filter: blur(18px);
+  background: linear-gradient(180deg, rgba(16, 18, 34, 0.9), rgba(8, 9, 20, 0.96));
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.12);
   overflow: hidden;
@@ -1949,8 +1948,7 @@ body {
   gap: 4px;
   padding: 4px;
   border-radius: 10px;
-  background: rgba(10, 12, 24, 0.78);
-  backdrop-filter: blur(16px);
+  background: rgba(10, 12, 24, 0.9);
   border: 1px solid rgba(255, 255, 255, 0.14);
   overflow-x: auto;
 }
@@ -2012,7 +2010,6 @@ body {
 .vc-carousel-card {
   flex: 0 0 184px;
   scroll-snap-align: start;
-  backdrop-filter: blur(12px);
 }
 
 .vc-strip-divider {
@@ -2041,8 +2038,7 @@ body {
   padding: 12px 13px;
   text-align: left;
   border-radius: 12px;
-  background: linear-gradient(180deg, rgba(20, 24, 44, 0.88), rgba(10, 12, 24, 0.94));
-  backdrop-filter: blur(14px);
+  background: linear-gradient(180deg, rgba(20, 24, 44, 0.94), rgba(10, 12, 24, 0.97));
   border: 1.5px solid rgba(255, 255, 255, 0.14);
   color: #ffffff;
   scroll-snap-align: start;
