@@ -23,6 +23,12 @@ import { buildShowroomBay, SHOWROOM_POS } from './ShowroomBay.js';
 import { DriftSparksFX } from './DriftSparksFX.js';
 import { RaceFXPlus, CIRCUITS } from './RaceFXPlus.js';
 import { buildNFSRaceTrackFX } from './RaceTrackFX.js';
+import {
+  buildHeadlightCones,
+  buildAtmosphereFX,
+  updateAtmosphereFX,
+  GhostLapSystem
+} from './StreetRaceJuice.js';
 import { buildPoliceCar, buildSpeedTraps, buildRainSystem, updateRainSystem } from './NFSFeatures.js';
 import {
   buildBlueZone,
@@ -105,6 +111,23 @@ export class ViceCityGame {
     this.showroomBay = buildShowroomBay(this.scene);
     this.driftSparks = new DriftSparksFX(this.scene);
     this.fxPlus = new RaceFXPlus(this.scene);
+    this.atmosphereFX = buildAtmosphereFX(this.scene);
+    this.ghostSystem = new GhostLapSystem(this.scene, CrazyGamesSDK);
+    this.mirrorCam = new THREE.PerspectiveCamera(46, 224 / 54, 0.8, 320);
+    this.revHolding = false;
+    this.revLevel = 0;
+    this.revPopCooldown = 0;
+    this.camBank = 0;
+    this.camDriftSide = 0;
+    this.photoFilter = 'raw';
+    this.photoDist = 7.4;
+    this.photoReturnPhase = 'playing';
+    this.lapStartMs = 0;
+    this.lapClean = true;
+    this.prevRacePos = 1;
+    this.overtakeCooldown = 0;
+    this.lastDrafting = false;
+    this.draftWindow = 0;
     this.circuitIndex = 0; // Single Ocean Drive circuit; DUSK / NIGHT / DAY controls sky & weather!
     this.raceWins = Number(CrazyGamesSDK.getItem('palm_race_wins') || 0);
     this.bossMode = false;
@@ -277,6 +300,8 @@ export class ViceCityGame {
     };
     this.playerDef = { ...base, stats: tunedStats };
     this.playerModel = buildCarModel3D(base, { isPlayer: true, custom: this.custom });
+    const headOpt = ACCESSORY_OPTIONS.headlights.find((h) => h.id === this.custom.headlights);
+    this.headlightCones = buildHeadlightCones(this.playerModel.root, headOpt?.color ?? 0xeef8ff);
     this.playerModel.root.position.set(this.playerState.x, 0, this.playerState.z);
     this.playerModel.root.rotation.y = this.playerState.yaw;
     this.scene.add(this.playerModel.root);
@@ -383,6 +408,12 @@ export class ViceCityGame {
       this.pendingResults = null;
       this.brakeHeat = 0;
       this.lastGear = 1;
+      this.lapStartMs = 0;
+      this.lapClean = true;
+      this.prevRacePos = 4;
+      this.overtakeCooldown = 0;
+      this.draftWindow = 0;
+      this.ghostSystem?.resetCurrent();
       this.world.gateGroup.visible = true;
       if (this.checkpointBeacon) this.checkpointBeacon.visible = true;
 
@@ -548,6 +579,9 @@ export class ViceCityGame {
     this.slowMoTimer = 0;
     this.pendingResults = null;
     this.hideRivalBadges();
+    this.mirrorFrameEl?.classList.add('hidden');
+    this.photoEl?.classList.add('hidden');
+    this.ghostSystem?.updateReplay(0, false);
     this.pauseEl.classList.add('hidden');
     this.hudEl.classList.add('hidden');
     this.menuEl.classList.remove('hidden');
@@ -576,6 +610,7 @@ export class ViceCityGame {
       this.prevPhase = this.phase;
       this.phase = 'paused';
       this.hideRivalBadges();
+      this.mirrorFrameEl?.classList.add('hidden');
       SoundManager.silenceContinuous();
       CrazyGamesSDK.gameplayStop();
       this.pauseEl.classList.remove('hidden');
@@ -859,7 +894,10 @@ export class ViceCityGame {
             <button class="vc-bay-tab" data-cat="front">HEADLIGHTS</button>
             <button class="vc-bay-tab" data-cat="perf">PERFORMANCE</button>
           </div>
-          <button class="vc-icon-sq vc-spin-pill" id="btn-bay-spin" title="Toggle Turntable Auto-Spin">⟳ SPIN</button>
+          <div style="display:flex;gap:8px;flex-shrink:0;">
+            <button class="vc-icon-sq vc-rev-pill" id="btn-bay-rev" title="Hold to Rev Engine [SPACE]">🔥 REV</button>
+            <button class="vc-icon-sq vc-spin-pill" id="btn-bay-spin" title="Toggle Turntable Auto-Spin">⟳ SPIN</button>
+          </div>
         </div>
 
         <div class="vc-bay-strip-wrap">
@@ -892,6 +930,10 @@ export class ViceCityGame {
         <div class="vc-heat-track"><div class="vc-heat-fill" id="hud-heat-fill" style="width:0%;"></div></div>
       </div>
 
+      <div class="vc-mirror-frame hidden" id="hud-mirror-frame">
+        <span class="vc-mirror-label">REAR VIEW</span>
+      </div>
+
       <div class="vc-nav-arrow hidden" id="hud-nav-arrow">
         <span id="hud-nav-dir" style="font-size:16px;">↑</span>
         <span id="hud-nav-text">CHECKPOINT 1/9 · 120m</span>
@@ -899,6 +941,7 @@ export class ViceCityGame {
 
       <div class="vc-hud-tr">
         <div class="vc-hud-actions">
+          <button class="vc-hud-icon-btn" id="btn-hud-photo" title="Photo Mode [F]">📸</button>
           <button class="vc-hud-icon-btn" id="btn-hud-mute" title="Toggle Audio [M]">${this.prefs.muted ? '🔇' : '🔊'}</button>
           <button class="vc-hud-icon-btn" id="btn-hud-cam" title="Camera [C]">🎥</button>
           <button class="vc-hud-icon-btn" id="btn-hud-pause" title="Pause [P]">⏸</button>
@@ -995,9 +1038,30 @@ export class ViceCityGame {
     this.speedLinesCanvas.width = window.innerWidth;
     this.speedLinesCanvas.height = window.innerHeight;
 
-    // On-screen HUD buttons (pause without exiting fullscreen, mute, camera)
+    // On-screen HUD buttons (pause without exiting fullscreen, mute, camera, photo mode)
     this.hudEl.querySelector('#btn-hud-pause').onclick = () => this.togglePause();
+    this.hudEl.querySelector('#btn-hud-photo').onclick = () => this.togglePhotoMode();
     this.hudEl.querySelector('#btn-hud-cam').onclick = () => this.cycleCamera();
+    this.mirrorFrameEl = this.hudEl.querySelector('#hud-mirror-frame');
+
+    // Photo Mode freeze-frame toolbar
+    this.photoEl = document.createElement('div');
+    this.photoEl.className = 'vc-photo-bar hidden';
+    this.photoEl.innerHTML = `
+      <span class="vc-photo-badge">PHOTO MODE</span>
+      <button class="vc-opt-btn active" data-pf="raw">RAW</button>
+      <button class="vc-opt-btn" data-pf="miami">MIAMI</button>
+      <button class="vc-opt-btn" data-pf="noir">NOIR</button>
+      <button class="vc-opt-btn" data-pf="cyber">CYBER</button>
+      <button class="vc-dock-btn cyan" id="btn-photo-save">SAVE PNG</button>
+      <button class="vc-dock-btn pink" id="btn-photo-exit">RESUME [F]</button>
+    `;
+    this.container.appendChild(this.photoEl);
+    this.photoEl.querySelectorAll('[data-pf]').forEach((btn) => {
+      btn.onclick = () => this.setPhotoFilter(btn.dataset.pf);
+    });
+    this.photoEl.querySelector('#btn-photo-save').onclick = () => this.savePhotoSnapshot();
+    this.photoEl.querySelector('#btn-photo-exit').onclick = () => this.togglePhotoMode();
     this.hudEl.querySelector('#btn-hud-mute').onclick = () => {
       SoundManager.unlock();
       const m = SoundManager.toggleMute();
@@ -1144,6 +1208,23 @@ export class ViceCityGame {
       const b = this.garageEl.querySelector('#btn-bay-spin');
       if (b) b.classList.toggle('active', this.garageAutoSpin);
     };
+    const revBtn = this.garageEl.querySelector('#btn-bay-rev');
+    if (revBtn) {
+      const startRev = (e) => {
+        e.preventDefault();
+        SoundManager.unlock();
+        this.revHolding = true;
+        revBtn.classList.add('active');
+      };
+      const stopRev = () => {
+        if (this.revHolding && this.revLevel > 0.35) SoundManager.playBackfire();
+        this.revHolding = false;
+        revBtn.classList.remove('active');
+      };
+      revBtn.addEventListener('pointerdown', startRev);
+      window.addEventListener('pointerup', stopRev);
+      revBtn.addEventListener('pointerleave', stopRev);
+    }
     this.garageEl.querySelectorAll('[data-cat]').forEach((btn) => {
       btn.onclick = () => this.setGarageCategory(btn.dataset.cat);
     });
@@ -1663,6 +1744,10 @@ export class ViceCityGame {
   }
 
   closeGarageBay() {
+    this.revHolding = false;
+    this.revLevel = 0;
+    this.garageEl.querySelector('#btn-bay-rev')?.classList.remove('active');
+    SoundManager.silenceContinuous();
     this.garageEl.classList.add('hidden');
     this.customEl.classList.add('hidden');
     this.menuEl.classList.remove('hidden');
@@ -1847,13 +1932,13 @@ export class ViceCityGame {
     // Interactive showroom & 3D garage mouse drag orbit + scroll zoom
     const canvas = this.renderer.domElement;
     canvas.addEventListener('pointerdown', (e) => {
-      if (this.phase !== 'menu' && this.phase !== 'garage') return;
+      if (this.phase !== 'menu' && this.phase !== 'garage' && this.phase !== 'photo') return;
       this.draggingOrbit = true;
       this.dragLastX = e.clientX;
       this.dragLastY = e.clientY;
     });
     window.addEventListener('pointermove', (e) => {
-      if (!this.draggingOrbit || (this.phase !== 'menu' && this.phase !== 'garage')) return;
+      if (!this.draggingOrbit || (this.phase !== 'menu' && this.phase !== 'garage' && this.phase !== 'photo')) return;
       const dx = e.clientX - this.dragLastX;
       const dy = e.clientY - this.dragLastY;
       this.dragLastX = e.clientX;
@@ -1865,9 +1950,13 @@ export class ViceCityGame {
       this.draggingOrbit = false;
     });
     canvas.addEventListener('wheel', (e) => {
-      if (this.phase !== 'garage') return;
+      if (this.phase !== 'garage' && this.phase !== 'photo') return;
       e.preventDefault();
-      this.targetOrbitDist = Math.max(4.0, Math.min(9.2, this.targetOrbitDist + e.deltaY * 0.004));
+      if (this.phase === 'photo') {
+        this.photoDist = Math.max(3.8, Math.min(13.5, this.photoDist + e.deltaY * 0.006));
+      } else {
+        this.targetOrbitDist = Math.max(4.0, Math.min(9.2, this.targetOrbitDist + e.deltaY * 0.004));
+      }
     }, { passive: false });
 
     // Unlock Web Audio cleanly on first pointer/click gesture anywhere in the app
@@ -1896,6 +1985,11 @@ export class ViceCityGame {
       }
       if (this.phase === 'garage') {
         if (code === 'Escape') this.closeGarageBay();
+        if (code === 'Space') { this.revHolding = true; this.garageEl.querySelector('#btn-bay-rev')?.classList.add('active'); }
+        return;
+      }
+      if (this.phase === 'photo') {
+        if (code === 'KeyF' || code === 'Escape') this.togglePhotoMode();
         return;
       }
       if (this.phase === 'menu') {
@@ -1907,6 +2001,7 @@ export class ViceCityGame {
         return;
       }
       if (code === 'KeyC') this.cycleCamera();
+      else if (code === 'KeyF' && this.phase === 'playing') this.togglePhotoMode();
       else if (code === 'KeyT') this.cycleTimeOfDay();
       else if (code === 'KeyG') {
         this.rainEnabled = !this.rainEnabled;
@@ -1937,6 +2032,11 @@ export class ViceCityGame {
     window.addEventListener('keyup', (e) => {
       this.keys[e.code] = false;
       this.keys[e.key.toLowerCase()] = false;
+      if (e.code === 'Space' && this.phase === 'garage') {
+        if (this.revHolding && this.revLevel > 0.35) SoundManager.playBackfire();
+        this.revHolding = false;
+        this.garageEl.querySelector('#btn-bay-rev')?.classList.remove('active');
+      }
     });
 
     // Silence audio cleanly when user switches browser tabs
@@ -2215,18 +2315,89 @@ export class ViceCityGame {
       SoundManager.playSectorSplit(true);
       p.nextGate = (p.nextGate + 1) % wps.length;
       if (p.nextGate === 0) {
+        const lapMs = this.raceElapsedMs - this.lapStartMs;
+        const newBest = this.ghostSystem?.finishLap(lapMs);
+        this.lapStartMs = this.raceElapsedMs;
+        if (this.lapClean) {
+          this.addReward(500, 200);
+          this.showCallout(newBest ? 'NEW GHOST RECORD + CLEAN LAP! +$500' : 'CLEAN LAP! +$500', 1.8);
+        } else if (newBest) {
+          this.showCallout('NEW GHOST LAP RECORD!', 1.8);
+        }
+        this.lapClean = true;
         if (p.lap >= this.raceTotalLaps) {
           this.endRaceWithResults(true);
           return;
         }
         p.lap++;
         SoundManager.playLap(p.lap === this.raceTotalLaps);
-        this.showCallout(p.lap === this.raceTotalLaps ? 'FINAL LAP!' : `LAP ${p.lap} / ${this.raceTotalLaps}`, 1.8);
+        if (!newBest) {
+          this.showCallout(p.lap === this.raceTotalLaps ? 'FINAL LAP!' : `LAP ${p.lap} / ${this.raceTotalLaps}`, 1.8);
+        }
       } else {
         this.showCallout(`CHECKPOINT ${p.nextGate}/${wps.length}`, 0.75);
       }
     }
     p.totalProgress = (p.lap - 1) + p.nextGate / wps.length + (1 - Math.min(1, dist / 280)) * (1 / wps.length);
+  }
+
+  togglePhotoMode() {
+    if (this.phase === 'playing') {
+      this.photoReturnPhase = 'playing';
+      this.phase = 'photo';
+      this.orbitAngle = this.playerState.yaw + 0.65;
+      this.orbitPitch = 0.2;
+      this.photoDist = 7.4;
+      this.hideRivalBadges();
+      this.mirrorFrameEl?.classList.add('hidden');
+      this.hudEl.classList.add('hidden');
+      this.photoEl.classList.remove('hidden');
+      SoundManager.silenceContinuous();
+      CrazyGamesSDK.gameplayStop();
+    } else if (this.phase === 'photo') {
+      this.phase = this.photoReturnPhase || 'playing';
+      this.setPhotoFilter('raw');
+      this.photoEl.classList.add('hidden');
+      this.hudEl.classList.remove('hidden');
+      CrazyGamesSDK.gameplayStart();
+    }
+  }
+
+  setPhotoFilter(filter) {
+    this.photoFilter = filter;
+    const cv = this.renderer.domElement;
+    cv.classList.remove('vc-photo-filter-miami', 'vc-photo-filter-noir', 'vc-photo-filter-cyber');
+    if (filter !== 'raw') cv.classList.add(`vc-photo-filter-${filter}`);
+    this.photoEl.querySelectorAll('[data-pf]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.pf === filter);
+    });
+  }
+
+  savePhotoSnapshot() {
+    this.renderer.render(this.scene, this.camera);
+    const src = this.renderer.domElement;
+    const out = document.createElement('canvas');
+    out.width = src.width;
+    out.height = src.height;
+    const ctx = out.getContext('2d');
+    const filterMap = {
+      raw: 'none',
+      miami: 'contrast(1.12) saturate(1.45) hue-rotate(-8deg)',
+      noir: 'grayscale(1) contrast(1.38) brightness(0.95)',
+      cyber: 'contrast(1.22) saturate(1.6) hue-rotate(18deg)'
+    };
+    ctx.filter = filterMap[this.photoFilter] || 'none';
+    ctx.drawImage(src, 0, 0);
+    ctx.filter = 'none';
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.font = `900 ${Math.round(src.height * 0.032)}px system-ui, sans-serif`;
+    ctx.textAlign = 'right';
+    ctx.fillText('PALM CITY DRIFT', src.width - 28, src.height - 24);
+    const link = document.createElement('a');
+    link.download = `palm-city-drift-${this.photoFilter}.png`;
+    link.href = out.toDataURL('image/png');
+    link.click();
+    this.showShopToast('SAVED SNAPSHOT!');
   }
 
   isBossReady() {
@@ -2392,6 +2563,8 @@ export class ViceCityGame {
     this.pendingResults = null;
     this.slowMoTimer = 0;
     this.hideRivalBadges();
+    this.mirrorFrameEl?.classList.add('hidden');
+    this.ghostSystem?.updateReplay(0, false);
     SoundManager.silenceContinuous();
     CrazyGamesSDK.gameplayStop();
 
@@ -2865,9 +3038,42 @@ export class ViceCityGame {
     // Update world shader time, swaying palms, NFS racing line & sun shadow center
     CityBuilder.update(this.world, tSec, carPos, dt, p.nextGate);
 
-    // Show player dynamic SpotLight only in Night/Rain driving (saves massive per-pixel shader cost!)
+    // Show player dynamic SpotLight & road beam cones in DUSK/NIGHT/Rain!
+    const conesOn = this.phase === 'playing' || this.phase === 'photo' || this.phase === 'menu';
     if (this.playerModel?.headLight) {
       this.playerModel.headLight.visible = this.phase === 'playing' && (this.timeKey === 'night' || this.rainEnabled);
+    }
+    if (this.headlightCones?.group) {
+      const showCones = conesOn && this.timeKey !== 'day';
+      this.headlightCones.group.visible = showCones;
+      if (showCones) {
+        this.headlightCones.mat.opacity = this.timeKey === 'night' ? 0.62 : 0.34;
+      }
+    }
+
+    // Update city searchlights, cheering crowds & live Start/Finish jumbotron!
+    const rankNow = this.playerPosCached || this.getPlayerPosition();
+    updateAtmosphereFX(
+      this.atmosphereFX,
+      tSec,
+      this.timeKey,
+      `P${rankNow}`,
+      Math.round(p.speed * 3.6),
+      this.phase === 'playing' ? `LAP ${Math.min(p.lap, this.raceTotalLaps)}/${this.raceTotalLaps}` : 'READY',
+      this.bossMode
+    );
+
+    if (this.phase === 'photo') {
+      const horiz = Math.cos(this.orbitPitch) * this.photoDist;
+      const camY = Math.max(0.55, Math.sin(this.orbitPitch) * this.photoDist + 0.5);
+      this.camera.position.set(
+        p.x + Math.sin(this.orbitAngle) * horiz,
+        camY,
+        p.z + Math.cos(this.orbitAngle) * horiz
+      );
+      this.camera.lookAt(p.x, 0.85, p.z);
+      this.renderer.render(this.scene, this.camera);
+      return;
     }
 
     if (this.phase === 'garage') {
@@ -2876,6 +3082,31 @@ export class ViceCityGame {
       this.showroomBay.group.visible = true;
       if (this.garageAutoSpin && !this.draggingOrbit) {
         this.showroomBay.turntable.rotation.y += dt * 0.34;
+      }
+      // Garage interactive "REV ENGINE" physics, exhaust flames & sound!
+      this.revLevel = Math.max(0, Math.min(1, this.revLevel + (this.revHolding ? dt * 2.4 : -dt * 1.9)));
+      if (this.playerModel) {
+        const vib = this.revLevel * 0.012;
+        this.playerModel.bodyTilt.rotation.z = (Math.random() - 0.5) * vib;
+        this.playerModel.bodyTilt.rotation.x = -this.revLevel * 0.018;
+        if (this.playerModel.flames) {
+          const showPop = this.revLevel > 0.72 || (!this.revHolding && this.revLevel > 0.25 && Math.random() < 0.22);
+          this.playerModel.flames.forEach((f) => {
+            f.visible = showPop;
+            if (showPop) f.scale.y = 0.4 + Math.random() * 0.65 * this.revLevel;
+          });
+        }
+        if (this.playerModel.tailMat) {
+          this.playerModel.tailMat.color.setHex(this.revHolding ? 0xff4d6d : 0xd91032);
+        }
+        if (this.playerModel.wingBlade) {
+          this.playerModel.wingBlade.rotation.x = this.revHolding ? -0.06 : 0.09;
+        }
+      }
+      if (this.revLevel > 0.04) {
+        SoundManager.updateContinuous(this.revLevel * 0.92, false, this.revLevel > 0.85);
+      } else {
+        SoundManager.silenceContinuous();
       }
       this.orbitDist += (this.targetOrbitDist - this.orbitDist) * Math.min(1, dt * 7);
       this.garageFocusY += (this.garageTargetY - this.garageFocusY) * Math.min(1, dt * 7);
@@ -2995,6 +3226,7 @@ export class ViceCityGame {
           this.showCallout('NITRO!', 0.9);
         },
         onHit: (intensity) => {
+          if (intensity > 0.32) this.lapClean = false;
           if (this.hasPerk('armor')) {
             p.vx *= 1.08;
             p.vz *= 1.08;
@@ -3087,11 +3319,38 @@ export class ViceCityGame {
           p.boostCharge = Math.min(100, p.boostCharge + 24 * dt);
           p.vx += fwdX * 10 * dt;
           p.vz += fwdZ * 10 * dt;
+          this.draftWindow = 3.0;
           if (this.slipstreamCooldown <= 0) {
             this.slipstreamCooldown = 2.0;
             this.showCallout('SLIPSTREAM! +NOS', 0.9);
           }
         }
+        this.lastDrafting = drafting;
+        if (this.draftWindow > 0) this.draftWindow -= dt;
+      }
+
+      // Live Overtake & Draft-Pass Streak rewards!
+      if (this.overtakeCooldown > 0) this.overtakeCooldown -= dt;
+      if (this.mode === 'race' && this.raceElapsedMs > 2500) {
+        const curPos = this.getPlayerPosition();
+        if (curPos < this.prevRacePos && this.overtakeCooldown <= 0) {
+          this.overtakeCooldown = 1.8;
+          const isDraftPass = this.draftWindow > 0;
+          const reward = isDraftPass ? 350 : 250;
+          this.addReward(reward, isDraftPass ? 160 : 110);
+          SoundManager.playNearMiss();
+          this.showCallout(isDraftPass ? `DRAFT PASS! +$${reward}` : `OVERTAKE! +$${reward}`, 1.25);
+        }
+        this.prevRacePos = curPos;
+      }
+
+      // Record & replay holographic Ghost Car of your best lap!
+      if (this.mode === 'race' && this.ghostSystem) {
+        const lapMs = this.raceElapsedMs - this.lapStartMs;
+        this.ghostSystem.record(dt, lapMs, p.x, p.z, p.yaw);
+        this.ghostSystem.updateReplay(lapMs, true);
+      } else {
+        this.ghostSystem?.updateReplay(0, false);
       }
 
       // Wet-road rooster-tail water spray in Night/Rain mode
@@ -3148,6 +3407,26 @@ export class ViceCityGame {
     this.updateRivalBadges();
     this.updateHUD(dt);
     this.renderer.render(this.scene, this.camera);
+
+    // Live Rear-View Mirror inset rendered straight to top-center WebGL scissor box (zero stall!)
+    const showMirror = this.phase === 'playing' && this.mode === 'race';
+    if (this.mirrorFrameEl) this.mirrorFrameEl.classList.toggle('hidden', !showMirror);
+    if (showMirror && this.mirrorCam) {
+      const mw = 220;
+      const mh = 50;
+      const mx = Math.round((window.innerWidth - mw) * 0.5);
+      const my = window.innerHeight - 14 - mh;
+      const bx = -Math.sin(p.yaw);
+      const bz = -Math.cos(p.yaw);
+      this.mirrorCam.position.set(p.x + bx * 1.4, 2.05, p.z + bz * 1.4);
+      this.mirrorCam.lookAt(p.x + bx * 40, 1.45, p.z + bz * 40);
+      this.renderer.setScissorTest(true);
+      this.renderer.setViewport(mx, my, mw, mh);
+      this.renderer.setScissor(mx, my, mw, mh);
+      this.renderer.render(this.scene, this.mirrorCam);
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+    }
   }
 
   updateCamera(dt) {
@@ -3169,8 +3448,13 @@ export class ViceCityGame {
     } else {
       const backDist = mode === 'WIDE' ? 12.2 : 8.6;
       const height = mode === 'WIDE' ? 5.2 : 3.2;
-      const desiredX = p.x - fwdX * backDist;
-      const desiredZ = p.z - fwdZ * backDist;
+      const rightX = Math.cos(p.yaw);
+      const rightZ = -Math.sin(p.yaw);
+      // Dynamic G-force drift camera swing (frames car's 3/4 rear angle mid-slide!)
+      const driftTarget = p.isDrifting ? Math.max(-2.1, Math.min(2.1, -p.slipAngle * 2.2)) : 0;
+      this.camDriftSide += (driftTarget - this.camDriftSide) * Math.min(1, dt * 4.5);
+      const desiredX = p.x - fwdX * backDist + rightX * this.camDriftSide;
+      const desiredZ = p.z - fwdZ * backDist + rightZ * this.camDriftSide;
       const desiredY = height;
       const follow = Math.min(1, dt * 7.5);
       this.camPos.x += (desiredX - this.camPos.x) * follow;
@@ -3188,6 +3472,11 @@ export class ViceCityGame {
       this.camLook.x += (lx - this.camLook.x) * Math.min(1, dt * 10);
       this.camLook.z += (lz - this.camLook.z) * Math.min(1, dt * 10);
       this.camera.lookAt(this.camLook.x, 1.35, this.camLook.z);
+
+      // Subtle G-force horizon bank in high-speed corners!
+      const bankTarget = Math.max(-0.052, Math.min(0.052, (p.steerAngle || 0) * Math.min(1, p.speed / 55) * 0.14));
+      this.camBank += (bankTarget - this.camBank) * Math.min(1, dt * 6);
+      this.camera.rotateZ(this.camBank);
     }
   }
 
