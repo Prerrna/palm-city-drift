@@ -8,48 +8,85 @@ export function buildPoliceCar() {
   const root = new THREE.Group();
 
   const blackMat = new THREE.MeshPhysicalMaterial({
-    color: 0x0f131b,
-    metalness: 0.72,
-    roughness: 0.2,
-    clearcoat: 1.0
+    color: 0x0c1018,
+    metalness: 0.78,
+    roughness: 0.16,
+    clearcoat: 1.0,
+    envMapIntensity: 1.35
   });
   const whiteMat = new THREE.MeshPhysicalMaterial({
     color: 0xeef3fa,
-    metalness: 0.25,
-    roughness: 0.22,
+    metalness: 0.28,
+    roughness: 0.18,
+    clearcoat: 1.0,
+    envMapIntensity: 1.25
+  });
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x08101c,
+    roughness: 0.05,
+    metalness: 0.92,
     clearcoat: 1.0
   });
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x09111c,
-    roughness: 0.08,
-    metalness: 0.9
-  });
 
-  // Lower black chassis
-  const base = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.64, 4.82), blackMat);
-  base.position.y = 0.68;
+  // Sculpted beveled interceptor body (+Z forward)
+  const beltShape = new THREE.Shape();
+  beltShape.moveTo(-2.36, 0.32);
+  beltShape.lineTo(-2.38, 0.86);
+  beltShape.lineTo(-2.12, 0.98);
+  beltShape.lineTo(0.65, 0.96);
+  beltShape.lineTo(1.9, 0.84);
+  beltShape.lineTo(2.38, 0.62);
+  beltShape.lineTo(2.42, 0.34);
+  beltShape.closePath();
+  const baseGeom = new THREE.ExtrudeGeometry(beltShape, {
+    depth: 1.82,
+    bevelEnabled: true,
+    bevelThickness: 0.14,
+    bevelSize: 0.07,
+    bevelSegments: 3
+  });
+  baseGeom.translate(0, 0, -0.91);
+  baseGeom.rotateY(-Math.PI / 2);
+  baseGeom.computeVertexNormals();
+  const base = new THREE.Mesh(baseGeom, blackMat);
   base.castShadow = true;
   root.add(base);
 
-  // White doors / center stripe
-  const doors = new THREE.Mesh(new THREE.BoxGeometry(2.12, 0.56, 2.0), whiteMat);
-  doors.position.set(0, 0.72, -0.05);
+  // Crisp white cruiser door panel band
+  const doors = new THREE.Mesh(new THREE.BoxGeometry(2.13, 0.56, 2.02), whiteMat);
+  doors.position.set(0, 0.68, -0.06);
   root.add(doors);
 
   // Aggressive front push-bar bull bumper
   const bar = new THREE.Mesh(
-    new THREE.BoxGeometry(1.5, 0.45, 0.26),
+    new THREE.BoxGeometry(1.48, 0.44, 0.24),
     new THREE.MeshStandardMaterial({ color: 0x1e222b, metalness: 0.85, roughness: 0.3 })
   );
-  bar.position.set(0, 0.58, 2.48);
+  bar.position.set(0, 0.54, 2.48);
   root.add(bar);
 
-  // Cabin + white roof
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.56, 2.2), glassMat);
-  cabin.position.set(0, 1.24, -0.1);
+  // Sloped glass cabin + white roof
+  const cabShape = new THREE.Shape();
+  cabShape.moveTo(-1.55, 0.94);
+  cabShape.lineTo(-0.98, 1.44);
+  cabShape.lineTo(0.18, 1.44);
+  cabShape.lineTo(0.86, 0.92);
+  cabShape.closePath();
+  const cabGeom = new THREE.ExtrudeGeometry(cabShape, {
+    depth: 1.56,
+    bevelEnabled: true,
+    bevelThickness: 0.08,
+    bevelSize: 0.05,
+    bevelSegments: 3
+  });
+  cabGeom.translate(0, 0, -0.78);
+  cabGeom.rotateY(-Math.PI / 2);
+  cabGeom.computeVertexNormals();
+  const cabin = new THREE.Mesh(cabGeom, glassMat);
   root.add(cabin);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.09, 1.65), whiteMat);
-  roof.position.set(0, 1.54, -0.1);
+
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.07, 1.18), whiteMat);
+  roof.position.set(0, 1.5, -0.38);
   root.add(roof);
 
   // Rooftop lightbar mount
