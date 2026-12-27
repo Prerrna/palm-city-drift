@@ -21,6 +21,8 @@ import { getCarEnvMap } from './EnvMap.js';
 import { IntroCutscene } from './IntroCutscene.js';
 import { buildShowroomBay, SHOWROOM_POS } from './ShowroomBay.js';
 import { DriftSparksFX } from './DriftSparksFX.js';
+import { RaceFXPlus, CIRCUITS } from './RaceFXPlus.js';
+import { buildNFSRaceTrackFX } from './RaceTrackFX.js';
 import { buildPoliceCar, buildSpeedTraps, buildRainSystem, updateRainSystem } from './NFSFeatures.js';
 import {
   buildBlueZone,
@@ -31,6 +33,11 @@ import {
 
 const CAMERA_MODES = ['CHASE', 'WIDE', 'HOOD'];
 const TIME_KEYS = ['sunset', 'night', 'day'];
+const BOSS_DEFS = [
+  { name: 'VIPER', speedMult: 1.04 },
+  { name: 'PHANTOM', speedMult: 1.07 },
+  { name: 'APEX KING', speedMult: 1.1 }
+];
 
 function normalizeAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -97,6 +104,20 @@ export class ViceCityGame {
     this.intro = new IntroCutscene(this.scene);
     this.showroomBay = buildShowroomBay(this.scene);
     this.driftSparks = new DriftSparksFX(this.scene);
+    this.fxPlus = new RaceFXPlus(this.scene);
+    this.circuitIndex = Math.max(0, Math.min(CIRCUITS.length - 1, Number(CrazyGamesSDK.getItem('palm_circuit') || 0)));
+    this.raceWins = Number(CrazyGamesSDK.getItem('palm_race_wins') || 0);
+    this.bossMode = false;
+    this.bossDef = null;
+    this.bossCarIndex = -1;
+    this.slowMoTimer = 0;
+    this.fwPulseTimer = 0;
+    this.pendingResults = null;
+    this.rivalBadges = [];
+    this.slipstreamCooldown = 0;
+    this.brakeHeat = 0;
+    this.lastGear = 1;
+    this._projVec = new THREE.Vector3();
     this.orbitDist = 6.75;
     this.targetOrbitDist = 6.75;
     this.targetOrbitAngle = 0.6;
@@ -219,6 +240,7 @@ export class ViceCityGame {
 
     // Build crisp HTML/CSS Showroom Menu + In-Game HUD
     this.buildUI();
+    if (this.circuitIndex !== 0) this.selectCircuit(this.circuitIndex, true);
     this.bindEvents();
 
     // Respect CrazyGames platform audio mute setting
@@ -342,33 +364,83 @@ export class ViceCityGame {
 
   resetPlayerAtStart(gridSlot = 0) {
     if (this.mode === 'race') {
+      const c = CIRCUITS[this.circuitIndex] || CIRCUITS[0];
+      const backX = -Math.sin(c.startYaw);
+      const backZ = -Math.cos(c.startYaw);
+      const rightX = Math.cos(c.startYaw);
+      const rightZ = -Math.sin(c.startYaw);
       const col = gridSlot % 2;
       const row = Math.floor(gridSlot / 2);
-      this.playerState.x = 204 + col * 8;
-      this.playerState.z = -298 + row * 12;
-      this.playerState.yaw = 0; // heading South (+Z) along Ocean Drive
+      this.playerState.x = c.startX + rightX * (col === 0 ? -2.8 : 2.8) + backX * (row * 10);
+      this.playerState.z = c.startZ + rightZ * (col === 0 ? -2.8 : 2.8) + backZ * (row * 10);
+      this.playerState.yaw = c.startYaw;
       this.playerState.nextGate = 1;
       this.playerState.lap = 1;
       this.playerState.totalProgress = 0;
       this.playerState.finished = false;
       this.finishCountdown = -1;
       this.winnerName = null;
+      this.slowMoTimer = 0;
+      this.pendingResults = null;
+      this.brakeHeat = 0;
+      this.lastGear = 1;
       this.world.gateGroup.visible = true;
       if (this.checkpointBeacon) this.checkpointBeacon.visible = true;
-      this.spawnRivals();
-      this.setRivalsVisible(true);
-      this.rivals.forEach((r, i) => {
-        r.x = i === 0 ? 212 : i === 1 ? 204 : 212;
-        r.z = i === 0 ? -298 : -286;
-        r.yaw = 0;
-        r.speed = 0;
-        r.nextGate = 1;
-        r.lap = 1;
-        r.totalProgress = 0;
-        r.finished = false;
-        r.model.root.position.set(r.x, 0, r.z);
-        r.model.root.rotation.y = 0;
-      });
+
+      // Boss "Pink Slip" 1v1 duel every 3 wins (if at least 1 car is unowned!)
+      if (this.isBossReady()) {
+        this.bossMode = true;
+        this.bossCarIndex = CARS.findIndex((_, i) => !this.isCarOwned(i));
+        this.bossDef = BOSS_DEFS[(Math.floor(this.raceWins / 3) - 1) % BOSS_DEFS.length];
+        for (const r of this.rivals) this.scene.remove(r.model.root);
+        this.rivals = [];
+        const bCar = CARS[this.bossCarIndex];
+        const bModel = buildCarModel3D(bCar, { isPlayer: false });
+        this.scene.add(bModel.root);
+        const bx = c.startX + rightX * 2.8;
+        const bz = c.startZ + rightZ * 2.8;
+        bModel.root.position.set(bx, 0, bz);
+        bModel.root.rotation.y = c.startYaw;
+        this.rivals.push({
+          def: bCar,
+          label: `${this.bossDef.name} (${bCar.shortName})`,
+          isBoss: true,
+          model: bModel,
+          x: bx,
+          z: bz,
+          yaw: c.startYaw,
+          speed: 0,
+          maxSpeed: Math.max(60, this.playerDef.stats.maxSpeed * 0.9 * this.bossDef.speedMult),
+          nextGate: 1,
+          lap: 1,
+          wheelSpin: 0,
+          totalProgress: 0,
+          finished: false,
+          finishTime: 0
+        });
+      } else {
+        this.bossMode = false;
+        this.bossDef = null;
+        this.bossCarIndex = -1;
+        this.spawnRivals();
+        this.setRivalsVisible(true);
+        this.rivals.forEach((r, i) => {
+          const rCol = i === 0 ? 2.8 : i === 1 ? -2.8 : 2.8;
+          const rRow = i === 0 ? 0 : 10;
+          r.x = c.startX + rightX * rCol + backX * rRow;
+          r.z = c.startZ + rightZ * rCol + backZ * rRow;
+          r.yaw = c.startYaw;
+          r.speed = 0;
+          r.nextGate = 1;
+          r.lap = 1;
+          r.totalProgress = 0;
+          r.finished = false;
+          r.isBoss = false;
+          r.label = r.def.shortName;
+          r.model.root.position.set(r.x, 0, r.z);
+          r.model.root.rotation.y = c.startYaw;
+        });
+      }
     } else if (this.mode === 'royale') {
       // PUBG × Burnout Battle Royale drop!
       this.playerState.x = 208;
@@ -474,6 +546,9 @@ export class ViceCityGame {
     SoundManager.stopMusic();
     CrazyGamesSDK.gameplayStop();
     this.phase = 'menu';
+    this.slowMoTimer = 0;
+    this.pendingResults = null;
+    this.hideRivalBadges();
     this.pauseEl.classList.add('hidden');
     this.hudEl.classList.add('hidden');
     this.menuEl.classList.remove('hidden');
@@ -489,17 +564,19 @@ export class ViceCityGame {
     this.playerState.vx = 0;
     this.playerState.vz = 0;
     this.playerState.speed = 0;
-    this.playerState.x = 208;
-    this.playerState.z = 60;
-    this.playerState.yaw = Math.PI;
-    this.playerModel.root.position.set(208, 0, 60);
-    this.playerModel.root.rotation.y = Math.PI;
+    const c0 = CIRCUITS[this.circuitIndex] || CIRCUITS[0];
+    this.playerState.x = c0.startX;
+    this.playerState.z = c0.startZ;
+    this.playerState.yaw = c0.startYaw;
+    this.playerModel.root.position.set(c0.startX, 0, c0.startZ);
+    this.playerModel.root.rotation.y = c0.startYaw;
   }
 
   togglePause() {
     if (this.phase === 'playing' || this.phase === 'countdown') {
       this.prevPhase = this.phase;
       this.phase = 'paused';
+      this.hideRivalBadges();
       SoundManager.silenceContinuous();
       CrazyGamesSDK.gameplayStop();
       this.pauseEl.classList.remove('hidden');
@@ -712,6 +789,14 @@ export class ViceCityGame {
         </div>
 
         <div class="vc-dock-launch">
+          <div class="vc-lap-wrap">
+            <div class="vc-lap-label">CIRCUIT</div>
+            <div class="vc-lap-seg vc-circuit-seg">
+              <button class="vc-seg-btn active" id="btn-cir-0">OCEAN</button>
+              <button class="vc-seg-btn" id="btn-cir-1">EXPRESS</button>
+              <button class="vc-seg-btn" id="btn-cir-2">MARINA</button>
+            </div>
+          </div>
           <div class="vc-lap-wrap">
             <div class="vc-lap-label">LAPS</div>
             <div class="vc-lap-seg">
@@ -960,6 +1045,7 @@ export class ViceCityGame {
       <div class="vc-results-card">
         <div class="vc-results-title" id="res-title">🏆 VICTORY!</div>
         <div class="vc-results-sub" id="res-sub">WINNER: YOU</div>
+        <div class="vc-pinkslip-win hidden" id="res-pinkslip"></div>
         <div class="vc-standings" id="res-standings"></div>
         <div class="vc-results-rewards">
           <div><span style="color:#9eb5d8;">TIME</span><br/><b id="res-time">00:00.00</b></div>
@@ -1084,6 +1170,17 @@ export class ViceCityGame {
     this.menuEl.querySelector('#btn-lap-1').onclick = () => { this.raceTotalLaps = 1; this.refreshMenuUI(); };
     this.menuEl.querySelector('#btn-lap-2').onclick = () => { this.raceTotalLaps = 2; this.refreshMenuUI(); };
     this.menuEl.querySelector('#btn-lap-3').onclick = () => { this.raceTotalLaps = 3; this.refreshMenuUI(); };
+    CIRCUITS.forEach((_, idx) => {
+      const cb = this.menuEl.querySelector(`#btn-cir-${idx}`);
+      if (cb) cb.onclick = () => this.selectCircuit(idx);
+    });
+    // Create 3 lightweight pooled floating rival badges (#1 / #2 / #3 + gap)
+    for (let i = 0; i < 3; i++) {
+      const b = document.createElement('div');
+      b.className = 'vc-rival-badge hidden';
+      this.container.appendChild(b);
+      this.rivalBadges.push(b);
+    }
     this.menuEl.querySelector('#btn-tod-sunset').onclick = () => { this.timeKey = 'sunset'; CityBuilder.applyTimePreset(this.scene, this.world, 'sunset'); this.scene.environment = getCarEnvMap(this.renderer, 'sunset'); this.refreshMenuUI(); };
     this.menuEl.querySelector('#btn-tod-night').onclick = () => { this.timeKey = 'night'; CityBuilder.applyTimePreset(this.scene, this.world, 'night'); this.scene.environment = getCarEnvMap(this.renderer, 'night'); this.refreshMenuUI(); };
     this.menuEl.querySelector('#btn-tod-day').onclick = () => { this.timeKey = 'day'; CityBuilder.applyTimePreset(this.scene, this.world, 'day'); this.scene.environment = getCarEnvMap(this.renderer, 'day'); this.refreshMenuUI(); };
@@ -1721,11 +1818,19 @@ export class ViceCityGame {
     this.menuEl.querySelector('#btn-lap-1').classList.toggle('active', this.raceTotalLaps === 1);
     this.menuEl.querySelector('#btn-lap-2').classList.toggle('active', this.raceTotalLaps === 2);
     this.menuEl.querySelector('#btn-lap-3').classList.toggle('active', this.raceTotalLaps === 3);
+    CIRCUITS.forEach((_, idx) => {
+      this.menuEl.querySelector(`#btn-cir-${idx}`)?.classList.toggle('active', this.circuitIndex === idx);
+    });
     this.world.gateGroup.visible = true;
     const ownedCar = this.isCarOwned(this.carIndex);
-    this.menuEl.querySelector('#btn-play').textContent = ownedCar
-      ? 'START RACE'
-      : `BUY $${raw.price.toLocaleString()}`;
+    const bossReady = ownedCar && this.isBossReady();
+    const playBtn = this.menuEl.querySelector('#btn-play');
+    playBtn.textContent = !ownedCar
+      ? `BUY $${raw.price.toLocaleString()}`
+      : bossReady
+        ? 'BOSS DUEL · PINK SLIP'
+        : 'START RACE';
+    playBtn.classList.toggle('boss-mode', bossReady);
     const dockEl = this.menuEl.querySelector('.vc-dock');
     if (dockEl) dockEl.style.setProperty('--car-accent', car.glowColor);
 
@@ -2130,16 +2235,120 @@ export class ViceCityGame {
     p.totalProgress = (p.lap - 1) + p.nextGate / wps.length + (1 - Math.min(1, dist / 280)) * (1 / wps.length);
   }
 
+  isBossReady() {
+    return this.raceWins > 0 && this.raceWins % 3 === 0 && CARS.some((_, i) => !this.isCarOwned(i));
+  }
+
+  selectCircuit(idx, silent = false) {
+    if (!silent) {
+      SoundManager.unlock();
+      SoundManager.playClick();
+    }
+    this.circuitIndex = Math.max(0, Math.min(CIRCUITS.length - 1, idx));
+    CrazyGamesSDK.setItem('palm_circuit', String(this.circuitIndex));
+    const c = CIRCUITS[this.circuitIndex];
+
+    // Swap NFS racing line ribbon & gantry checkpoints cleanly!
+    if (this.world.raceTrackFX?.group) {
+      this.scene.remove(this.world.raceTrackFX.group);
+    }
+    this.world.raceWaypoints = c.waypoints.map(([x, z]) => new THREE.Vector3(x, 0, z));
+    this.world.raceTrackFX = buildNFSRaceTrackFX(this.scene, this.world.raceWaypoints);
+    this.world.gateGroup = this.world.raceTrackFX.group;
+    this.world.gateMeshes = this.world.raceTrackFX.gates;
+    this.world.gateGroup.visible = true;
+
+    // Apply circuit signature lighting & weather
+    this.timeKey = c.timeKey;
+    CityBuilder.applyTimePreset(this.scene, this.world, c.timeKey);
+    this.scene.environment = getCarEnvMap(this.renderer, c.timeKey);
+    this.rainEnabled = Boolean(c.rain);
+    if (this.rainLines) this.rainLines.visible = this.rainEnabled;
+
+    // Position hero preview car on the new circuit's start straight
+    this.playerState.x = c.startX;
+    this.playerState.z = c.startZ;
+    this.playerState.yaw = c.startYaw;
+    this.playerModel.root.position.set(c.startX, 0, c.startZ);
+    this.playerModel.root.rotation.y = c.startYaw;
+    this.refreshMenuUI();
+  }
+
+  hideRivalBadges() {
+    if (!this.rivalBadges) return;
+    for (const b of this.rivalBadges) b.classList.add('hidden');
+  }
+
+  updateRivalBadges() {
+    if (this.mode !== 'race' || this.phase !== 'playing') {
+      this.hideRivalBadges();
+      return;
+    }
+    const p = this.playerState;
+    const all = [
+      { ref: null, prog: p.totalProgress, isMe: true },
+      ...this.rivals.map((r) => ({ ref: r, prog: r.totalProgress, isMe: false }))
+    ].sort((a, b) => (b.prog === a.prog ? (a.isMe ? -1 : 1) : b.prog - a.prog));
+    const rankOf = new Map();
+    all.forEach((e, i) => {
+      if (e.isMe) this.playerPosCached = i + 1;
+      else rankOf.set(e.ref, i + 1);
+    });
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const approxSpd = Math.max(25, p.speed);
+    const items = [];
+    this.rivalBadges.forEach((badge, idx) => {
+      const r = this.rivals[idx];
+      if (!r || !r.model.root.visible) {
+        badge.classList.add('hidden');
+        return;
+      }
+      this._projVec.set(r.x, 2.75, r.z).project(this.camera);
+      if (this._projVec.z > 1 || this._projVec.z < -1 || Math.abs(this._projVec.x) > 0.98 || Math.abs(this._projVec.y) > 0.95) {
+        badge.classList.add('hidden');
+        return;
+      }
+      const dist = Math.hypot(r.x - p.x, r.z - p.z);
+      if (dist > 220) {
+        badge.classList.add('hidden');
+        return;
+      }
+      const rawX = (this._projVec.x * 0.5 + 0.5) * w;
+      const rawY = (-this._projVec.y * 0.5 + 0.5) * h;
+      items.push({ badge, r, dist, sx: Math.max(76, Math.min(w - 76, rawX)), sy: Math.max(66, Math.min(h - 110, rawY)) });
+    });
+
+    // Stack overlapping projected badges cleanly upward so none collide!
+    items.sort((a, b) => a.dist - b.dist);
+    const placed = [];
+    items.forEach((it) => {
+      for (let pass = 0; pass < 3; pass++) {
+        const hit = placed.some((q) => Math.abs(it.sx - q.sx) < 126 && Math.abs(it.sy - q.sy) < 22);
+        if (!hit) break;
+        it.sy = Math.max(66, it.sy - 24);
+      }
+      placed.push(it);
+      const rank = rankOf.get(it.r) || 1;
+      const ahead = it.r.totalProgress >= p.totalProgress;
+      const gapSec = (it.dist / approxSpd).toFixed(1);
+      const shortLabel = it.r.isBoss ? `BOSS ${this.bossDef?.name || 'RIVAL'}` : it.r.def.shortName.split(' ')[0];
+      it.badge.textContent = `#${rank} ${shortLabel} · ${ahead ? '-' : '+'}${gapSec}s`;
+      it.badge.className = `vc-rival-badge${rank === 1 ? ' leader' : ''}${it.r.isBoss ? ' boss' : ''}`;
+      it.badge.style.zIndex = String(Math.max(14, 30 - Math.round(it.dist * 0.05)));
+      it.badge.style.transform = `translate3d(${it.sx.toFixed(1)}px, ${it.sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+    });
+  }
+
   endRaceWithResults(completedCourse = true) {
     const p = this.playerState;
     p.finished = true;
     p.finishTime = this.raceElapsedMs;
-    this.phase = 'finished';
     if (this.checkpointBeacon) this.checkpointBeacon.visible = false;
-    SoundManager.silenceContinuous();
-    CrazyGamesSDK.gameplayStop();
+    this.hideRivalBadges();
 
-    // Build full standings list (player + 3 AI rivals)
+    // Build full standings list (player + AI rivals / Boss)
     const entries = [
       {
         name: `YOU (${this.playerDef.shortName})`,
@@ -2153,7 +2362,7 @@ export class ViceCityGame {
 
     for (const r of this.rivals) {
       entries.push({
-        name: r.def.shortName,
+        name: r.label || r.def.shortName,
         car: r.def.engine,
         isMe: false,
         finished: r.finished,
@@ -2170,10 +2379,53 @@ export class ViceCityGame {
     });
 
     const myRank = entries.findIndex((e) => e.isMe) + 1;
+    // Dramatic finish-line slow-mo + neon fireworks celebration when winning 1st!
+    if (myRank === 1 && !this.pendingResults && completedCourse) {
+      this.phase = 'slowmo';
+      this.slowMoTimer = 1.25;
+      this.fwPulseTimer = 0.01;
+      this.pendingResults = { entries, myRank, completedCourse };
+      this.showCallout(this.bossMode ? 'PINK SLIP VICTORY!' : 'WINNER!', 1.2);
+      SoundManager.playFinish(true);
+      return;
+    }
+    this.finalizeRaceResults(entries, myRank);
+  }
+
+  finalizeRaceResults(entries, myRank) {
+    const p = this.playerState;
+    this.phase = 'finished';
+    this.pendingResults = null;
+    this.slowMoTimer = 0;
+    this.hideRivalBadges();
+    SoundManager.silenceContinuous();
+    CrazyGamesSDK.gameplayStop();
+
     const winner = entries[0];
-    const prize = myRank === 1 ? 5000 : myRank === 2 ? 2500 : myRank === 3 ? 1200 : 500;
+    const prize = myRank === 1 ? (this.bossMode ? 12000 : 5000) : myRank === 2 ? 2500 : myRank === 3 ? 1200 : 500;
     const repGain = Math.round(prize * 0.4);
     this.addReward(prize, repGain);
+    if (myRank === 1) {
+      this.raceWins++;
+      CrazyGamesSDK.setItem('palm_race_wins', String(this.raceWins));
+    }
+
+    // Pink Slip car unlock reward if player beat the Boss!
+    const slipEl = this.resultsEl.querySelector('#res-pinkslip');
+    if (this.bossMode && myRank === 1 && this.bossCarIndex >= 0) {
+      const wonCar = CARS[this.bossCarIndex];
+      if (wonCar && !this.owned.cars.includes(wonCar.id)) {
+        this.owned.cars.push(wonCar.id);
+        this.saveOwnership();
+      }
+      if (slipEl) {
+        slipEl.textContent = `🔑 PINK SLIP WON: ${wonCar.shortName} UNLOCKED FREE IN GARAGE!`;
+        slipEl.classList.remove('hidden');
+      }
+    } else if (slipEl) {
+      slipEl.classList.add('hidden');
+    }
+    this.bossMode = false;
     SoundManager.playFinish(myRank === 1);
 
     const ord = (n) => (n === 1 ? '1ST' : n === 2 ? '2ND' : n === 3 ? '3RD' : `${n}TH`);
@@ -2661,6 +2913,7 @@ export class ViceCityGame {
       );
       this.camera.lookAt(p.x, 0.78, p.z);
       this.updateTraffic(dt);
+      if (this.rainEnabled) updateRainSystem(this.rainLines, dt, carPos, 18);
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -2671,6 +2924,7 @@ export class ViceCityGame {
       this.showroomLights.position.set(p.x, 0, p.z);
       this.intro.update(dt, this.camera);
       this.updateTraffic(dt);
+      if (this.rainEnabled) updateRainSystem(this.rainLines, dt, carPos, 18);
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -2685,10 +2939,50 @@ export class ViceCityGame {
       }
       if (this.countdownTimer <= 0) {
         this.phase = 'playing';
-        this.countdownEl.textContent = 'GO!';
+        const inp = this.readInput();
+        if (inp.throttle > 0) {
+          // PERFECT LAUNCH rocket boost when holding throttle on GO!
+          p.boostActive = true;
+          p.boostTimer = 1.15;
+          p.vx += Math.sin(p.yaw) * 18;
+          p.vz += Math.cos(p.yaw) * 18;
+          this.shake = Math.max(this.shake, 0.52);
+          this.flashAlpha = 0.24;
+          SoundManager.playBoost();
+          this.countdownEl.textContent = 'PERFECT!';
+          this.showCallout('PERFECT LAUNCH! +BOOST', 1.4);
+        } else {
+          this.countdownEl.textContent = 'GO!';
+        }
         SoundManager.playCountdown(true);
         setTimeout(() => { this.countdownEl.textContent = ''; }, 750);
       }
+    }
+
+    if (this.phase === 'slowmo') {
+      const slowDt = dt * 0.28;
+      this.slowMoTimer -= dt;
+      this.fwPulseTimer -= dt;
+      if (this.fwPulseTimer <= 0) {
+        this.fwPulseTimer = 0.28;
+        const g = this.world.raceWaypoints[0];
+        this.fxPlus?.burstFireworks(g.x + (Math.random() - 0.5) * 26, 12 + Math.random() * 8, g.z + (Math.random() - 0.5) * 18, 46);
+        this.fxPlus?.burstFireworks(p.x + (Math.random() - 0.5) * 14, 9 + Math.random() * 6, p.z + (Math.random() - 0.5) * 14, 34);
+      }
+      p.x += p.vx * slowDt;
+      p.z += p.vz * slowDt;
+      this.playerModel.root.position.set(p.x, 0, p.z);
+      this.fxPlus?.update(dt, this.rainEnabled);
+      // Hero slow-mo victory crane orbit camera!
+      const ang = p.yaw + 0.55 + (1.25 - this.slowMoTimer) * 1.15;
+      this.camera.position.set(p.x + Math.sin(ang) * 7.6, 2.55, p.z + Math.cos(ang) * 7.6);
+      this.camera.lookAt(p.x, 0.9, p.z);
+      this.updateHUD(dt);
+      this.renderer.render(this.scene, this.camera);
+      if (this.slowMoTimer <= 0 && this.pendingResults) {
+        this.finalizeRaceResults(this.pendingResults.entries, this.pendingResults.myRank);
+      }
+      return;
     }
 
     if (this.phase === 'playing') {
@@ -2749,13 +3043,67 @@ export class ViceCityGame {
       m.wheels.rl.spin.rotation.x = p.wheelSpin;
       m.wheels.rr.spin.rotation.x = p.wheelSpin;
 
-      // Exhaust backfire pop when lifting off throttle at high speed!
-      if (this.lastThrottle > 0 && input.throttle <= 0 && p.speed > 34) {
-        this.backfireTimer = 0.14;
+      // Exhaust backfire pop on throttle lift-off OR aggressive downshift!
+      const curGear = SoundManager.getGearFromRatio(p.speed / 82);
+      if ((this.lastThrottle > 0 && input.throttle <= 0 && p.speed > 34) || (curGear < this.lastGear && p.speed > 26)) {
+        this.backfireTimer = 0.16;
         SoundManager.playBackfire();
       }
+      this.lastGear = curGear;
       this.lastThrottle = input.throttle;
       if (this.backfireTimer > 0) this.backfireTimer -= dt;
+
+      // Active DRS Rear Wing (flat above 220 km/h / NOS, upright air-brake when braking!)
+      if (m.wingBlade) {
+        const kmhNow = p.speed * 3.6;
+        const targetWing = input.throttle < 0 && p.forwardSpeed > 20
+          ? 0.52
+          : (kmhNow > 220 || p.boostActive)
+            ? -0.06
+            : 0.09;
+        m.wingBlade.rotation.x += (targetWing - m.wingBlade.rotation.x) * Math.min(1, dt * 10);
+      }
+
+      // Cherry-red glowing cross-drilled brake rotors under hard braking!
+      const hardBrake = input.throttle < 0 && p.forwardSpeed > 18;
+      this.brakeHeat = Math.max(0, Math.min(1, this.brakeHeat + (hardBrake ? dt * 2.8 : -dt * 0.65)));
+      if (m.rotors) {
+        for (const rm of m.rotors) rm.emissiveIntensity = this.brakeHeat * 2.5;
+      }
+
+      // Slipstream Drafting behind a rival car (free NOS charge + pull boost!)
+      if (this.slipstreamCooldown > 0) this.slipstreamCooldown -= dt;
+      if (this.mode === 'race' && p.speed > 24) {
+        const fwdX = Math.sin(p.yaw);
+        const fwdZ = Math.cos(p.yaw);
+        const rX = Math.cos(p.yaw);
+        const rZ = -Math.sin(p.yaw);
+        let drafting = false;
+        for (const r of this.rivals) {
+          const dx = r.x - p.x;
+          const dz = r.z - p.z;
+          const fwdDist = dx * fwdX + dz * fwdZ;
+          const latDist = Math.abs(dx * rX + dz * rZ);
+          if (fwdDist > 4 && fwdDist < 28 && latDist < 4.2) {
+            drafting = true;
+            break;
+          }
+        }
+        if (drafting) {
+          p.boostCharge = Math.min(100, p.boostCharge + 24 * dt);
+          p.vx += fwdX * 10 * dt;
+          p.vz += fwdZ * 10 * dt;
+          if (this.slipstreamCooldown <= 0) {
+            this.slipstreamCooldown = 2.0;
+            this.showCallout('SLIPSTREAM! +NOS', 0.9);
+          }
+        }
+      }
+
+      // Wet-road rooster-tail water spray in Night/Rain mode
+      if (this.rainEnabled && p.speed > 18) {
+        this.fxPlus?.emitWaterSpray(p.x, p.z, p.yaw, p.speed);
+      }
 
       // Brake light flare & nitro/backfire flames
       const braking = input.throttle < 0 || p.isDrifting;
@@ -2775,6 +3123,9 @@ export class ViceCityGame {
 
     if (this.phase !== 'paused') {
       this.driftSparks?.update(dt);
+      const lightning = this.fxPlus ? this.fxPlus.update(dt, this.rainEnabled) : 0;
+      const baseAmb = (TIME_PRESETS[this.timeKey] || TIME_PRESETS.sunset).ambientIntensity;
+      this.world.ambientLight.intensity = baseAmb + lightning * 1.45;
       this.updateTraffic(dt);
       this.updatePoliceAndTraps(dt, tSec);
       this.updateCrossGameSystems(dt, tSec);
@@ -2800,6 +3151,7 @@ export class ViceCityGame {
 
     // Dynamic 3D Camera (Vice City chase / wide / hood!)
     this.updateCamera(dt);
+    this.updateRivalBadges();
     this.updateHUD(dt);
     this.renderer.render(this.scene, this.camera);
   }
@@ -2899,11 +3251,12 @@ export class ViceCityGame {
 
     const navArrow = this.hudEl.querySelector('#hud-nav-arrow');
     if (this.mode === 'race') {
-      const pos = this.getPlayerPosition();
+      const pos = this.playerPosCached || this.getPlayerPosition();
       const ord = pos === 1 ? '1ST' : pos === 2 ? '2ND' : pos === 3 ? '3RD' : `${pos}TH`;
-      const total = 4;
+      const total = this.rivals.length + 1;
+      const bossTag = this.bossMode ? ` · BOSS DUEL` : '';
       this.hudEl.querySelector('#hud-pos').textContent = `${ord}/${total}`;
-      this.hudEl.querySelector('#hud-lap').textContent = `LAP ${Math.min(p.lap, this.raceTotalLaps)}/${this.raceTotalLaps}  ·  ${formatTime(this.raceElapsedMs)}`;
+      this.hudEl.querySelector('#hud-lap').textContent = `LAP ${Math.min(p.lap, this.raceTotalLaps)}/${this.raceTotalLaps}  ·  ${formatTime(this.raceElapsedMs)}${bossTag}`;
 
       // Live directional checkpoint arrow + exact distance in meters!
       const wps = this.world.raceWaypoints;
