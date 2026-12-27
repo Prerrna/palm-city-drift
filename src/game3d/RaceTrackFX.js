@@ -259,6 +259,7 @@ export function buildNFSRaceTrackFX(scene, waypoints) {
 
   const gates = [];
   const flares = [];
+  const pillarColliders = [];
   const gateSpan = 14.5;
   const gateH = 9.2;
 
@@ -282,6 +283,10 @@ export function buildNFSRaceTrackFX(scene, waypoints) {
       const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, gateH, 1.1), trussMat);
       pillar.position.set(px, gateH * 0.5, 0);
       g.add(pillar);
+      // Solid world-space collider for every portal gantry steel pillar!
+      const wx = wp.x + Math.cos(angle) * px;
+      const wz = wp.z - Math.sin(angle) * px;
+      pillarColliders.push({ minX: wx - 0.85, maxX: wx + 0.85, minZ: wz - 0.85, maxZ: wz + 0.85 });
 
       const led = new THREE.Mesh(new THREE.BoxGeometry(0.55, gateH, 1.25), stripMat);
       led.position.set(px - side * 0.42, gateH * 0.5, 0);
@@ -440,7 +445,8 @@ export function buildNFSRaceTrackFX(scene, waypoints) {
     curve,
     ribbonTex,
     gates,
-    flares
+    flares,
+    pillarColliders
   };
 }
 
