@@ -235,8 +235,15 @@ export class ViceCityGame {
   }
 
   spawnPlayerCar() {
-    if (this.playerModel) {
+    if (this.playerModel && this.playerModel.root) {
+      if (this.playerModel.root.parent) {
+        this.playerModel.root.parent.remove(this.playerModel.root);
+      }
       this.scene.remove(this.playerModel.root);
+    }
+    if (this.turntableCar && this.turntableCar.parent) {
+      this.turntableCar.parent.remove(this.turntableCar);
+      this.turntableCar = null;
     }
     const base = resolveCarPaint(CARS[this.carIndex], this.paintIndex);
     const tuneObj = ACCESSORY_OPTIONS.tune.find((t) => t.id === this.custom.tune) || ACCESSORY_OPTIONS.tune[0];
@@ -1279,7 +1286,15 @@ export class ViceCityGame {
 
   placeCarOnTurntable() {
     if (!this.playerModel || !this.showroomBay) return;
+    // Remove ANY previous car sitting on the turntable so cars never stack or mix!
+    if (this.turntableCar && this.turntableCar.parent) {
+      this.turntableCar.parent.remove(this.turntableCar);
+    }
+    if (this.playerModel.root.parent) {
+      this.playerModel.root.parent.remove(this.playerModel.root);
+    }
     this.showroomBay.turntable.add(this.playerModel.root);
+    this.turntableCar = this.playerModel.root;
     this.playerModel.root.position.set(0, 0, 0);
     this.playerModel.root.rotation.set(0, 0, 0);
   }
@@ -1558,6 +1573,10 @@ export class ViceCityGame {
     this.customEl.classList.add('hidden');
     this.menuEl.classList.remove('hidden');
     this.showroomBay.group.visible = false;
+    if (this.turntableCar && this.turntableCar.parent) {
+      this.turntableCar.parent.remove(this.turntableCar);
+      this.turntableCar = null;
+    }
     this.scene.add(this.playerModel.root);
     this.playerModel.root.position.set(this.playerState.x, 0, this.playerState.z);
     this.playerModel.root.rotation.set(0, this.playerState.yaw, 0);
