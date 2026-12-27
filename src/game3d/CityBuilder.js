@@ -35,12 +35,12 @@ export const TIME_PRESETS = {
     hemiIntensity: 0.64,
     dirColor: 0xffa666,
     dirIntensity: 2.35,
-    lampGlow: 1.85,
-    windowGlow: 1.45,
+    lampGlow: 0.95,
+    windowGlow: 0.72,
     waterColor: 0x0a4468,
     waterDeep: 0x111534,
-    roadRoughness: 0.28,
-    roadMetalness: 0.42
+    roadRoughness: 0.78,
+    roadMetalness: 0.06
   },
   night: {
     id: 'night',
@@ -59,12 +59,12 @@ export const TIME_PRESETS = {
     hemiIntensity: 0.45,
     dirColor: 0x8ec4ff,
     dirIntensity: 1.1,
-    lampGlow: 2.25,
-    windowGlow: 1.85,
+    lampGlow: 1.25,
+    windowGlow: 0.98,
     waterColor: 0x06152c,
     waterDeep: 0x02060f,
-    roadRoughness: 0.16,
-    roadMetalness: 0.58
+    roadRoughness: 0.56,
+    roadMetalness: 0.14
   },
   day: {
     id: 'day',
@@ -83,12 +83,12 @@ export const TIME_PRESETS = {
     hemiIntensity: 0.78,
     dirColor: 0xfff4de,
     dirIntensity: 2.45,
-    lampGlow: 0.08,
-    windowGlow: 0.06,
+    lampGlow: 0.05,
+    windowGlow: 0.04,
     waterColor: 0x009dc4,
     waterDeep: 0x004c73,
-    roadRoughness: 0.62,
-    roadMetalness: 0.12
+    roadRoughness: 0.92,
+    roadMetalness: 0.03
   }
 };
 
@@ -275,23 +275,26 @@ export class CityBuilder {
     ground.receiveShadow = true;
     scene.add(ground);
 
+    const beachGroup = new THREE.Group();
+    scene.add(beachGroup);
+
     const beach = new THREE.Mesh(
       new THREE.PlaneGeometry(140, 1600),
-      new THREE.MeshStandardMaterial({ map: makeSandTexture(), roughness: 0.92 })
+      new THREE.MeshStandardMaterial({ map: makeSandTexture(), roughness: 0.96, envMapIntensity: 0.12 })
     );
     beach.rotation.x = -Math.PI / 2;
     beach.position.set(OCEAN_X + 60, -0.02, 0);
     beach.receiveShadow = true;
-    scene.add(beach);
+    beachGroup.add(beach);
 
     // Coastal wooden boardwalk right beside Ocean Drive
     const boardwalk = new THREE.Mesh(
       new THREE.BoxGeometry(10, 0.35, 1100),
-      new THREE.MeshStandardMaterial({ color: 0x9e714c, roughness: 0.88 })
+      new THREE.MeshStandardMaterial({ color: 0x8f6644, roughness: 0.92, envMapIntensity: 0.1 })
     );
     boardwalk.position.set(OCEAN_X - 4, 0.08, 0);
     boardwalk.receiveShadow = true;
-    scene.add(boardwalk);
+    beachGroup.add(boardwalk);
 
     // Animated Ocean Water Shader
     const waterUniforms = {
@@ -338,7 +341,7 @@ export class CityBuilder {
     const ocean = new THREE.Mesh(new THREE.PlaneGeometry(1100, 1800, 60, 80), waterMat);
     ocean.rotation.x = -Math.PI / 2;
     ocean.position.set(OCEAN_X + 670, -0.35, 0);
-    scene.add(ocean);
+    beachGroup.add(ocean);
 
     // 4. Normal-Mapped Wet Reflective PBR City Asphalt
     const { map: asphaltTex, roughnessMap: asphaltRough, normalMap: asphaltNormal } = makePBRAsphaltMaps();
@@ -411,7 +414,13 @@ export class CityBuilder {
       }
     }
 
-    // 5. Pastel Miami Art Deco Buildings, Skyscrapers & Neon Signs
+    // 5. Miami City Group (cleanly hidden when switching to SEA VIEW, MOUNTAIN, HILL, or ICE!)
+    const cityGroup = new THREE.Group();
+    scene.add(cityGroup);
+    const beachColliders = [];
+    const trackColliders = [];
+    const cityColliders = [];
+    const sharedColliders = [];
     const colliders = [];
     const windowMaterials = [];
     const lampBulbMaterials = [];
@@ -419,11 +428,11 @@ export class CityBuilder {
     const signNames = ['OCEAN VIEW', 'PALM BAY', 'PALM CLUB', 'SUNSET INN', 'NEON HOTEL', 'MARINA'];
     const signColors = ['#ff4fa3', '#00f0ff', '#ffb800', '#ff6e40', '#5cff8d'];
 
-    const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0xaab0ba, roughness: 0.88 });
+    const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x9ca2ac, roughness: 0.94, envMapIntensity: 0.14 });
     const beaconList = [];
     const cityLib = createCityMaterialLibrary(preset, windowMaterials);
 
-    // Populate every city block between roads
+    // Populate every city block between roads (inside cityGroup!)
     for (let xi = 0; xi < roadXs.length - 1; xi++) {
       for (let zi = 0; zi < roadZs.length - 1; zi++) {
         const bx = (roadXs[xi] + roadXs[xi + 1]) / 2;
@@ -435,37 +444,36 @@ export class CityBuilder {
         const slab = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.34, bd), sidewalkMat);
         slab.position.set(bx, 0.14, bz);
         slab.receiveShadow = true;
-        scene.add(slab);
+        cityGroup.add(slab);
 
         // One lush Miami Palm Plaza Park in the center
         if (xi === 3 && zi === 4) {
           const grass = new THREE.Mesh(
             new THREE.BoxGeometry(bw - 10, 0.38, bd - 10),
-            new THREE.MeshStandardMaterial({ color: 0x2f7d47, roughness: 0.95 })
+            new THREE.MeshStandardMaterial({ color: 0x2f7d47, roughness: 0.96, envMapIntensity: 0.1 })
           );
           grass.position.set(bx, 0.18, bz);
           grass.receiveShadow = true;
-          scene.add(grass);
+          cityGroup.add(grass);
 
           // Fountain basin
           const pool = new THREE.Mesh(
             new THREE.CylinderGeometry(11, 11.5, 1.2, 24),
-            new THREE.MeshStandardMaterial({ color: 0xd9d2c5, roughness: 0.7 })
+            new THREE.MeshStandardMaterial({ color: 0xcfc8bc, roughness: 0.88 })
           );
           pool.position.set(bx, 0.65, bz);
-          scene.add(pool);
+          cityGroup.add(pool);
           const waterTop = new THREE.Mesh(
             new THREE.CylinderGeometry(9.6, 9.6, 0.2, 24),
-            new THREE.MeshStandardMaterial({ color: 0x1bd3e8, roughness: 0.2, emissive: 0x0a5a66, emissiveIntensity: 0.5 })
+            new THREE.MeshStandardMaterial({ color: 0x16a8bf, roughness: 0.25, emissive: 0x063540, emissiveIntensity: 0.25 })
           );
           waterTop.position.set(bx, 1.18, bz);
-          scene.add(waterTop);
+          cityGroup.add(waterTop);
 
-          // Solid collider for central plaza fountain!
-          colliders.push({ minX: bx - 11.4, maxX: bx + 11.4, minZ: bz - 11.4, maxZ: bz + 11.4 });
+          cityColliders.push({ minX: bx - 11.4, maxX: bx + 11.4, minZ: bz - 11.4, maxZ: bz + 11.4 });
 
           for (const [px, pz] of [[-22, -22], [22, -22], [-22, 22], [22, 22]]) {
-            palmCrowns.push(this.addPalmTree(scene, bx + px, bz + pz, 11 + Math.random() * 4, colliders));
+            palmCrowns.push(this.addPalmTree(cityGroup, bx + px, bz + pz, 11 + Math.random() * 4, cityColliders));
           }
           continue;
         }
@@ -476,11 +484,10 @@ export class CityBuilder {
 
         for (let b = 0; b < count; b++) {
           const isTower = !isOceanfront && Math.random() > 0.32;
-          // Oceanfront: Art Deco hotels + luxury condos; Downtown: reflective glass supertalls!
           const styleIdx = isOceanfront
-            ? (zi + b) % 4 // deco (0,1,2) + luxury condo (3)
+            ? (zi + b) % 4
             : isTower
-              ? 4 + ((xi + zi + b) % 2) // glass skyscrapers (4,5)
+              ? 4 + ((xi + zi + b) % 2)
               : (xi + zi + b) % 4;
 
           const bW = count === 2 ? bw * 0.44 - 5 : bw - 18;
@@ -495,7 +502,7 @@ export class CityBuilder {
           const cx = bx + ox;
           const cz = bz;
 
-          addRealBuilding(scene, cityLib, {
+          addRealBuilding(cityGroup, cityLib, {
             cx,
             cz,
             bW,
@@ -505,7 +512,6 @@ export class CityBuilder {
             beaconList
           });
 
-          // Glowing Ocean Drive hotel neon marquee sign facing the main avenue!
           if (isOceanfront && b === 1) {
             const label = signNames[(zi + xi) % signNames.length];
             const sCol = signColors[(zi + b) % signColors.length];
@@ -515,10 +521,10 @@ export class CityBuilder {
             );
             sign.rotation.y = Math.PI / 2;
             sign.position.set(cx + bW * 0.5 + 1.32, 9.5, cz);
-            scene.add(sign);
+            cityGroup.add(sign);
           }
 
-          colliders.push({
+          cityColliders.push({
             minX: cx - bW / 2 - 1.7,
             maxX: cx + bW / 2 + 1.7,
             minZ: cz - bD / 2 - 1.7,
@@ -527,57 +533,56 @@ export class CityBuilder {
         }
 
         // Corner palm trees framing sidewalks
-        palmCrowns.push(this.addPalmTree(scene, bx - bw / 2 + 3.2, bz - bd / 2 + 3.2, 10 + Math.random() * 4, colliders));
-        palmCrowns.push(this.addPalmTree(scene, bx + bw / 2 - 3.2, bz + bd / 2 - 3.2, 10 + Math.random() * 4, colliders));
+        palmCrowns.push(this.addPalmTree(cityGroup, bx - bw / 2 + 3.2, bz - bd / 2 + 3.2, 10 + Math.random() * 4, cityColliders));
+        palmCrowns.push(this.addPalmTree(cityGroup, bx + bw / 2 - 3.2, bz + bd / 2 - 3.2, 10 + Math.random() * 4, cityColliders));
       }
     }
 
     // 6. Iconic Ocean Drive palm tree boulevard + street-level bollards & downtown lamps!
-    buildStreetLevelProps(scene, roadXs, roadZs, OCEAN_X, lampBulbMaterials, preset, colliders);
+    buildStreetLevelProps(cityGroup, roadXs, roadZs, OCEAN_X, lampBulbMaterials, preset, cityColliders);
     const pinkGlowTex = makeGlowPoolTexture('#ff2ea6');
     const cyanGlowTex = makeGlowPoolTexture('#00f0ff');
-    const pinkPoolMat = new THREE.MeshBasicMaterial({ map: pinkGlowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-    const cyanPoolMat = new THREE.MeshBasicMaterial({ map: cyanGlowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    const pinkPoolMat = new THREE.MeshBasicMaterial({ map: pinkGlowTex, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false });
+    const cyanPoolMat = new THREE.MeshBasicMaterial({ map: cyanGlowTex, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false });
     const neonPools = [];
 
     for (let z = -420; z <= 420; z += 32) {
-      palmCrowns.push(this.addPalmTree(scene, OCEAN_X - 9.5, z, 11.5 + Math.random() * 3.5, colliders));
-      palmCrowns.push(this.addPalmTree(scene, OCEAN_X + 6, z + 14, 12.5 + Math.random() * 3.5, colliders));
+      palmCrowns.push(this.addPalmTree(beachGroup, OCEAN_X - 9.5, z, 11.5 + Math.random() * 3.5, beachColliders));
+      palmCrowns.push(this.addPalmTree(beachGroup, OCEAN_X + 6, z + 14, 12.5 + Math.random() * 3.5, beachColliders));
 
-      // Alternating NFS Heat hot-pink / electric-cyan palm uplight pools reflected on road!
       const pool = new THREE.Mesh(
-        new THREE.PlaneGeometry(18, 18),
+        new THREE.PlaneGeometry(16, 16),
         Math.abs(z) % 64 === 0 ? pinkPoolMat : cyanPoolMat
       );
       pool.rotation.x = -Math.PI / 2;
       pool.position.set(OCEAN_X - 13, 0.05, z);
-      scene.add(pool);
+      cityGroup.add(pool);
       neonPools.push(pool);
 
       if (z % 64 === 0) {
-        this.addStreetLamp(scene, OCEAN_X - 16, z, -Math.PI / 2, lampBulbMaterials, preset.lampGlow, colliders);
+        this.addStreetLamp(cityGroup, OCEAN_X - 16, z, -Math.PI / 2, lampBulbMaterials, preset.lampGlow, cityColliders);
       }
     }
 
-    // Glowing pink/cyan LED curb strips along Ocean Drive boardwalk & Downtown main avenue
-    const pinkStripMat = new THREE.MeshBasicMaterial({ color: 0xff2ea6 });
-    const cyanStripMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+    // Subtle LED curb strips along Ocean Drive (inside cityGroup!)
+    const pinkStripMat = new THREE.MeshBasicMaterial({ color: 0xcc2b85 });
+    const cyanStripMat = new THREE.MeshBasicMaterial({ color: 0x00a8ba });
     const eastCurb = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 920), pinkStripMat);
     eastCurb.position.set(OCEAN_X - 18.2, 0.14, 0);
-    scene.add(eastCurb);
+    cityGroup.add(eastCurb);
     const westCurb = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 920), cyanStripMat);
     westCurb.position.set(OCEAN_X - 45.8, 0.14, 0);
-    scene.add(westCurb);
+    cityGroup.add(westCurb);
 
-    // Overhead glowing Vice City × NFS billboards spanning main avenues!
+    // Overhead avenue billboards (inside cityGroup!)
     const billboardSpecs = [
-      { x: 208, z: -220, rotY: 0, text: 'PALM CITY', color: '#ff2ea6' },
-      { x: 208, z: 60, rotY: 0, text: 'HEAT NIGHT', color: '#00f0ff' },
-      { x: 208, z: 260, rotY: 0, text: 'PALM 305', color: '#ffb800' },
+      { x: 208, z: -220, rotY: 0, text: 'PALM CITY', color: '#ff4fa3' },
+      { x: 208, z: 60, rotY: 0, text: 'HEAT NIGHT', color: '#00d2e6' },
+      { x: 208, z: 260, rotY: 0, text: 'PALM 305', color: '#f0b024' },
       { x: 0, z: -180, rotY: 0, text: 'DRIFT ZONE', color: '#ff4fa3' },
-      { x: 0, z: 160, rotY: 0, text: 'SPEED SHOP', color: '#39ff14' }
+      { x: 0, z: 160, rotY: 0, text: 'SPEED SHOP', color: '#47db5c' }
     ];
-    const poleSteel = new THREE.MeshStandardMaterial({ color: 0x161926, metalness: 0.8, roughness: 0.3 });
+    const poleSteel = new THREE.MeshStandardMaterial({ color: 0x1e222e, metalness: 0.45, roughness: 0.6 });
     for (const bb of billboardSpecs) {
       const bg = new THREE.Group();
       bg.position.set(bb.x, 0, bb.z);
@@ -586,9 +591,8 @@ export class CityBuilder {
         const leg = new THREE.Mesh(new THREE.BoxGeometry(0.9, 13, 0.9), poleSteel);
         leg.position.set(px, 6.5, 0);
         bg.add(leg);
-        // Solid collider for every billboard steel support leg!
         const lx = bb.x + px;
-        colliders.push({ minX: lx - 0.65, maxX: lx + 0.65, minZ: bb.z - 0.65, maxZ: bb.z + 0.65 });
+        cityColliders.push({ minX: lx - 0.65, maxX: lx + 0.65, minZ: bb.z - 0.65, maxZ: bb.z + 0.65 });
       }
       const boardTex = makeNeonSignTexture(bb.text, bb.color);
       const board = new THREE.Mesh(
@@ -597,58 +601,55 @@ export class CityBuilder {
       );
       board.position.set(0, 11.4, 0);
       bg.add(board);
-      scene.add(bg);
+      cityGroup.add(bg);
     }
 
-    // Streetlamps along main downtown avenue (x = 0) with subtle reflection pools
+    // Streetlamps along main downtown avenue (x = 0)
     for (let z = -390; z <= 390; z += 78) {
-      this.addStreetLamp(scene, -ROAD_WIDTH / 2 - 2.2, z, Math.PI / 2, lampBulbMaterials, preset.lampGlow, colliders);
-      this.addStreetLamp(scene, ROAD_WIDTH / 2 + 2.2, z + 39, -Math.PI / 2, lampBulbMaterials, preset.lampGlow, colliders);
-      const dp = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), cyanPoolMat);
+      this.addStreetLamp(cityGroup, -ROAD_WIDTH / 2 - 2.2, z, Math.PI / 2, lampBulbMaterials, preset.lampGlow, cityColliders);
+      this.addStreetLamp(cityGroup, ROAD_WIDTH / 2 + 2.2, z + 39, -Math.PI / 2, lampBulbMaterials, preset.lampGlow, cityColliders);
+      const dp = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), cyanPoolMat);
       dp.rotation.x = -Math.PI / 2;
       dp.position.set(-8, 0.05, z);
-      scene.add(dp);
+      cityGroup.add(dp);
       neonPools.push(dp);
     }
 
-    // Colorful Miami beach umbrellas & lifeguard tower
-    const umbrellaColors = [0xff4fa3, 0x00d9ff, 0xffd147, 0xff7043, 0xffffff];
+    // Colorful Miami beach umbrellas & lifeguard tower (inside beachGroup!)
+    const umbrellaColors = [0xd6538d, 0x20a4bd, 0xd4aa3a, 0xc96949, 0xdedede];
     for (let z = -360; z <= 360; z += 44) {
       const ux = OCEAN_X + 44 + (Math.random() - 0.5) * 32;
       const pole = new THREE.Mesh(
         new THREE.CylinderGeometry(0.18, 0.22, 4.4, 8),
-        new THREE.MeshStandardMaterial({ color: 0xe6e0d6 })
+        new THREE.MeshStandardMaterial({ color: 0xc9c2b8, roughness: 0.9 })
       );
       pole.position.set(ux, 2.2, z);
-      scene.add(pole);
-      colliders.push({ minX: ux - 0.45, maxX: ux + 0.45, minZ: z - 0.45, maxZ: z + 0.45 });
+      beachGroup.add(pole);
+      beachColliders.push({ minX: ux - 0.45, maxX: ux + 0.45, minZ: z - 0.45, maxZ: z + 0.45 });
       const top = new THREE.Mesh(
         new THREE.ConeGeometry(4.2, 1.5, 10),
-        new THREE.MeshStandardMaterial({ color: umbrellaColors[Math.abs(z) % umbrellaColors.length], roughness: 0.7 })
+        new THREE.MeshStandardMaterial({ color: umbrellaColors[Math.abs(z) % umbrellaColors.length], roughness: 0.88 })
       );
       top.position.set(ux, 4.6, z);
       top.castShadow = true;
-      scene.add(top);
+      beachGroup.add(top);
     }
 
-    // Pastel pink lifeguard tower on Ocean Beach
     const towerBase = new THREE.Mesh(
       new THREE.BoxGeometry(5.5, 5.2, 5.5),
-      new THREE.MeshStandardMaterial({ color: 0xff82b2, roughness: 0.7 })
+      new THREE.MeshStandardMaterial({ color: 0xd97d9f, roughness: 0.88 })
     );
     towerBase.position.set(OCEAN_X + 76, 4.6, 20);
     towerBase.castShadow = true;
-    scene.add(towerBase);
+    beachGroup.add(towerBase);
     const towerRoof = new THREE.Mesh(
       new THREE.ConeGeometry(4.9, 2.2, 4),
-      new THREE.MeshStandardMaterial({ color: 0x00d9ff, roughness: 0.65 })
+      new THREE.MeshStandardMaterial({ color: 0x2ca9bf, roughness: 0.82 })
     );
     towerRoof.rotation.y = Math.PI / 4;
     towerRoof.position.set(OCEAN_X + 76, 8.2, 20);
-    scene.add(towerRoof);
-
-    // Solid collider for lifeguard tower on Ocean Beach
-    colliders.push({ minX: OCEAN_X + 72.5, maxX: OCEAN_X + 79.5, minZ: 16.5, maxZ: 23.5 });
+    beachGroup.add(towerRoof);
+    beachColliders.push({ minX: OCEAN_X + 72.5, maxX: OCEAN_X + 79.5, minZ: 16.5, maxZ: 23.5 });
 
     // Scenic Street Race Loop (clockwise around Ocean Drive -> South -> Downtown -> North!)
     const raceWaypoints = [
@@ -670,8 +671,10 @@ export class CityBuilder {
     const gateMeshes = raceTrackFX.gates;
     // Solid colliders for every Race Portal Gantry steel pillar!
     if (raceTrackFX.pillarColliders) {
-      colliders.push(...raceTrackFX.pillarColliders);
+      trackColliders.push(...raceTrackFX.pillarColliders);
     }
+    sharedColliders.push(...trackColliders);
+    colliders.push(...trackColliders, ...beachColliders, ...cityColliders);
 
     const world = {
       skyDome,
@@ -684,12 +687,17 @@ export class CityBuilder {
       lampBulbMaterials,
       roadMat,
       groundMat: ground.material,
-      beachMat: beach.material,
+      beachGroup,
+      cityGroup,
       neonPools,
       palmCrowns,
       beacons: beaconList,
       beaconMat: cityLib.beaconMat,
       colliders,
+      cityColliders,
+      beachColliders,
+      trackColliders,
+      sharedColliders,
       roadXs,
       roadZs,
       raceWaypoints,
