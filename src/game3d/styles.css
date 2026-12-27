@@ -902,7 +902,7 @@ body {
 
 .vc-callout {
   position: fixed;
-  top: 108px;
+  top: 126px;
   left: 50%;
   transform: translateX(-50%);
   font-size: 30px;
@@ -1541,7 +1541,7 @@ body {
 
 .vc-nav-arrow {
   position: fixed;
-  top: 72px;
+  top: 86px;
   left: 50%;
   transform: translateX(-50%);
   background: rgba(10, 8, 24, 0.72);
@@ -1785,10 +1785,9 @@ body {
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(12, 10, 24, 0.72);
-  backdrop-filter: blur(8px);
-  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: rgba(12, 10, 24, 0.88);
+  color: #ffffff;
   font-size: 14px;
   font-weight: 900;
   cursor: pointer;
@@ -2075,6 +2074,90 @@ body {
   font-size: 13px;
   font-weight: 900;
   letter-spacing: 1px;
+}
+
+/* ─── LIVE REAR-VIEW MIRROR, GARAGE REV BUTTON & PHOTO MODE ─── */
+.vc-mirror-frame {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 224px;
+  height: 54px;
+  border: 2px solid rgba(0, 240, 255, 0.62);
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: 0 0 18px rgba(0, 240, 255, 0.25), inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+  pointer-events: none;
+  z-index: 15;
+}
+
+.vc-mirror-label {
+  position: absolute;
+  bottom: -14px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: rgba(200, 232, 255, 0.8);
+  text-shadow: 0 1px 4px #000;
+}
+
+.vc-rev-pill {
+  width: auto;
+  padding: 0 14px;
+  font-size: 11px;
+  letter-spacing: 1px;
+  flex-shrink: 0;
+  border-color: rgba(255, 110, 64, 0.72);
+  color: #ffd1a6;
+  background: rgba(255, 79, 40, 0.16);
+}
+
+.vc-rev-pill:active,
+.vc-rev-pill.active {
+  border-color: #ffd166;
+  color: #1a0806;
+  background: linear-gradient(125deg, #ffd166, #ff4fa3);
+  box-shadow: 0 0 18px rgba(255, 140, 66, 0.65);
+}
+
+.vc-photo-bar {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(10, 12, 24, 0.92);
+  border: 1px solid rgba(0, 240, 255, 0.45);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65);
+  pointer-events: auto;
+  z-index: 45;
+}
+
+.vc-photo-badge {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: #00f0ff;
+  padding-right: 6px;
+}
+
+.vc-photo-filter-miami {
+  filter: contrast(1.12) saturate(1.45) hue-rotate(-8deg);
+}
+
+.vc-photo-filter-noir {
+  filter: grayscale(1) contrast(1.38) brightness(0.95);
+}
+
+.vc-photo-filter-cyber {
+  filter: contrast(1.22) saturate(1.6) hue-rotate(18deg);
 }
 
 .vc-bay-strip-wrap {
