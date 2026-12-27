@@ -124,6 +124,12 @@ export function buildAtmosphereFX(scene) {
 
   // Clean single hero boardwalk grandstand on the east side facing Ocean Drive (zero building overlap!)
   makeStand(225, -270, Math.PI / 2, awningMat);
+  const propColliders = [
+    // East boardwalk grandstand footprint (x=[223.8..232.6], z=[-281..-259])
+    { minX: 223.8, maxX: 232.6, minZ: -281.5, maxZ: -258.5 },
+    // Live Jumbotron steel support pole at (227, -242)
+    { minX: 225.8, maxX: 228.2, minZ: -243.2, maxZ: -240.8 }
+  ];
 
   // Instanced cheering crowd silhouettes (1 single draw call!)
   const crowdGeo = new THREE.BoxGeometry(0.65, 1.35, 0.55);
@@ -214,6 +220,7 @@ export function buildAtmosphereFX(scene) {
     crowdBase,
     dummy,
     drawJumbotron,
+    propColliders,
     lastJumboUpdate: 0
   };
 }
@@ -277,15 +284,15 @@ export class GhostLapSystem {
     const gMat = new THREE.MeshBasicMaterial({
       color: 0x00f0ff,
       transparent: true,
-      opacity: 0.3,
+      opacity: 0.46,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
     const wMat = new THREE.MeshBasicMaterial({
-      color: 0x7ef6ff,
+      color: 0x9ef9ff,
       wireframe: true,
       transparent: true,
-      opacity: 0.42
+      opacity: 0.62
     });
     const body = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.72, 4.45), gMat);
     body.position.y = 0.62;
