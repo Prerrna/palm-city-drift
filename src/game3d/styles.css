@@ -1738,7 +1738,8 @@ body {
 .vc-bay-camrow {
   position: fixed;
   left: 24px;
-  bottom: 168px;
+  bottom: 212px;
+  z-index: 41;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -1748,25 +1749,29 @@ body {
 .vc-bay-carousel-wrap {
   width: 100%;
   pointer-events: auto;
-  padding: 10px 0 2px;
+  padding: 6px 0 0;
 }
 
 .vc-bay-carousel {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   overflow-x: auto;
   padding-bottom: 6px;
   scroll-snap-type: x proximity;
 }
 
 .vc-carousel-card {
-  flex: 0 0 198px;
+  flex: 0 0 184px;
   scroll-snap-align: start;
   backdrop-filter: blur(12px);
 }
 
 .vc-custom-drawer {
-  z-index: 42;
+  z-index: 44;
+  max-height: calc(100vh - 284px);
+  overflow-y: auto;
+  top: 90px;
+  bottom: auto;
 }
 
 @media (max-width: 1020px) {
