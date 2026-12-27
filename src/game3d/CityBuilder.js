@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { buildNFSRaceTrackFX, updateNFSRaceTrackFX } from './RaceTrackFX.js';
+import {
+  createCityMaterialLibrary,
+  addRealBuilding,
+  buildStreetLevelProps
+} from './RealCityBuildings.js';
 
 export const WORLD_HALF = 520;
 export const BLOCK_SIZE = 104; // Distance between road centers
@@ -143,57 +148,6 @@ function makeGlowPoolTexture(colorHex) {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
-}
-
-function makeBuildingWindowTexture(baseHex, litHex, cols = 6, rows = 14) {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 512;
-  const ctx = c.getContext('2d');
-
-  ctx.fillStyle = baseHex;
-  ctx.fillRect(0, 0, 256, 512);
-
-  // Subtle horizontal Art Deco trim bands
-  ctx.fillStyle = 'rgba(255,255,255,0.12)';
-  for (let r = 0; r < rows; r++) {
-    const ry = (r / rows) * 512;
-    ctx.fillRect(0, ry, 256, 3);
-  }
-
-  const cw = 256 / cols;
-  const ch = 512 / rows;
-  const em = document.createElement('canvas');
-  em.width = 256;
-  em.height = 512;
-  const ectx = em.getContext('2d');
-  ectx.fillStyle = '#000000';
-  ectx.fillRect(0, 0, 256, 512);
-
-  for (let r = 1; r < rows; r++) {
-    for (let col = 0; col < cols; col++) {
-      const wx = col * cw + 6;
-      const wy = r * ch + 7;
-      const ww = cw - 12;
-      const wh = ch - 13;
-      const lit = Math.random() > 0.34;
-      ctx.fillStyle = lit ? litHex : '#1d2738';
-      ctx.fillRect(wx, wy, ww, wh);
-      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(wx, wy, ww, wh);
-      if (lit) {
-        ectx.fillStyle = Math.random() > 0.2 ? litHex : '#ffe4a8';
-        ectx.fillRect(wx, wy, ww, wh);
-      }
-    }
-  }
-
-  const map = new THREE.CanvasTexture(c);
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  const emissiveMap = new THREE.CanvasTexture(em);
-  emissiveMap.wrapS = emissiveMap.wrapT = THREE.RepeatWrapping;
-  return { map, emissiveMap };
 }
 
 function makeNeonSignTexture(text, colorHex) {
@@ -455,41 +409,10 @@ export class CityBuilder {
     const palmCrowns = [];
     const signNames = ['OCEAN VIEW', 'PALM BAY', 'PALM CLUB', 'SUNSET INN', 'NEON HOTEL', 'MARINA'];
     const signColors = ['#ff4fa3', '#00f0ff', '#ffb800', '#ff6e40', '#5cff8d'];
-    const pastelPalettes = [
-      { base: '#f4c7c3', lit: '#ffe6b3', accent: 0xff5fa2 }, // Miami coral
-      { base: '#b8e8e0', lit: '#e0fff9', accent: 0x00f0ff }, // Art Deco mint
-      { base: '#f5e1a4', lit: '#fff3c4', accent: 0xff9d2e }, // Sunlit sand
-      { base: '#d9c6f0', lit: '#f5dcff', accent: 0xc86bff }, // Sunset lavender
-      { base: '#e4eaf2', lit: '#d9f2ff', accent: 0x38d9ff }, // Glass tower
-      { base: '#30394d', lit: '#ffdca2', accent: 0xff4fa3 }  // Downtown steel
-    ];
 
-    const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0xbcb6ad, roughness: 0.9 });
-    const curbTrimMat = new THREE.MeshStandardMaterial({ color: 0x7a766f, roughness: 0.9 });
-
-    // Pre-cache window facade textures per palette (12x faster startup & lower GPU memory!)
-    const facadeCache = pastelPalettes.map((pal) => {
-      const texTower = makeBuildingWindowTexture(pal.base, pal.lit, 7, 18);
-      const texLow = makeBuildingWindowTexture(pal.base, pal.lit, 5, 9);
-      const matTower = new THREE.MeshStandardMaterial({
-        map: texTower.map,
-        emissive: new THREE.Color(0xffffff),
-        emissiveMap: texTower.emissiveMap,
-        emissiveIntensity: preset.windowGlow,
-        roughness: 0.38,
-        metalness: 0.32
-      });
-      const matLow = new THREE.MeshStandardMaterial({
-        map: texLow.map,
-        emissive: new THREE.Color(0xffffff),
-        emissiveMap: texLow.emissiveMap,
-        emissiveIntensity: preset.windowGlow,
-        roughness: 0.72,
-        metalness: 0.05
-      });
-      windowMaterials.push(matTower, matLow);
-      return { matTower, matLow };
-    });
+    const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0xaab0ba, roughness: 0.88 });
+    const beaconList = [];
+    const cityLib = createCityMaterialLibrary(preset, windowMaterials);
 
     // Populate every city block between roads
     for (let xi = 0; xi < roadXs.length - 1; xi++) {
@@ -543,59 +466,54 @@ export class CityBuilder {
         const count = isOceanfront ? 2 : 1 + (Math.random() > 0.55 ? 1 : 0);
 
         for (let b = 0; b < count; b++) {
-          const palIdx = (xi * 7 + zi * 3 + b * 5) % pastelPalettes.length;
-          const pal = pastelPalettes[palIdx];
-          const isTower = !isOceanfront && Math.random() > 0.38;
-          const bW = count === 2 ? bw * 0.44 - 4 : bw - 16;
-          const bD = count === 2 ? bd - 18 : bd - 16;
-          const bH = isOceanfront
-            ? 24 + Math.random() * 26
+          const isTower = !isOceanfront && Math.random() > 0.32;
+          // Oceanfront: Art Deco hotels + luxury condos; Downtown: reflective glass supertalls!
+          const styleIdx = isOceanfront
+            ? (zi + b) % 4 // deco (0,1,2) + luxury condo (3)
             : isTower
-              ? 48 + Math.random() * 68
-              : 18 + Math.random() * 24;
+              ? 4 + ((xi + zi + b) % 2) // glass skyscrapers (4,5)
+              : (xi + zi + b) % 4;
+
+          const bW = count === 2 ? bw * 0.44 - 5 : bw - 18;
+          const bD = count === 2 ? bd - 20 : bd - 18;
+          const bH = isOceanfront
+            ? (styleIdx === 3 ? 38 + Math.random() * 24 : 20 + Math.random() * 18)
+            : isTower
+              ? 52 + Math.random() * 72
+              : 22 + Math.random() * 26;
 
           const ox = count === 2 ? (b === 0 ? -bw * 0.24 : bw * 0.24) : 0;
           const cx = bx + ox;
           const cz = bz;
 
-          const bMat = isTower ? facadeCache[palIdx].matTower : facadeCache[palIdx].matLow;
+          addRealBuilding(scene, cityLib, {
+            cx,
+            cz,
+            bW,
+            bD,
+            bH,
+            styleIdx,
+            beaconList
+          });
 
-          const building = new THREE.Mesh(new THREE.BoxGeometry(bW, bH, bD), bMat);
-          building.position.set(cx, bH / 2 + 0.3, cz);
-          building.castShadow = true;
-          building.receiveShadow = true;
-          scene.add(building);
-
-          // Art Deco stepped crown / neon parapet
-          const crown = new THREE.Mesh(new THREE.BoxGeometry(bW * 0.72, 4.5, bD * 0.72), curbTrimMat);
-          crown.position.set(cx, bH + 2.4, cz);
-          scene.add(crown);
-
-          const neonRim = new THREE.Mesh(
-            new THREE.BoxGeometry(bW + 0.6, 0.75, bD + 0.6),
-            new THREE.MeshBasicMaterial({ color: pal.accent })
-          );
-          neonRim.position.set(cx, bH + 0.1, cz);
-          scene.add(neonRim);
-
-          // Glowing Vice City hotel sign on oceanfront buildings
+          // Glowing Ocean Drive hotel neon marquee sign facing the main avenue!
           if (isOceanfront && b === 1) {
             const label = signNames[(zi + xi) % signNames.length];
             const sCol = signColors[(zi + b) % signColors.length];
             const sign = new THREE.Mesh(
-              new THREE.PlaneGeometry(18, 4.5),
+              new THREE.PlaneGeometry(16, 4.0),
               new THREE.MeshBasicMaterial({ map: makeNeonSignTexture(label, sCol) })
             );
             sign.rotation.y = Math.PI / 2;
-            sign.position.set(cx + bW / 2 + 0.35, 11.5, cz);
+            sign.position.set(cx + bW * 0.5 + 1.32, 9.5, cz);
             scene.add(sign);
           }
 
           colliders.push({
-            minX: cx - bW / 2 - 1.2,
-            maxX: cx + bW / 2 + 1.2,
-            minZ: cz - bD / 2 - 1.2,
-            maxZ: cz + bD / 2 + 1.2
+            minX: cx - bW / 2 - 1.7,
+            maxX: cx + bW / 2 + 1.7,
+            minZ: cz - bD / 2 - 1.7,
+            maxZ: cz + bD / 2 + 1.7
           });
         }
 
@@ -605,7 +523,8 @@ export class CityBuilder {
       }
     }
 
-    // 6. Iconic Ocean Drive palm tree boulevard + NEON UPLIGHTS + beach umbrellas!
+    // 6. Iconic Ocean Drive palm tree boulevard + street-level bollards & downtown lamps!
+    buildStreetLevelProps(scene, roadXs, roadZs, OCEAN_X, lampBulbMaterials, preset);
     const pinkGlowTex = makeGlowPoolTexture('#ff2ea6');
     const cyanGlowTex = makeGlowPoolTexture('#00f0ff');
     const pinkPoolMat = new THREE.MeshBasicMaterial({ map: pinkGlowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -749,6 +668,8 @@ export class CityBuilder {
       roadMat,
       neonPools,
       palmCrowns,
+      beacons: beaconList,
+      beaconMat: cityLib.beaconMat,
       colliders,
       roadXs,
       roadZs,
@@ -883,6 +804,12 @@ export class CityBuilder {
     // Animate NFS scrolling neon racing line, pulsing flares & active gate gantry!
     if (world.raceTrackFX && world.gateGroup.visible) {
       updateNFSRaceTrackFX(world.raceTrackFX, dt, timeSec, activeGateIdx);
+    }
+
+    // Blink red aircraft warning beacons atop tall skyscrapers!
+    if (world.beaconMat) {
+      const pulseOn = Math.sin(timeSec * 3.1) > 0.2;
+      world.beaconMat.color.setHex(pulseOn ? 0xff1e3c : 0x3b0812);
     }
   }
 }
