@@ -840,16 +840,25 @@ export function buildCarModel3D(carDef, options = {}) {
     bodyTilt.add(inlet);
   }
 
-  // 5. Sleek flush carbon-fiber front splitter, side aero skirts & tucked rear diffuser
-  const splitter = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.66, 0.045, 0.42), carbonMat);
-  splitter.position.set(0, 0.19, halfLen - 0.25);
+  // 5. Aggressive track-weapon carbon aero: splitter winglets, side skirts, 5-fin diffuser & F1 rain light!
+  const splitter = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.78, 0.055, 0.46), carbonMat);
+  splitter.position.set(0, 0.19, halfLen - 0.18);
   bodyTilt.add(splitter);
 
   for (const side of [-1, 1]) {
-    const sx = side * (spec.halfW * 0.91 + wideAdd * 0.46);
-    const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.065, 1.78), carbonMat);
-    skirt.position.set(sx, 0.18, 0.0);
+    const sx = side * (spec.halfW * 0.94 + wideAdd * 0.48);
+    // Front splitter vertical dive-plane endplates
+    const sEnd = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.14, 0.34), carbonMat);
+    sEnd.position.set(side * (wid * 0.4), 0.25, halfLen - 0.16);
+    bodyTilt.add(sEnd);
+
+    // Side skirt blade + upturned rear aero winglet
+    const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.075, 1.88), carbonMat);
+    skirt.position.set(sx, 0.19, 0.0);
     bodyTilt.add(skirt);
+    const winglet = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.2, 0.3), carbonMat);
+    winglet.position.set(sx + side * 0.05, 0.26, -0.82);
+    bodyTilt.add(winglet);
 
     // Sleek aero side mirror connected cleanly into door shoulder
     const stalk = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.032, 0.065), carbonMat);
@@ -861,14 +870,33 @@ export function buildCarModel3D(carDef, options = {}) {
     bodyTilt.add(housing);
   }
 
-  // Sleek tucked rear carbon diffuser with slim aero strakes
-  const diffuser = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.64, 0.16, 0.2), carbonMat);
-  diffuser.position.set(0, 0.29, -halfLen + 0.12);
+  // Sleek shark-fin roof antenna
+  const sharkFin = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.11, 0.24), carbonMat);
+  sharkFin.position.set(0, roofMaxY + 0.06, roofZ0 - 0.05);
+  sharkFin.rotation.x = -0.32;
+  bodyTilt.add(sharkFin);
+
+  // Aggressive wide 5-fin rear carbon track diffuser + F1-style center red rain light!
+  const diffuser = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.72, 0.22, 0.24), carbonMat);
+  diffuser.position.set(0, 0.29, -halfLen + 0.04);
   bodyTilt.add(diffuser);
-  for (let fx = -0.46; fx <= 0.46; fx += 0.23) {
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.14, 0.22), carbonMat);
-    fin.position.set(fx, 0.28, -halfLen + 0.08);
+  for (let fx = -0.58; fx <= 0.58; fx += 0.29) {
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.22, 0.28), carbonMat);
+    fin.position.set(fx, 0.29, -halfLen - 0.04);
     bodyTilt.add(fin);
+  }
+  const f1Light = new THREE.Mesh(
+    new THREE.BoxGeometry(0.14, 0.09, 0.06),
+    new THREE.MeshBasicMaterial({ color: 0xff1e3c })
+  );
+  f1Light.position.set(0, 0.28, -halfLen - 0.09);
+  bodyTilt.add(f1Light);
+
+  // Rear side bumper heat-extractor aero vents (left & right!)
+  for (const side of [-1, 1]) {
+    const rVent = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.08), darkMat);
+    rVent.position.set(side * (wid * 0.34), 0.44, -halfLen - 0.01);
+    bodyTilt.add(rVent);
   }
 
   // 5b. Realism pass: side fender aero vent gills, flush door handles & real hinged driver door!
@@ -909,10 +937,16 @@ export function buildCarModel3D(carDef, options = {}) {
     }
   }
 
-  // 6. Signature model-specific exterior accents (tucked cleanly into curved bumper!)
-  const frontIntake = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.4, 0.14, 0.08), darkMat);
-  frontIntake.position.set(0, 0.29, halfLen - 0.07);
+  // 6. Aggressive wide front bumper mouth + twin brake-cooling side air ducts!
+  const frontIntake = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.46, 0.19, 0.1), darkMat);
+  frontIntake.position.set(0, 0.29, halfLen - 0.02);
   bodyTilt.add(frontIntake);
+  for (const side of [-1, 1]) {
+    const sideDuct = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.15, 0.1), darkMat);
+    sideDuct.position.set(side * (wid * 0.31), 0.29, halfLen - 0.09);
+    sideDuct.rotation.y = side * -0.35;
+    bodyTilt.add(sideDuct);
+  }
 
   if (style === 'mustang') {
     for (const sx of [-0.24, 0.24]) {
@@ -961,7 +995,7 @@ export function buildCarModel3D(carDef, options = {}) {
   const wingBaseY = evalCurve(spec.centerCrown, -0.84) - 0.02;
   addSpoiler(bodyTilt, custom.spoiler, spec.defaultWing, wid, len, wingBaseY, paintMat, carbonMat, secMat);
 
-  // 7. Dual-Element Projector LED Headlights + DRL Blade Eyebrows!
+  // 7. Aggressive Recessed Dual-Projector LED Headlights + DRL Boomerang Blades!
   const glowTex = getGlowTexture();
   const headColor = headOpt.color;
   const headMat = new THREE.MeshBasicMaterial({ color: headColor });
@@ -969,53 +1003,58 @@ export function buildCarModel3D(carDef, options = {}) {
     map: glowTex,
     color: headColor,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.78,
     blending: THREE.AdditiveBlending,
     depthWrite: false
   });
-  const headY = evalCurve(spec.beltKeys, 0.86) - 0.06;
-  const headZ = halfLen - 0.28;
+  const headY = evalCurve(spec.beltKeys, 0.89) - 0.04;
+  const headZ = halfLen - 0.16;
   for (const side of [-1, 1]) {
-    const hx = side * (wid * 0.26);
-    // Smoked dark inner projector housing
-    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.1, 0.14), darkMat);
-    housing.position.set(hx, headY, headZ - 0.02);
-    housing.rotation.y = side * -0.36;
+    const hx = side * (wid * 0.28);
+    // Deep smoked inner headlight housing flush with nose corner
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.11, 0.12), darkMat);
+    housing.position.set(hx, headY, headZ);
+    housing.rotation.y = side * -0.34;
     bodyTilt.add(housing);
 
-    // Twin glowing projector lens rings
-    for (const off of [-0.09, 0.09]) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.012, 8, 16), headMat);
-      ring.position.set(hx + off * 0.9, headY, headZ + 0.04);
-      ring.rotation.y = side * -0.36;
+    // Twin glowing projector lenses
+    for (const off of [-0.1, 0.1]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.013, 8, 16), headMat);
+      ring.position.set(hx + off * 0.9, headY, headZ + 0.05);
+      ring.rotation.y = side * -0.34;
       bodyTilt.add(ring);
     }
 
-    // Crisp angular LED DRL eyebrow blade
-    const drl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.022, 0.06), headMat);
-    drl.position.set(hx, headY + 0.045, headZ + 0.05);
-    drl.rotation.y = side * -0.36;
+    // Sharp glowing LED DRL blade eyebrow
+    const drl = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.024, 0.05), headMat);
+    drl.position.set(hx, headY + 0.046, headZ + 0.06);
+    drl.rotation.y = side * -0.34;
     bodyTilt.add(drl);
 
     const hSprite = new THREE.Sprite(headGlowMat);
-    hSprite.scale.set(0.85, 0.54, 1);
-    hSprite.position.set(hx, headY + 0.01, headZ + 0.12);
+    hSprite.scale.set(0.95, 0.56, 1);
+    hSprite.position.set(hx, headY + 0.01, headZ + 0.14);
     bodyTilt.add(hSprite);
   }
 
-  // 8. Signature Flush LED Taillights + reactive brake bloom halos!
-  const tailMat = new THREE.MeshBasicMaterial({ color: 0xff1e42 });
+  // 8. Smoked Rear Fascia Panel + Bold Unobstructed Signature LED Taillights!
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0xff2248 });
   const tailGlowMat = new THREE.SpriteMaterial({
     map: glowTex,
     color: 0xff1e42,
     transparent: true,
-    opacity: 0.48,
+    opacity: 0.68,
     blending: THREE.AdditiveBlending,
     depthWrite: false
   });
-  const tailY = evalCurve(spec.centerCrown, -0.94) - 0.08;
-  const tailZ = -halfLen + 0.05;
-  const addTailGlow = (tx, sx = 0.9, sy = 0.48) => {
+  const tailY = evalCurve(spec.centerCrown, -0.94) - 0.06;
+  const tailZ = -halfLen - 0.03;
+  // Smoked black full-width rear light fascia panel so glowing LEDs POP crisply!
+  const rearFascia = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.72, 0.18, 0.08), darkMat);
+  rearFascia.position.set(0, tailY, tailZ + 0.025);
+  bodyTilt.add(rearFascia);
+
+  const addTailGlow = (tx, sx = 1.05, sy = 0.54) => {
     const sp = new THREE.Sprite(tailGlowMat);
     sp.scale.set(sx, sy, 1);
     sp.position.set(tx, tailY, tailZ - 0.1);
@@ -1023,64 +1062,70 @@ export function buildCarModel3D(carDef, options = {}) {
   };
 
   if (spec.tailStyle === 'bar') {
-    const bezel = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.62, 0.1, 0.08), darkMat);
-    bezel.position.set(0, tailY, tailZ + 0.02);
-    bodyTilt.add(bezel);
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.58, 0.05, 0.06), tailMat);
-    bar.position.set(0, tailY, tailZ);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.66, 0.065, 0.07), tailMat);
+    bar.position.set(0, tailY, tailZ - 0.01);
     bodyTilt.add(bar);
-    addTailGlow(0, wid * 0.72, 0.46);
+    addTailGlow(0, wid * 0.85, 0.54);
   } else if (spec.tailStyle === 'quadround') {
-    for (const tx of [-0.52, -0.3, 0.3, 0.52]) {
-      const lamp = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.024, 10, 22), tailMat);
-      lamp.position.set(tx, tailY, tailZ);
+    for (const tx of [-0.54, -0.31, 0.31, 0.54]) {
+      const lamp = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.026, 10, 22), tailMat);
+      lamp.position.set(tx, tailY, tailZ - 0.01);
       bodyTilt.add(lamp);
     }
-    addTailGlow(-0.41, 0.75, 0.48);
-    addTailGlow(0.41, 0.75, 0.48);
+    addTailGlow(-0.42, 0.88, 0.56);
+    addTailGlow(0.42, 0.88, 0.56);
   } else if (spec.tailStyle === 'bars3') {
     for (const side of [-1, 1]) {
       for (const off of [-0.11, 0, 0.11]) {
-        const b = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.16, 0.06), tailMat);
-        b.position.set(side * (wid * 0.27) + off, tailY, tailZ);
+        const b = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.17, 0.07), tailMat);
+        b.position.set(side * (wid * 0.27) + off, tailY, tailZ - 0.01);
         bodyTilt.add(b);
       }
-      addTailGlow(side * (wid * 0.27), 0.75, 0.52);
+      addTailGlow(side * (wid * 0.27), 0.88, 0.58);
     }
   } else {
     for (const side of [-1, 1]) {
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.068, 0.07), tailMat);
-      lamp.position.set(side * (wid * 0.24), tailY, tailZ);
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.078, 0.07), tailMat);
+      lamp.position.set(side * (wid * 0.24), tailY, tailZ - 0.01);
       if (spec.tailStyle === 'yblade') lamp.rotation.z = side * 0.14;
       bodyTilt.add(lamp);
-      addTailGlow(side * (wid * 0.24), 0.76, 0.46);
+      addTailGlow(side * (wid * 0.24), 0.9, 0.54);
     }
   }
 
-  // 9. Quad titanium exhaust tips + nitro/backfire flame cones
+  // 9. Quad Burnt-Titanium Exhaust Tips (with inner dark/blue hot-metal bore!)
   const flames = [];
-  const exhaustMat = new THREE.MeshStandardMaterial({ color: 0xd0d8e4, metalness: 0.98, roughness: 0.12 });
+  const exhaustMat = new THREE.MeshStandardMaterial({ color: 0xd8e2f0, metalness: 0.98, roughness: 0.1 });
+  const exhaustRimMat = new THREE.MeshBasicMaterial({ color: 0x389cff });
+  const boreMat = new THREE.MeshBasicMaterial({ color: 0x05060a });
   const flameMat = new THREE.MeshBasicMaterial({
     color: flameOpt.color,
     transparent: true,
     opacity: 0.94
   });
-  for (const ex of [-0.38, -0.24, 0.24, 0.38]) {
-    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.058, 0.22, 16), exhaustMat);
+  for (const ex of [-0.42, -0.25, 0.25, 0.42]) {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.068, 0.28, 16), exhaustMat);
     pipe.rotation.x = Math.PI / 2;
-    pipe.position.set(ex, 0.27, -halfLen + 0.02);
+    pipe.position.set(ex, 0.27, -halfLen - 0.04);
     bodyTilt.add(pipe);
+    const tipRing = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.009, 6, 14), exhaustRimMat);
+    tipRing.position.set(ex, 0.27, -halfLen - 0.18);
+    bodyTilt.add(tipRing);
+    const bore = new THREE.Mesh(new THREE.CircleGeometry(0.052, 12), boreMat);
+    bore.rotation.y = Math.PI;
+    bore.position.set(ex, 0.27, -halfLen - 0.175);
+    bodyTilt.add(bore);
   }
-  for (const fx of [-0.31, 0.31]) {
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.13, 1.4, 12), flameMat);
+  for (const fx of [-0.34, 0.34]) {
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.14, 1.45, 12), flameMat);
     flame.rotation.x = -Math.PI / 2;
-    flame.position.set(fx, 0.27, -halfLen - 0.76);
+    flame.position.set(fx, 0.27, -halfLen - 0.88);
     flame.visible = false;
     bodyTilt.add(flame);
     flames.push(flame);
   }
 
-  // Rear license plate
+  // Rear license plate (clearly proud of rear bumper!)
   const plateCanvas = document.createElement('canvas');
   plateCanvas.width = 128;
   plateCanvas.height = 40;
@@ -1096,11 +1141,11 @@ export function buildCarModel3D(carDef, options = {}) {
   pctx.textBaseline = 'middle';
   pctx.fillText('PALM 305', 64, 21);
   const plate = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.5, 0.16),
+    new THREE.PlaneGeometry(0.52, 0.165),
     new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(plateCanvas) })
   );
   plate.rotation.y = Math.PI;
-  plate.position.set(0, 0.44, -halfLen + 0.01);
+  plate.position.set(0, 0.44, -halfLen - 0.045);
   bodyTilt.add(plate);
 
   // 10. Real LatheGeometry tires + deep-dish concave forged rims pushed FLUSH with carved arches!
