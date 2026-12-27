@@ -221,7 +221,7 @@ function buildLoftedSurface(zStops, stationFn) {
  * Real rounded-shoulder LatheGeometry tire + deep-dish concave multi-spoke forged rim
  * (properly radial split Y-spokes!) + cross-drilled rotor + sleek painted caliper.
  */
-function createWheel(radius, width, rimColor = 0xe2e9f2, side = 1) {
+function createWheel(radius, width, rimColor = 0xe2e9f2, side = 1, caliperColor = 0xff2238) {
   const pivot = new THREE.Group();
   const spin = new THREE.Group();
   pivot.add(spin);
@@ -338,10 +338,10 @@ function createWheel(radius, width, rimColor = 0xe2e9f2, side = 1) {
     }
   }
 
-  // Sleek painted 6-piston Brembo caliper (stationary, sized realistically)
+  // Sleek painted 6-piston Brembo caliper (live customizable color!)
   const caliper = new THREE.Mesh(
     new THREE.BoxGeometry(0.075, radius * 0.36, 0.14),
-    new THREE.MeshPhysicalMaterial({ color: 0xff2238, metalness: 0.55, roughness: 0.14, clearcoat: 1.0 })
+    new THREE.MeshPhysicalMaterial({ color: caliperColor, metalness: 0.55, roughness: 0.14, clearcoat: 1.0 })
   );
   caliper.position.set(side * (width * 0.16), radius * 0.08, -radius * 0.39);
   pivot.add(caliper);
@@ -690,6 +690,8 @@ function addSpoiler(parent, mode, defaultWing, wid, len, baseY, paintMat, carbon
  */
 export function buildCarModel3D(carDef, options = {}) {
   const custom = { ...DEFAULT_CUSTOM, ...(options.custom || {}) };
+  const finishOpt = findOpt(ACCESSORY_OPTIONS.paintFinish, custom.paintFinish);
+  const caliperOpt = findOpt(ACCESSORY_OPTIONS.calipers, custom.calipers);
   const rimOpt = findOpt(ACCESSORY_OPTIONS.rims, custom.rims);
   const glowOpt = findOpt(ACCESSORY_OPTIONS.underglow, custom.underglow);
   const tintOpt = findOpt(ACCESSORY_OPTIONS.tint, custom.tint);
@@ -709,16 +711,17 @@ export function buildCarModel3D(carDef, options = {}) {
   const wR = spec.wR;
   const isLight = (style === 'mustang' || style === 'jesko') && carDef.paintId === 'factory';
 
-  // Ultra-glossy automotive metallic-flake clearcoat PBR shader!
+  // Live realistic automotive paint finish PBR shader (Metallic / Matte / Chrome / Pearl)!
+  const isMatte = finishOpt.id === 'matte';
   const paintMat = new THREE.MeshPhysicalMaterial({
     color: carDef.primaryColor,
-    metalness: isLight ? 0.34 : 0.84,
-    roughness: 0.16,
-    roughnessMap: getMetallicFlakeRoughness(),
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.03,
-    reflectivity: 1.0,
-    envMapIntensity: 1.7
+    metalness: isLight && finishOpt.id === 'metallic' ? 0.34 : finishOpt.metalness,
+    roughness: finishOpt.roughness,
+    roughnessMap: isMatte ? null : getMetallicFlakeRoughness(),
+    clearcoat: finishOpt.clearcoat,
+    clearcoatRoughness: finishOpt.ccRough,
+    reflectivity: isMatte ? 0.2 : 1.0,
+    envMapIntensity: finishOpt.env
   });
   const secMat = new THREE.MeshPhysicalMaterial({
     color: carDef.secondaryColor,
@@ -1102,10 +1105,10 @@ export function buildCarModel3D(carDef, options = {}) {
 
   // 10. Real LatheGeometry tires + deep-dish concave forged rims pushed FLUSH with carved arches!
   const trackHalf = spec.halfW + wideAdd * 0.5 - 0.01;
-  const fl = createWheel(wR + 0.015, 0.28, rimOpt.color, -1);
-  const fr = createWheel(wR + 0.015, 0.28, rimOpt.color, 1);
-  const rl = createWheel(wR + 0.03, 0.34, rimOpt.color, -1);
-  const rr = createWheel(wR + 0.03, 0.34, rimOpt.color, 1);
+  const fl = createWheel(wR + 0.015, 0.28, rimOpt.color, -1, caliperOpt.color);
+  const fr = createWheel(wR + 0.015, 0.28, rimOpt.color, 1, caliperOpt.color);
+  const rl = createWheel(wR + 0.03, 0.34, rimOpt.color, -1, caliperOpt.color);
+  const rr = createWheel(wR + 0.03, 0.34, rimOpt.color, 1, caliperOpt.color);
   fl.pivot.position.set(-trackHalf, wR + 0.015, spec.frontZ);
   fr.pivot.position.set(trackHalf, wR + 0.015, spec.frontZ);
   rl.pivot.position.set(-trackHalf - 0.03, wR + 0.03, spec.rearZ);
