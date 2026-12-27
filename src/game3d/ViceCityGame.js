@@ -51,7 +51,7 @@ export class ViceCityGame {
     this.carIndex = this.prefs.carIndex % CARS.length;
     this.paintIndex = this.prefs.paintIndex % PAINT_SWATCHES.length;
     this.custom = { ...DEFAULT_CUSTOM, ...(this.prefs.custom || {}) };
-    this.mode = 'freeroam'; // 'freeroam' | 'race'
+    this.mode = 'race'; // Primary focus: Street Race circuit!
     this.timeKey = 'sunset';
     this.cameraModeIdx = 0;
     this.phase = 'menu'; // 'menu' | 'countdown' | 'playing' | 'paused' | 'finished'
@@ -177,6 +177,7 @@ export class ViceCityGame {
 
     // Street Race settings & crisp 3D sky beacon on active checkpoint!
     this.raceTotalLaps = 2;
+    this.world.gateGroup.visible = true;
     this.finishCountdown = -1; // ticks down if someone else wins first
     this.winnerName = null;
     this.checkpointBeacon = new THREE.Mesh(
@@ -690,11 +691,11 @@ export class ViceCityGame {
 
         <div class="vc-launch-panel">
           <div class="vc-mode-row">
-            <button class="vc-chip" id="btn-mode-roam">FREE ROAM</button>
-            <button class="vc-chip" id="btn-mode-race">STREET RACE</button>
-            <button class="vc-chip" id="btn-mode-royale" style="border-color:#00a2ff;color:#99e0ff;">ROYALE</button>
+            <button class="vc-chip" id="btn-lap-1">1 LAP</button>
+            <button class="vc-chip active" id="btn-lap-2">2 LAPS</button>
+            <button class="vc-chip" id="btn-lap-3">3 LAPS</button>
           </div>
-          <button class="vc-play-btn" id="btn-play">DRIVE NOW</button>
+          <button class="vc-play-btn" id="btn-play">START STREET RACE</button>
           <div class="vc-controls-hint">W/↑ Drive · S/↓ Brake · A/D Steer · Space Drift · Shift Nitro · C Camera · T Time · H Horn</div>
         </div>
       </div>
@@ -928,7 +929,6 @@ export class ViceCityGame {
         </div>
         <div class="vc-results-actions">
           <button class="vc-play-btn" id="btn-res-again" style="font-size:14px;padding:12px 14px;">RACE AGAIN</button>
-          <button class="vc-modal-btn" id="btn-res-roam">FREE ROAM</button>
           <button class="vc-modal-btn" id="btn-res-menu">GARAGE</button>
         </div>
       </div>
@@ -964,9 +964,9 @@ export class ViceCityGame {
           </div>
         </div>
         <div class="vc-help-tip">
-          <b>Auto-adapts to AZERTY / QWERTY layouts!</b> Press <b>P</b> (or click ⏸) to pause without exiting fullscreen. Choose <b>Free Roam</b>, <b>Street Race</b> (with neon NFS racing line &amp; portals), or <b>Royale</b> elimination!
+          <b>Auto-adapts to AZERTY / QWERTY layouts!</b> Follow the glowing <b>neon racing chevrons</b> through every portal gate (cyan = flat out, amber/red = drift!). Win races to earn <b>$ Cash &amp; REP</b>, unlock all 10 supercars, and upgrade performance. Press <b>P</b> to pause.
         </div>
-        <button class="vc-play-btn" id="btn-help-gotit" style="width:100%;font-size:17px;padding:12px 24px;">GOT IT · LET'S DRIVE</button>
+        <button class="vc-play-btn" id="btn-help-gotit" style="width:100%;font-size:17px;padding:12px 24px;">GOT IT · LET'S RACE</button>
       </div>
     `;
     this.container.appendChild(this.helpEl);
@@ -974,11 +974,7 @@ export class ViceCityGame {
     // Race Results Modal buttons
     this.resultsEl.querySelector('#btn-res-again').onclick = () => {
       this.resultsEl.classList.add('hidden');
-      this.startSession();
-    };
-    this.resultsEl.querySelector('#btn-res-roam').onclick = () => {
-      this.resultsEl.classList.add('hidden');
-      this.mode = 'freeroam';
+      this.mode = 'race';
       this.startSession();
     };
     this.resultsEl.querySelector('#btn-res-menu').onclick = () => {
@@ -1030,9 +1026,9 @@ export class ViceCityGame {
       this.customEl.classList.add('hidden');
       this.startSession();
     };
-    this.menuEl.querySelector('#btn-mode-roam').onclick = () => { this.mode = 'freeroam'; this.world.gateGroup.visible = false; this.refreshMenuUI(); };
-    this.menuEl.querySelector('#btn-mode-race').onclick = () => { this.mode = 'race'; this.world.gateGroup.visible = true; this.refreshMenuUI(); };
-    this.menuEl.querySelector('#btn-mode-royale').onclick = () => { this.mode = 'royale'; this.world.gateGroup.visible = false; this.refreshMenuUI(); };
+    this.menuEl.querySelector('#btn-lap-1').onclick = () => { this.raceTotalLaps = 1; this.refreshMenuUI(); };
+    this.menuEl.querySelector('#btn-lap-2').onclick = () => { this.raceTotalLaps = 2; this.refreshMenuUI(); };
+    this.menuEl.querySelector('#btn-lap-3').onclick = () => { this.raceTotalLaps = 3; this.refreshMenuUI(); };
     this.menuEl.querySelector('#btn-tod-sunset').onclick = () => { this.timeKey = 'sunset'; CityBuilder.applyTimePreset(this.scene, this.world, 'sunset'); this.scene.environment = getCarEnvMap(this.renderer, 'sunset'); this.refreshMenuUI(); };
     this.menuEl.querySelector('#btn-tod-night').onclick = () => { this.timeKey = 'night'; CityBuilder.applyTimePreset(this.scene, this.world, 'night'); this.scene.environment = getCarEnvMap(this.renderer, 'night'); this.refreshMenuUI(); };
     this.menuEl.querySelector('#btn-tod-day').onclick = () => { this.timeKey = 'day'; CityBuilder.applyTimePreset(this.scene, this.world, 'day'); this.scene.environment = getCarEnvMap(this.renderer, 'day'); this.refreshMenuUI(); };
@@ -1391,12 +1387,13 @@ export class ViceCityGame {
     const walletEl = this.menuEl.querySelector('#menu-wallet');
     if (walletEl) walletEl.textContent = `$${this.cash.toLocaleString()} · ★ ${this.rep.toLocaleString()}`;
 
-    this.menuEl.querySelector('#btn-mode-roam').classList.toggle('active', this.mode === 'freeroam');
-    this.menuEl.querySelector('#btn-mode-race').classList.toggle('active', this.mode === 'race');
-    this.menuEl.querySelector('#btn-mode-royale').classList.toggle('active', this.mode === 'royale');
+    this.menuEl.querySelector('#btn-lap-1').classList.toggle('active', this.raceTotalLaps === 1);
+    this.menuEl.querySelector('#btn-lap-2').classList.toggle('active', this.raceTotalLaps === 2);
+    this.menuEl.querySelector('#btn-lap-3').classList.toggle('active', this.raceTotalLaps === 3);
+    this.world.gateGroup.visible = true;
     const ownedCar = this.isCarOwned(this.carIndex);
     this.menuEl.querySelector('#btn-play').textContent = ownedCar
-      ? (this.mode === 'race' ? 'START STREET RACE' : this.mode === 'royale' ? 'DROP INTO ROYALE' : 'DRIVE NOW')
+      ? 'START STREET RACE'
       : `BUY $${raw.price.toLocaleString()}`;
 
     for (const tk of TIME_KEYS) {
