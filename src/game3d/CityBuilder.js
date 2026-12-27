@@ -5,6 +5,11 @@ import {
   addRealBuilding,
   buildStreetLevelProps
 } from './RealCityBuildings.js';
+import { makePBRAsphaltMaps, getFeatheredPalmTexture } from './PostFX2026.js';
+
+let cachedFrondGeo = null;
+let cachedFrondMat = null;
+let cachedTrunkMat = null;
 
 export const WORLD_HALF = 520;
 export const BLOCK_SIZE = 104; // Distance between road centers
@@ -16,125 +21,76 @@ export const TIME_PRESETS = {
   sunset: {
     id: 'sunset',
     label: 'PALM DUSK',
-    skyTop: 0x0f1238,
-    skyMid: 0xc22d7d,
-    skyHorizon: 0xff8a3d,
-    sunColor: 0xffd27a,
+    skyTop: 0x0b1026,
+    skyMid: 0x7d295f,
+    skyHorizon: 0xf48446,
+    sunColor: 0xffd792,
     sunDir: new THREE.Vector3(0.76, 0.13, -0.62).normalize(),
-    fogColor: 0x9b3a72,
-    fogDensity: 0.00145,
-    ambientColor: 0xff8ab8,
-    ambientIntensity: 0.62,
-    hemiSky: 0xff6ea8,
-    hemiGround: 0x162b4f,
-    hemiIntensity: 0.78,
-    dirColor: 0xff9f59,
-    dirIntensity: 2.15,
-    lampGlow: 1.45,
-    windowGlow: 1.15,
-    waterColor: 0x0c4f78,
-    waterDeep: 0x1a1444,
+    fogColor: 0x623156,
+    fogDensity: 0.00125,
+    ambientColor: 0xc27aa0,
+    ambientIntensity: 0.42,
+    hemiSky: 0xff89a4,
+    hemiGround: 0x15223b,
+    hemiIntensity: 0.64,
+    dirColor: 0xffa666,
+    dirIntensity: 2.35,
+    lampGlow: 1.85,
+    windowGlow: 1.45,
+    waterColor: 0x0a4468,
+    waterDeep: 0x111534,
     roadRoughness: 0.28,
-    roadMetalness: 0.52
+    roadMetalness: 0.42
   },
   night: {
     id: 'night',
     label: 'HEAT NIGHT',
-    skyTop: 0x040514,
-    skyMid: 0x120f38,
-    skyHorizon: 0x5c1968,
+    skyTop: 0x03050e,
+    skyMid: 0x0b102e,
+    skyHorizon: 0x3b1852,
     sunColor: 0xcce4ff,
     sunDir: new THREE.Vector3(-0.6, 0.35, -0.5).normalize(),
-    fogColor: 0x1b1036,
-    fogDensity: 0.0019,
-    ambientColor: 0x3f55aa,
-    ambientIntensity: 0.45,
-    hemiSky: 0x2f68c4,
-    hemiGround: 0x2b0e36,
-    hemiIntensity: 0.55,
-    dirColor: 0x7cb8ff,
-    dirIntensity: 0.95,
-    lampGlow: 1.85,
-    windowGlow: 1.55,
-    waterColor: 0x081c38,
-    waterDeep: 0x030714,
-    roadRoughness: 0.18,
-    roadMetalness: 0.68
+    fogColor: 0x110c24,
+    fogDensity: 0.00165,
+    ambientColor: 0x2c4080,
+    ambientIntensity: 0.34,
+    hemiSky: 0x2455a6,
+    hemiGround: 0x1e0b29,
+    hemiIntensity: 0.45,
+    dirColor: 0x8ec4ff,
+    dirIntensity: 1.1,
+    lampGlow: 2.25,
+    windowGlow: 1.85,
+    waterColor: 0x06152c,
+    waterDeep: 0x02060f,
+    roadRoughness: 0.16,
+    roadMetalness: 0.58
   },
   day: {
     id: 'day',
     label: 'PALM DAY',
-    skyTop: 0x0d6efd,
-    skyMid: 0x38b6ff,
-    skyHorizon: 0xdff6ff,
+    skyTop: 0x0d5ed6,
+    skyMid: 0x4caef5,
+    skyHorizon: 0xdff2ff,
     sunColor: 0xfff8dc,
     sunDir: new THREE.Vector3(0.42, 0.78, -0.35).normalize(),
-    fogColor: 0x99dcfa,
-    fogDensity: 0.0008,
-    ambientColor: 0xe6f2ff,
-    ambientIntensity: 0.85,
-    hemiSky: 0x88ccff,
-    hemiGround: 0x6b6055,
-    hemiIntensity: 0.88,
-    dirColor: 0xfff2d4,
-    dirIntensity: 2.25,
-    lampGlow: 0.12,
-    windowGlow: 0.1,
-    waterColor: 0x00b4d8,
-    waterDeep: 0x005f8a,
-    roadRoughness: 0.68,
-    roadMetalness: 0.14
+    fogColor: 0x8fd0f5,
+    fogDensity: 0.00072,
+    ambientColor: 0xddeeff,
+    ambientIntensity: 0.62,
+    hemiSky: 0x8ecaff,
+    hemiGround: 0x4f4b44,
+    hemiIntensity: 0.78,
+    dirColor: 0xfff4de,
+    dirIntensity: 2.45,
+    lampGlow: 0.08,
+    windowGlow: 0.06,
+    waterColor: 0x009dc4,
+    waterDeep: 0x004c73,
+    roadRoughness: 0.62,
+    roadMetalness: 0.12
   }
 };
-
-function makeAsphaltTextures() {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#1e2028';
-  ctx.fillRect(0, 0, 256, 256);
-
-  const r = document.createElement('canvas');
-  r.width = 256;
-  r.height = 256;
-  const rctx = r.getContext('2d');
-  rctx.fillStyle = '#888888'; // damp baseline
-  rctx.fillRect(0, 0, 256, 256);
-
-  // Subtle wet puddle dark-gloss patches so streetlamps & sunset glint off the road!
-  for (let i = 0; i < 18; i++) {
-    const px = Math.random() * 256;
-    const py = Math.random() * 256;
-    const rx = 18 + Math.random() * 44;
-    const ry = 28 + Math.random() * 64;
-    const grad = rctx.createRadialGradient(px, py, 2, px, py, Math.max(rx, ry));
-    grad.addColorStop(0, '#141414'); // mirror-wet patch
-    grad.addColorStop(1, 'rgba(136,136,136,0)');
-    rctx.fillStyle = grad;
-    rctx.fillRect(0, 0, 256, 256);
-
-    const cgrad = ctx.createRadialGradient(px, py, 2, px, py, Math.max(rx, ry));
-    cgrad.addColorStop(0, 'rgba(10,12,20,0.52)');
-    cgrad.addColorStop(1, 'rgba(10,12,20,0)');
-    ctx.fillStyle = cgrad;
-    ctx.fillRect(0, 0, 256, 256);
-  }
-
-  for (let i = 0; i < 3800; i++) {
-    const x = Math.random() * 256;
-    const y = Math.random() * 256;
-    const v = 20 + Math.floor(Math.random() * 30);
-    ctx.fillStyle = `rgb(${v},${v + 2},${v + 6})`;
-    ctx.fillRect(x, y, 2, 2);
-  }
-
-  const map = new THREE.CanvasTexture(c);
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  const roughnessMap = new THREE.CanvasTexture(r);
-  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
-  return { map, roughnessMap };
-}
 
 function makeGlowPoolTexture(colorHex) {
   const c = document.createElement('canvas');
@@ -204,20 +160,23 @@ export class CityBuilder {
     const sunLight = new THREE.DirectionalLight(preset.dirColor, preset.dirIntensity);
     sunLight.position.copy(preset.sunDir).multiplyScalar(320);
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.set(1024, 1024);
+    sunLight.shadow.mapSize.set(2048, 2048);
     sunLight.shadow.camera.near = 20;
-    sunLight.shadow.camera.far = 900;
-    const s = 180;
+    sunLight.shadow.camera.far = 750;
+    const s = 115;
     sunLight.shadow.camera.left = -s;
     sunLight.shadow.camera.right = s;
     sunLight.shadow.camera.top = s;
     sunLight.shadow.camera.bottom = -s;
-    sunLight.shadow.bias = -0.0008;
+    sunLight.shadow.bias = -0.0004;
+    sunLight.shadow.normalBias = 0.04;
     scene.add(sunLight);
     scene.add(sunLight.target);
 
-    // 2. Gradient Sunset Sky Dome Shader
+    // 2. Photographic Volumetric Sky Dome Shader (drifting clouds + Rayleigh haze + night stars!)
     const skyUniforms = {
+      time: { value: 0 },
+      isNight: { value: initialTime === 'night' ? 1.0 : 0.0 },
       topColor: { value: new THREE.Color(preset.skyTop) },
       midColor: { value: new THREE.Color(preset.skyMid) },
       horizonColor: { value: new THREE.Color(preset.skyHorizon) },
@@ -237,20 +196,68 @@ export class CityBuilder {
         }
       `,
       fragmentShader: `
+        uniform float time;
+        uniform float isNight;
         uniform vec3 topColor;
         uniform vec3 midColor;
         uniform vec3 horizonColor;
         uniform vec3 sunColor;
         uniform vec3 sunDir;
         varying vec3 vWorldDir;
+
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          for (int i = 0; i < 4; i++) {
+            v += a * noise(p);
+            p *= 2.06;
+            a *= 0.5;
+          }
+          return v;
+        }
+
         void main() {
-          float h = clamp(vWorldDir.y, 0.0, 1.0);
-          vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.28, h));
-          col = mix(col, topColor, smoothstep(0.24, 0.85, h));
-          float sunDot = max(dot(normalize(vWorldDir), normalize(sunDir)), 0.0);
-          float halo = pow(sunDot, 12.0) * 0.45;
-          float disc = smoothstep(0.9965, 0.9985, sunDot) * 1.15;
+          vec3 dir = normalize(vWorldDir);
+          float h = clamp(dir.y, 0.0, 1.0);
+          vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.24, h));
+          col = mix(col, topColor, smoothstep(0.22, 0.82, h));
+
+          // Soft atmospheric Mie scattering & crisp solar disc
+          float sunDot = max(dot(dir, normalize(sunDir)), 0.0);
+          float halo = pow(sunDot, 10.0) * 0.42 + pow(sunDot, 64.0) * 0.35;
+          float disc = smoothstep(0.9968, 0.9988, sunDot) * (1.0 - isNight * 0.65) * 1.45;
           col += sunColor * (halo + disc);
+
+          // Procedural drifting volumetric cloud deck above horizon
+          if (dir.y > 0.04) {
+            vec2 cuv = dir.xz / (dir.y + 0.18) * 1.45 + vec2(time * 0.008, time * 0.004);
+            float cl = fbm(cuv);
+            float mask = smoothstep(0.46, 0.78, cl) * smoothstep(0.04, 0.22, dir.y) * (1.0 - smoothstep(0.7, 0.98, dir.y));
+            vec3 cloudCol = mix(midColor * 0.95, sunColor * 1.15, pow(sunDot, 2.0) * 0.72 + 0.25);
+            col = mix(col, cloudCol, mask * (isNight > 0.5 ? 0.28 : 0.62));
+          }
+
+          // Subtle crisp starfield visible in Night mode
+          if (isNight > 0.1 && dir.y > 0.12) {
+            vec2 sp = floor(dir.xz / (dir.y + 0.05) * 260.0);
+            float st = hash(sp);
+            float twinkle = 0.65 + 0.35 * sin(time * 2.2 + st * 40.0);
+            if (st > 0.993) col += vec3(0.85, 0.92, 1.0) * twinkle * smoothstep(0.12, 0.45, dir.y) * isNight;
+          }
+
           gl_FragColor = vec4(col, 1.0);
         }
       `
@@ -333,11 +340,13 @@ export class CityBuilder {
     ocean.position.set(OCEAN_X + 670, -0.35, 0);
     scene.add(ocean);
 
-    // 4. Wet Reflective Miami / NFS City Road Grid
-    const { map: asphaltTex, roughnessMap: asphaltRough } = makeAsphaltTextures();
+    // 4. Normal-Mapped Wet Reflective PBR City Asphalt
+    const { map: asphaltTex, roughnessMap: asphaltRough, normalMap: asphaltNormal } = makePBRAsphaltMaps();
     const roadMat = new THREE.MeshStandardMaterial({
       map: asphaltTex,
       roughnessMap: asphaltRough,
+      normalMap: asphaltNormal,
+      normalScale: new THREE.Vector2(0.75, 0.75),
       roughness: preset.roadRoughness,
       metalness: preset.roadMetalness
     });
@@ -699,40 +708,57 @@ export class CityBuilder {
     group.position.set(x, 0, z);
 
     // Gently curved segmented trunk
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7c5c3e, roughness: 0.94 });
-    const leanX = (Math.random() - 0.5) * 1.4;
-    const leanZ = (Math.random() - 0.5) * 1.4;
-    const segs = 4;
+    if (!cachedTrunkMat) cachedTrunkMat = new THREE.MeshStandardMaterial({ color: 0x6b5038, roughness: 0.94 });
+    const leanX = (Math.random() - 0.5) * 1.5;
+    const leanZ = (Math.random() - 0.5) * 1.5;
+    const segs = 5;
     let tx = 0;
     let tz = 0;
     let ty = 0;
     for (let i = 0; i < segs; i++) {
       const h = height / segs;
-      const rTop = 0.52 - i * 0.08;
-      const rBot = 0.62 - i * 0.08;
-      const seg = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h + 0.25, 7), trunkMat);
-      seg.position.set(tx + leanX * 0.2, ty + h / 2, tz + leanZ * 0.2);
+      const rTop = 0.48 - i * 0.065;
+      const rBot = 0.56 - i * 0.065;
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h + 0.25, 8), cachedTrunkMat);
+      seg.position.set(tx + leanX * 0.18, ty + h / 2, tz + leanZ * 0.18);
       seg.rotation.z = -leanX * 0.05;
       seg.rotation.x = leanZ * 0.05;
       seg.castShadow = true;
       group.add(seg);
-      tx += leanX * 0.4;
-      tz += leanZ * 0.4;
+      tx += leanX * 0.36;
+      tz += leanZ * 0.36;
       ty += h;
     }
 
-    // Swaying crown of lush palm fronds
+    // Lush feathered arched palm fronds (alpha-cutout curved planes — shared geo/mat!)
+    if (!cachedFrondGeo) {
+      cachedFrondGeo = new THREE.PlaneGeometry(2.6, 6.2, 2, 7);
+      cachedFrondGeo.translate(0, 3.1, 0);
+      const pos = cachedFrondGeo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i);
+        const t = y / 6.2;
+        pos.setZ(i, -Math.pow(t, 1.85) * 2.1); // graceful tropical arch droop!
+      }
+      cachedFrondGeo.computeVertexNormals();
+      cachedFrondMat = new THREE.MeshStandardMaterial({
+        map: getFeatheredPalmTexture(),
+        alphaTest: 0.25,
+        roughness: 0.68,
+        side: THREE.DoubleSide
+      });
+    }
+
     const crown = new THREE.Group();
-    crown.position.set(tx, ty, tz);
+    crown.position.set(tx, ty - 0.1, tz);
     crown.userData = { phase: Math.random() * Math.PI * 2 };
-    const frondMat = new THREE.MeshStandardMaterial({ color: 0x2e8c44, roughness: 0.78, side: THREE.DoubleSide });
-    const count = 8;
+    const count = 9;
     for (let i = 0; i < count; i++) {
-      const ang = (i / count) * Math.PI * 2;
-      const frond = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 6.2), frondMat);
-      frond.position.set(Math.sin(ang) * 2.8, -0.35, Math.cos(ang) * 2.8);
+      const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.18;
+      const frond = new THREE.Mesh(cachedFrondGeo, cachedFrondMat);
+      frond.rotation.order = 'YXZ';
       frond.rotation.y = ang;
-      frond.rotation.x = 0.34;
+      frond.rotation.x = 1.08 + (i % 2) * 0.22;
       frond.castShadow = true;
       crown.add(frond);
     }
@@ -777,6 +803,9 @@ export class CityBuilder {
     world.skyUniforms.horizonColor.value.setHex(p.skyHorizon);
     world.skyUniforms.sunColor.value.setHex(p.sunColor);
     world.skyUniforms.sunDir.value.copy(p.sunDir);
+    if (world.skyUniforms.isNight) {
+      world.skyUniforms.isNight.value = p.id === 'night' ? 1.0 : 0.0;
+    }
 
     world.waterUniforms.waterColor.value.setHex(p.waterColor);
     world.waterUniforms.deepColor.value.setHex(p.waterDeep);
@@ -805,6 +834,7 @@ export class CityBuilder {
 
   static update(world, timeSec, carPos, dt = 0.016, activeGateIdx = 0) {
     world.waterUniforms.time.value = timeSec;
+    if (world.skyUniforms.time) world.skyUniforms.time.value = timeSec;
     world.skyDome.position.copy(carPos);
 
     // Keep shadow map tightly crisp around the player's car!
