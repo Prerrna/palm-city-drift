@@ -225,7 +225,7 @@ export class ViceCityGame {
       const mb = this.hudEl?.querySelector('#btn-hud-mute');
       if (mb) mb.textContent = muted ? '🔇' : '🔊';
       const ab = this.menuEl?.querySelector('#btn-audio');
-      if (ab) ab.textContent = muted ? 'SOUND OFF' : 'SOUND ON';
+      if (ab) ab.textContent = muted ? '🔇' : '🔊';
     });
 
     // Start loop
@@ -662,16 +662,19 @@ export class ViceCityGame {
     this.menuEl.innerHTML = `
       <div class="vc-menu-top">
         <div class="vc-brand">
-          <div class="vc-brand-sub">MIAMI · COASTAL OPEN WORLD</div>
+          <div class="vc-brand-sub">SEASON 01 · MIAMI STREET SERIES</div>
           <div class="vc-brand-title">PALM CITY DRIFT</div>
+          <div class="vc-brand-slash"></div>
         </div>
-        <div class="vc-top-pills">
-          <div class="vc-wallet-pill" id="menu-wallet">$${this.cash.toLocaleString()} · ★ ${this.rep.toLocaleString()}</div>
-          <button class="vc-chip" id="btn-help">? HOW TO PLAY</button>
-          <button class="vc-chip" id="btn-tod-sunset">PALM DUSK</button>
-          <button class="vc-chip" id="btn-tod-night">HEAT NIGHT</button>
-          <button class="vc-chip" id="btn-tod-day">PALM DAY</button>
-          <button class="vc-chip" id="btn-audio">${this.prefs.muted ? 'SOUND OFF' : 'SOUND ON'}</button>
+        <div class="vc-top-hud">
+          <div class="vc-wallet-clean" id="menu-wallet">$${this.cash.toLocaleString()} · ★ ${this.rep.toLocaleString()}</div>
+          <div class="vc-sky-tabs">
+            <button class="vc-sky-tab" id="btn-tod-sunset">DUSK</button>
+            <button class="vc-sky-tab" id="btn-tod-night">NIGHT</button>
+            <button class="vc-sky-tab" id="btn-tod-day">DAY</button>
+          </div>
+          <button class="vc-icon-sq" id="btn-help" title="How to Play">?</button>
+          <button class="vc-icon-sq" id="btn-audio" title="Toggle Audio">${this.prefs.muted ? '🔇' : '🔊'}</button>
         </div>
       </div>
 
@@ -1084,7 +1087,7 @@ export class ViceCityGame {
       const m = SoundManager.toggleMute();
       this.prefs.muted = m;
       savePrefs(this.prefs);
-      this.menuEl.querySelector('#btn-audio').textContent = m ? 'SOUND OFF' : 'SOUND ON';
+      this.menuEl.querySelector('#btn-audio').textContent = m ? '🔇' : '🔊';
     };
 
     // Pause actions
@@ -1536,6 +1539,8 @@ export class ViceCityGame {
     this.menuEl.querySelector('#btn-play').textContent = ownedCar
       ? 'START RACE'
       : `BUY $${raw.price.toLocaleString()}`;
+    const dockEl = this.menuEl.querySelector('.vc-dock');
+    if (dockEl) dockEl.style.setProperty('--car-accent', car.glowColor);
 
     for (const tk of TIME_KEYS) {
       this.menuEl.querySelector(`#btn-tod-${tk}`).classList.toggle('active', this.timeKey === tk);
