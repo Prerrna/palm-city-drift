@@ -330,14 +330,17 @@ function createWheel(radius, width, rimColor = 0xe2e9f2, side = 1, caliperColor 
   barrelGeom.rotateZ(side > 0 ? -Math.PI / 2 : Math.PI / 2);
   spin.add(new THREE.Mesh(barrelGeom, barrelMat));
 
-  // Cross-drilled metallic brake rotor disc inside wheel
+  // Cross-drilled metallic brake rotor disc inside wheel (heats cherry-red on hard braking!)
+  const rotorMat = new THREE.MeshStandardMaterial({
+    map: getRotorTexture(),
+    metalness: 0.92,
+    roughness: 0.3,
+    emissive: 0xff2b00,
+    emissiveIntensity: 0
+  });
   const rotor = new THREE.Mesh(
     new THREE.CylinderGeometry(radius * 0.56, radius * 0.56, 0.036, 26),
-    new THREE.MeshStandardMaterial({
-      map: getRotorTexture(),
-      metalness: 0.92,
-      roughness: 0.3
-    })
+    rotorMat
   );
   rotor.rotation.z = Math.PI / 2;
   rotor.position.x = side * (width * 0.1);
@@ -402,7 +405,7 @@ function createWheel(radius, width, rimColor = 0xe2e9f2, side = 1, caliperColor 
   caliper.position.set(side * (width * 0.16), radius * 0.08, -radius * 0.39);
   pivot.add(caliper);
 
-  return { pivot, spin };
+  return { pivot, spin, rotorMat };
 }
 
 /**
@@ -672,11 +675,12 @@ function buildSculptedGlassGeometry(spec, wideAdd) {
 }
 
 function addSpoiler(parent, mode, defaultWing, wid, len, baseY, paintMat, carbonMat, secMat) {
-  if (mode === 'none') return;
+  if (mode === 'none') return null;
   const effective = mode === 'stock' ? defaultWing : mode;
-  if (effective === 'none') return;
+  if (effective === 'none') return null;
 
   const wingZ = -len * 0.5 + 0.32;
+  let activeBlade = null;
 
   if (effective === 'swan') {
     const wingW = wid + 0.14;
@@ -686,6 +690,7 @@ function addSpoiler(parent, mode, defaultWing, wid, len, baseY, paintMat, carbon
     blade.rotation.x = 0.09;
     blade.castShadow = true;
     parent.add(blade);
+    activeBlade = blade;
     for (const px of [-0.42, 0.42]) {
       const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.048, wingH + 0.04, 0.18), carbonMat);
       pylon.position.set(px, baseY + wingH * 0.5, wingZ + 0.09);
@@ -706,6 +711,7 @@ function addSpoiler(parent, mode, defaultWing, wid, len, baseY, paintMat, carbon
     blade.rotation.x = 0.08;
     blade.castShadow = true;
     parent.add(blade);
+    activeBlade = blade;
     for (const px of [-0.44, 0.44]) {
       const strut = new THREE.Mesh(new THREE.BoxGeometry(0.045, wingH, 0.14), carbonMat);
       strut.position.set(px, baseY + wingH * 0.5, wingZ + 0.04);
@@ -723,6 +729,7 @@ function addSpoiler(parent, mode, defaultWing, wid, len, baseY, paintMat, carbon
     blade.position.set(0, baseY + 0.38, wingZ);
     blade.castShadow = true;
     parent.add(blade);
+    activeBlade = blade;
     for (const px of [-wid * 0.41, wid * 0.41]) {
       const side = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.4, 0.36), paintMat);
       side.position.set(px, baseY + 0.2, wingZ);
@@ -740,6 +747,7 @@ function addSpoiler(parent, mode, defaultWing, wid, len, baseY, paintMat, carbon
     lip.rotation.x = 0.45;
     parent.add(lip);
   }
+  return activeBlade;
 }
 
 /**
@@ -1026,9 +1034,9 @@ export function buildCarModel3D(carDef, options = {}) {
     }
   }
 
-  // Rear Spoiler / Wing
+  // Rear Spoiler / Wing (returns active DRS airfoil blade when equipped!)
   const wingBaseY = evalCurve(spec.centerCrown, -0.84) - 0.02;
-  addSpoiler(bodyTilt, custom.spoiler, spec.defaultWing, wid, len, wingBaseY, paintMat, carbonMat, secMat);
+  const wingBlade = addSpoiler(bodyTilt, custom.spoiler, spec.defaultWing, wid, len, wingBaseY, paintMat, carbonMat, secMat);
 
   // 7. Aggressive Recessed Dual-Projector LED Headlights + DRL Boomerang Blades!
   const glowTex = getGlowTexture();
@@ -1217,6 +1225,8 @@ export function buildCarModel3D(carDef, options = {}) {
     root,
     bodyTilt,
     doorPivot,
+    wingBlade,
+    rotors: [fl.rotorMat, fr.rotorMat, rl.rotorMat, rr.rotorMat],
     wheels: { fl, fr, rl, rr },
     tailMat,
     tailGlowMat,
