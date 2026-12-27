@@ -275,16 +275,31 @@ export function buildNFSRaceTrackFX(scene, waypoints) {
     const stripMat = new THREE.MeshBasicMaterial({ color: baseCol });
     const glowSprites = [];
 
-    // Left & Right sleek dark steel gantry pillars with vertical glowing LED edge strips
+    // Left & Right sleek dark steel gantry pillars + HIGH-VISIBILITY neon laser beacons!
+    const beacons = [];
     for (const side of [-1, 1]) {
       const px = side * (gateSpan * 0.5);
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.95, gateH, 0.95), trussMat);
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, gateH, 1.1), trussMat);
       pillar.position.set(px, gateH * 0.5, 0);
       g.add(pillar);
 
-      const led = new THREE.Mesh(new THREE.BoxGeometry(0.32, gateH - 0.6, 1.04), stripMat);
+      const led = new THREE.Mesh(new THREE.BoxGeometry(0.55, gateH, 1.25), stripMat);
       led.position.set(px - side * 0.42, gateH * 0.5, 0);
       g.add(led);
+
+      // Towering glowing vertical sky-laser beam so gates pop from 500m away!
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: baseCol,
+        transparent: true,
+        opacity: isStart ? 0.45 : 0.22,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+      const skyBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.95, 32, 10, 1, true), beamMat);
+      skyBeam.position.set(px, 16, 0);
+      g.add(skyBeam);
+      beacons.push(beamMat);
 
       // Angled top gusset bracket
       const gusset = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.45, 0.7), trussMat);
@@ -296,16 +311,38 @@ export function buildNFSRaceTrackFX(scene, waypoints) {
       const fSprite = new THREE.Sprite(new THREE.SpriteMaterial({
         map: isStart ? flareGoldTex : flareRedTex,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.9,
         blending: THREE.AdditiveBlending,
         depthWrite: false
       }));
-      fSprite.scale.set(5.2, 5.2, 1);
-      fSprite.position.set(px - side * 1.2, 0.9, 0);
+      fSprite.scale.set(6.4, 6.4, 1);
+      fSprite.position.set(px - side * 1.2, 1.1, 0);
       g.add(fSprite);
       glowSprites.push(fSprite);
       flares.push(fSprite);
     }
+
+    // Translucent holographic portal curtain inside the archway!
+    const curtainMat = new THREE.MeshBasicMaterial({
+      color: baseCol,
+      transparent: true,
+      opacity: isStart ? 0.18 : 0.11,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const curtain = new THREE.Mesh(new THREE.PlaneGeometry(gateSpan - 1.2, gateH - 1.4), curtainMat);
+    curtain.position.set(0, gateH * 0.45, 0);
+    g.add(curtain);
+
+    // Big bouncing holographic diamond marker above active gate
+    const marker = new THREE.Mesh(
+      new THREE.OctahedronGeometry(1.7, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffd166 })
+    );
+    marker.position.set(0, gateH + 3.8, 0);
+    marker.visible = false;
+    g.add(marker);
 
     // Overhead illuminated truss beam + banner sign
     const beam = new THREE.Mesh(new THREE.BoxGeometry(gateSpan + 1.2, 0.85, 0.95), trussMat);
@@ -344,6 +381,9 @@ export function buildNFSRaceTrackFX(scene, waypoints) {
       bannerMat,
       floorLine,
       glowSprites,
+      beacons,
+      curtainMat,
+      marker,
       defaultTex: isStart ? startBannerTex : gateTexCache,
       activeTex: isStart ? startBannerTex : activeTexCache
     });
@@ -420,20 +460,31 @@ export function updateNFSRaceTrackFX(fx, dt, tSec, activeGateIdx) {
     f.material.opacity = pulse * 0.85;
   }
 
-  // Highlight active gate bright neon gold; others stay crisp cyan/emerald
+  // Highlight active gate brightly with pulsing golden laser beams & bouncing diamond!
   fx.gates.forEach((g, idx) => {
     const isActive = idx === activeGateIdx;
     if (isActive) {
       g.stripMat.color.setHex(0xffd166);
       g.bannerMat.map = g.activeTex;
       g.floorLine.material.color.setHex(0xffd166);
-      g.floorLine.material.opacity = 0.65 + Math.sin(tSec * 8) * 0.25;
+      g.floorLine.material.opacity = 0.72 + Math.sin(tSec * 8) * 0.25;
+      g.curtainMat.color.setHex(0xffd166);
+      g.curtainMat.opacity = 0.18 + Math.sin(tSec * 6) * 0.08;
+      g.beacons.forEach((bm) => { bm.color.setHex(0xffd166); bm.opacity = 0.5 + Math.sin(tSec * 5) * 0.18; });
+      g.marker.visible = true;
+      g.marker.position.y = 13.0 + Math.sin(tSec * 4.5) * 1.2;
+      g.marker.rotation.y = tSec * 2.8;
       g.group.scale.setScalar(1.0 + Math.sin(tSec * 5) * 0.012);
     } else {
-      g.stripMat.color.setHex(g.isStart ? 0x39ff14 : 0x00f0ff);
+      const col = g.isStart ? 0x39ff14 : 0x00f0ff;
+      g.stripMat.color.setHex(col);
       g.bannerMat.map = g.defaultTex;
-      g.floorLine.material.color.setHex(g.isStart ? 0x39ff14 : 0x00f0ff);
-      g.floorLine.material.opacity = g.isStart ? 0.75 : 0.35;
+      g.floorLine.material.color.setHex(col);
+      g.floorLine.material.opacity = g.isStart ? 0.78 : 0.42;
+      g.curtainMat.color.setHex(col);
+      g.curtainMat.opacity = g.isStart ? 0.16 : 0.09;
+      g.beacons.forEach((bm) => { bm.color.setHex(col); bm.opacity = g.isStart ? 0.34 : 0.16; });
+      g.marker.visible = false;
       g.group.scale.setScalar(1);
     }
   });
