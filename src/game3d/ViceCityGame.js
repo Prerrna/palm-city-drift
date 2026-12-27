@@ -675,40 +675,39 @@ export class ViceCityGame {
         </div>
       </div>
 
-      <div class="vc-menu-bottom">
-        <div class="vc-car-card">
-          <div class="vc-car-head">
-            <button class="vc-arrow" id="btn-prev-car">‹</button>
+      <div class="vc-dock">
+        <div class="vc-dock-car">
+          <button class="vc-arrow" id="btn-prev-car" title="Previous car">‹</button>
+          <div class="vc-dock-info">
             <div class="vc-car-name" id="menu-car-name"></div>
-            <button class="vc-arrow" id="btn-next-car">›</button>
-          </div>
-          <div class="vc-car-spec" id="menu-car-spec"></div>
-          <div class="vc-stats">
-            <div class="vc-stat-row"><span>SPD</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="st-spd"></div></div></div>
-            <div class="vc-stat-row"><span>ACC</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="st-acc"></div></div></div>
-            <div class="vc-stat-row"><span>DRF</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="st-drf"></div></div></div>
-            <div class="vc-stat-row"><span>GRP</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="st-grp"></div></div></div>
-          </div>
-          <div class="vc-paints">
-            <div class="vc-swatch-list" id="menu-swatches"></div>
-            <div style="display:flex;gap:6px;">
-              <button class="vc-all-btn" id="btn-customize" style="background:rgba(255,79,163,0.2);border-color:#ff4fa3;color:#ffcce6;">CUSTOMIZE</button>
-              <button class="vc-all-btn" id="btn-all-cars">ALL 10</button>
+            <div class="vc-car-spec" id="menu-car-spec"></div>
+            <div class="vc-stats">
+              <div class="vc-stat-row"><span>SPD</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="st-spd"></div></div></div>
+              <div class="vc-stat-row"><span>ACC</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="st-acc"></div></div></div>
+              <div class="vc-stat-row"><span>DRF</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="st-drf"></div></div></div>
+              <div class="vc-stat-row"><span>GRP</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="st-grp"></div></div></div>
             </div>
+          </div>
+          <button class="vc-arrow" id="btn-next-car" title="Next car">›</button>
+        </div>
+
+        <div class="vc-dock-mid">
+          <div class="vc-swatch-list" id="menu-swatches"></div>
+          <div class="vc-dock-actions">
+            <button class="vc-dock-btn pink" id="btn-customize">CUSTOMIZE</button>
+            <button class="vc-dock-btn cyan" id="btn-all-cars">GARAGE</button>
           </div>
         </div>
 
-        <div class="vc-launch-panel">
-          <div class="vc-mode-row">
-            <button class="vc-chip" id="btn-lap-1">1 LAP</button>
-            <button class="vc-chip active" id="btn-lap-2">2 LAPS</button>
-            <button class="vc-chip" id="btn-lap-3">3 LAPS</button>
+        <div class="vc-dock-launch">
+          <div class="vc-lap-seg">
+            <button class="vc-seg-btn" id="btn-lap-1">1L</button>
+            <button class="vc-seg-btn active" id="btn-lap-2">2L</button>
+            <button class="vc-seg-btn" id="btn-lap-3">3L</button>
           </div>
-          <button class="vc-play-btn" id="btn-play">START STREET RACE</button>
-          <div class="vc-controls-hint">W/↑ Drive · S/↓ Brake · A/D Steer · Space Drift · Shift Nitro · C Camera · T Time · H Horn</div>
+          <button class="vc-play-btn vc-dock-race" id="btn-play">START RACE</button>
         </div>
       </div>
-      <div class="vc-drag-hint">Drag to inspect 3D car</div>
     `;
     this.container.appendChild(this.menuEl);
 
@@ -1535,7 +1534,7 @@ export class ViceCityGame {
     this.world.gateGroup.visible = true;
     const ownedCar = this.isCarOwned(this.carIndex);
     this.menuEl.querySelector('#btn-play').textContent = ownedCar
-      ? 'START STREET RACE'
+      ? 'START RACE'
       : `BUY $${raw.price.toLocaleString()}`;
 
     for (const tk of TIME_KEYS) {
