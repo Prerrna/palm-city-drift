@@ -15,7 +15,7 @@ import {
 import { SoundManager } from '../managers/SoundManager.js';
 import { CityBuilder, TIME_PRESETS, OCEAN_X } from './CityBuilder.js';
 import { buildCarModel3D, buildTrafficCar } from './CarModel3D.js';
-import { DrivingPhysics3D } from './DrivingPhysics3D.js';
+import { DrivingPhysics3D, resolveCircleAABB } from './DrivingPhysics3D.js';
 import { CrazyGamesSDK } from './CrazyGamesSDK.js';
 import { getCarEnvMap } from './EnvMap.js';
 import { IntroCutscene } from './IntroCutscene.js';
@@ -1436,9 +1436,18 @@ export class ViceCityGame {
       this.draggingOrbit = false;
     });
 
+    // Unlock Web Audio cleanly on first pointer/click gesture anywhere in the app
+    window.addEventListener('pointerdown', () => {
+      SoundManager.unlock();
+      if (this.phase === 'playing' && !SoundManager.musicActive) {
+        SoundManager.startMusic();
+      }
+    }, { passive: true });
+
     window.addEventListener('keydown', (e) => {
       // Never intercept browser shortcuts like Ctrl/Cmd+W or Ctrl/Cmd+R
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      SoundManager.unlock();
       const code = e.code;
       const k = e.key.toLowerCase();
       this.keys[code] = true;
@@ -1472,9 +1481,11 @@ export class ViceCityGame {
       } else if (code === 'KeyR' && this.phase !== 'finished') this.startSession();
       else if (code === 'KeyP') this.togglePause();
       else if (code === 'KeyM') {
+        SoundManager.unlock();
         const m = SoundManager.toggleMute();
         this.prefs.muted = m;
         savePrefs(this.prefs);
+        if (!m && this.phase === 'playing') SoundManager.startMusic();
         const mb = this.hudEl?.querySelector('#btn-hud-mute');
         if (mb) mb.textContent = m ? '🔇' : '🔊';
         this.showCallout(m ? 'AUDIO OFF' : 'AUDIO ON', 1.0);
@@ -1607,6 +1618,16 @@ export class ViceCityGame {
         r.yaw = normalizeAngle(r.yaw + Math.max(-2.0, Math.min(2.0, err * 2.2)) * dt);
         r.x = Math.max(-320, Math.min(218, r.x + Math.sin(r.yaw) * 28 * dt));
         r.z = Math.max(-420, Math.min(420, r.z + Math.cos(r.yaw) * 28 * dt));
+        // Solid building/wall collision for Royale rivals!
+        const rTmp = { x: r.x, z: r.z, vx: Math.sin(r.yaw) * 28, vz: Math.cos(r.yaw) * 28 };
+        for (const col of this.world.colliders) {
+          resolveCircleAABB(rTmp, 1.95, col);
+        }
+        if (Math.hypot(rTmp.x - r.x, rTmp.z - r.z) > 0.05) {
+          r.x = rTmp.x;
+          r.z = rTmp.z;
+          r.yaw = normalizeAngle(r.yaw + 0.55);
+        }
         r.wheelSpin += (28 / 0.37) * dt;
         r.model.root.position.set(r.x, 0, r.z);
         r.model.root.rotation.y = r.yaw;
@@ -1653,6 +1674,16 @@ export class ViceCityGame {
       r.speed += (targetSpd - r.speed) * Math.min(1, dt * 1.8);
       r.x += Math.sin(r.yaw) * r.speed * dt;
       r.z += Math.cos(r.yaw) * r.speed * dt;
+      // Solid building/wall collision for Street Race AI rivals!
+      const raceTmp = { x: r.x, z: r.z, vx: Math.sin(r.yaw) * r.speed, vz: Math.cos(r.yaw) * r.speed };
+      for (const col of this.world.colliders) {
+        resolveCircleAABB(raceTmp, 1.95, col);
+      }
+      if (Math.hypot(raceTmp.x - r.x, raceTmp.z - r.z) > 0.05) {
+        r.x = raceTmp.x;
+        r.z = raceTmp.z;
+        r.speed *= 0.65;
+      }
       r.wheelSpin += (r.speed / 0.37) * dt;
       r.model.root.position.set(r.x, 0, r.z);
       r.model.root.rotation.y = r.yaw;
@@ -2086,26 +2117,88 @@ export class ViceCityGame {
         c.yaw = normalizeAngle(c.yaw + Math.max(-2.6, Math.min(2.6, err * 3.0)) * dt);
         const targetSpd = Math.min(68, 38 + this.heatLevel * 6.5);
         c.speed += (targetSpd - c.speed) * Math.min(1, dt * 1.8);
-        c.x += Math.sin(c.yaw) * c.speed * dt;
-        c.z += Math.cos(c.yaw) * c.speed * dt;
 
-        // Ram collision with player
-        if (dist < 3.6) {
-          const nx = dx / (dist || 1);
-          const nz = dz / (dist || 1);
-          p.x += nx * (3.6 - dist);
-          p.z += nz * (3.6 - dist);
+        // Sub-stepped police movement with solid building/wall collision + steer around!
+        const cVx = Math.sin(c.yaw) * c.speed;
+        const cVz = Math.cos(c.yaw) * c.speed;
+        const cState = { x: c.x, z: c.z, vx: cVx, vz: cVz };
+        const steps = Math.max(1, Math.min(4, Math.ceil((c.speed * dt) / 0.9)));
+        const sDt = dt / steps;
+        let hitWall = false;
+        const maxBeachX = OCEAN_X + 104;
+        for (let s = 0; s < steps; s++) {
+          cState.x += cState.vx * sDt;
+          cState.z += cState.vz * sDt;
+          if (cState.x > maxBeachX) { cState.x = maxBeachX; cState.vx *= -0.3; hitWall = true; }
+          if (cState.x < -344) { cState.x = -344; cState.vx *= -0.3; hitWall = true; }
+          if (cState.z > 448) { cState.z = 448; cState.vz *= -0.3; hitWall = true; }
+          if (cState.z < -448) { cState.z = -448; cState.vz *= -0.3; hitWall = true; }
+          for (let pass = 0; pass < 2; pass++) {
+            for (const col of this.world.colliders) {
+              const bx = cState.x;
+              const bz = cState.z;
+              resolveCircleAABB(cState, 2.0, col);
+              if (Math.hypot(cState.x - bx, cState.z - bz) > 0.01) hitWall = true;
+            }
+          }
+        }
+        c.x = cState.x;
+        c.z = cState.z;
+        if (hitWall) {
+          c.speed *= 0.62;
+          // Slide & steer smoothly along bounced vector so cops go AROUND buildings!
+          if (Math.hypot(cState.vx, cState.vz) > 2) {
+            c.yaw = Math.atan2(cState.vx, cState.vz);
+          } else {
+            c.yaw = normalizeAngle(c.yaw + Math.PI * 0.45);
+          }
+        }
+
+        // Solid ram collision with player (mutual separation!)
+        const ndx = p.x - c.x;
+        const ndz = p.z - c.z;
+        const ndist = Math.hypot(ndx, ndz);
+        if (ndist < 3.9) {
+          const nx = ndx / (ndist || 0.001);
+          const nz = ndz / (ndist || 0.001);
+          const push = (3.9 - ndist) * 0.55;
+          p.x += nx * push;
+          p.z += nz * push;
+          c.x -= nx * push;
+          c.z -= nz * push;
           p.vx += nx * 10;
           p.vz += nz * 10;
+          c.speed *= 0.72;
           this.shake = Math.max(this.shake, 0.65);
           SoundManager.playBump(0.85);
           this.showCallout('COP HIT!', 0.8);
         }
       } else {
-        // Calm avenue patrol
+        // Calm avenue patrol (also collision-safe!)
         c.z += Math.cos(c.yaw) * 14 * dt;
+        const pat = { x: c.x, z: c.z, vx: 0, vz: Math.cos(c.yaw) * 14 };
+        for (const col of this.world.colliders) {
+          resolveCircleAABB(pat, 2.0, col);
+        }
+        c.x = pat.x;
+        c.z = pat.z;
         if (c.z > 390) c.yaw = Math.PI;
         if (c.z < -390) c.yaw = 0;
+      }
+
+      // Cop-vs-Cop separation so police cruisers never overlap each other
+      for (const other of this.cops) {
+        if (other === c) continue;
+        const odx = c.x - other.x;
+        const odz = c.z - other.z;
+        const od = Math.hypot(odx, odz);
+        if (od > 0 && od < 4.2) {
+          const push = (4.2 - od) * 0.5;
+          c.x += (odx / od) * push;
+          c.z += (odz / od) * push;
+          other.x -= (odx / od) * push;
+          other.z -= (odz / od) * push;
+        }
       }
 
       c.wheelSpin += (c.speed / 0.38) * dt;
