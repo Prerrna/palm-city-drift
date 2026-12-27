@@ -95,7 +95,6 @@ export function buildAtmosphereFX(scene) {
   // 2. Spectator Grandstands framing the Start/Finish boardwalk (outside road [194..222]!)
   const standMat = new THREE.MeshStandardMaterial({ color: 0x1a1f32, roughness: 0.55, metalness: 0.4 });
   const awningMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
-  const pinkAwningMat = new THREE.MeshBasicMaterial({ color: 0xff2ea6 });
 
   const makeStand = (x, z, rotY, neonMat) => {
     const sg = new THREE.Group();
@@ -123,36 +122,33 @@ export function buildAtmosphereFX(scene) {
     return sg;
   };
 
-  makeStand(230, -270, -Math.PI / 2, awningMat);
-  makeStand(184, -270, Math.PI / 2, pinkAwningMat);
+  // Clean single hero boardwalk grandstand on the east side facing Ocean Drive (zero building overlap!)
+  makeStand(225, -270, Math.PI / 2, awningMat);
 
   // Instanced cheering crowd silhouettes (1 single draw call!)
   const crowdGeo = new THREE.BoxGeometry(0.65, 1.35, 0.55);
   const crowdMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const crowdCount = 80;
+  const crowdCount = 40;
   const crowd = new THREE.InstancedMesh(crowdGeo, crowdMat, crowdCount);
   const dummy = new THREE.Object3D();
   const cCol = new THREE.Color();
   const palette = [0xff4fa3, 0x00f0ff, 0xffd166, 0xffffff, 0x39ff14, 0xff8c42];
   const crowdBase = [];
   let ci = 0;
-  for (const side of [1, -1]) {
-    const baseX = side === 1 ? 230 : 184;
-    for (let row = 0; row < 4; row++) {
-      for (let seat = 0; seat < 10; seat++) {
-        if (ci >= crowdCount) break;
-        const bx = baseX + side * (row * 2.0);
-        const by = 2.05 + row * 1.35;
-        const bz = -279 + seat * 2.0 + (Math.random() - 0.5) * 0.3;
-        const phase = Math.random() * Math.PI * 2;
-        crowdBase.push({ x: bx, y: by, z: bz, phase });
-        dummy.position.set(bx, by, bz);
-        dummy.updateMatrix();
-        crowd.setMatrixAt(ci, dummy.matrix);
-        cCol.setHex(palette[ci % palette.length]);
-        crowd.setColorAt(ci, cCol);
-        ci++;
-      }
+  for (let row = 0; row < 4; row++) {
+    for (let seat = 0; seat < 10; seat++) {
+      if (ci >= crowdCount) break;
+      const bx = 225 + row * 2.0;
+      const by = 2.05 + row * 1.35;
+      const bz = -279 + seat * 2.0 + (Math.random() - 0.5) * 0.3;
+      const phase = Math.random() * Math.PI * 2;
+      crowdBase.push({ x: bx, y: by, z: bz, phase });
+      dummy.position.set(bx, by, bz);
+      dummy.updateMatrix();
+      crowd.setMatrixAt(ci, dummy.matrix);
+      cCol.setHex(palette[ci % palette.length]);
+      crowd.setColorAt(ci, cCol);
+      ci++;
     }
   }
   crowd.instanceMatrix.needsUpdate = true;
