@@ -313,59 +313,127 @@ class SoundManagerImpl {
     this.playTone(start, 0.36, 'triangle', 0.13, end);
   }
 
+  play808(freq, duration = 0.55, volume = 0.28) {
+    if (!this.initialized || !this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    // Punchy 808 attack drop straight into booming sub fundamental
+    osc.frequency.setValueAtTime(freq * 2.1, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(30, freq), now + 0.055);
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 185;
+
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.master);
+    osc.start(now);
+    osc.stop(now + duration + 0.04);
+  }
+
+  playTrapClap(volume = 0.16) {
+    if (!this.initialized || !this.ctx || !this.noiseBuffer || this.muted) return;
+    // Layered micro-delayed bursts emulate a real studio hip-hop clap + snare snap
+    [0, 12, 24].forEach((delayMs, i) => {
+      setTimeout(() => {
+        this.playNoiseBurst(i === 2 ? 0.13 : 0.032, i === 2 ? 1950 : 3200, i === 2 ? volume : volume * 0.65);
+      }, delayMs);
+    });
+    this.playTone(188, 0.09, 'triangle', volume * 0.72, 112);
+  }
+
+  playHiHat(open = false, volume = 0.055) {
+    this.playNoiseBurst(open ? 0.12 : 0.028, open ? 6800 : 8800, volume);
+  }
+
   startMusic() {
     if (this.musicActive) return;
     this.musicActive = true;
-    // Slow, chill 78 BPM night-drive lo-fi synthwave progression (Am7 -> Fmaj7 -> Cmaj7 -> G6)
+    // Head-nodding 86 BPM Miami / West Coast Rap & 808 Trap instrumental (C minor -> Ab -> Fm -> G)
+    const bass808 = [65.41, 51.91, 43.65, 49.0]; // C2, Ab1, F1, G1
     const chords = [
-      [220.0, 261.63, 329.63, 392.0], // Am7
-      [174.61, 220.0, 261.63, 329.63], // Fmaj7
-      [196.0, 246.94, 293.66, 392.0], // G/C warm
-      [164.81, 246.94, 293.66, 329.63] // Em7
+      [261.63, 311.13, 392.0], // Cm
+      [207.65, 261.63, 311.13], // Ab
+      [174.61, 207.65, 261.63], // Fm
+      [196.0, 246.94, 293.66] // G
     ];
-    const bassNotes = [55.0, 43.65, 65.41, 49.0];
-    const melody = [
-      440, null, 523.25, null, 493.88, null, 392.0, null,
-      349.23, null, 440.0, null, 392.0, null, 329.63, null
+    // Iconic laid-back minor piano / Rhodes riff (null = rest for groove pocket!)
+    const keysBarA = [
+      523.25, null, null, 622.25, null, 587.33, null, null,
+      523.25, null, 466.16, null, 392.0, null, null, null
     ];
+    const keysBarB = [
+      415.3, null, null, 523.25, null, 466.16, null, null,
+      392.0, null, 349.23, null, 311.13, null, 392.0, null
+    ];
+    // High West-Coast style smooth sine whistle accent on bar transitions
+    const whistleLead = [null, null, null, null, null, null, null, null, 783.99, null, null, null, 622.25, null, 587.33, null];
 
     this.beatTimer = setInterval(() => {
       if (!this.initialized || !this.ctx || this.ctx.state !== 'running' || this.muted || !this.musicActive) return;
       const step = this.beatStep % 16;
       const bar = Math.floor((this.beatStep % 64) / 16);
+      const isAltBar = bar % 2 === 1;
+      const root808 = bass808[bar % bass808.length];
 
-      // Warm sustained analog pad chord at start of every bar
+      // 1. Punchy booming 808 kick/bass pattern (classic laid-back trap bounce)
+      if (step === 0) {
+        this.play808(root808, 0.72, 0.34);
+      } else if (step === 6 && !isAltBar) {
+        this.play808(root808 * 1.12, 0.42, 0.25);
+      } else if (step === 7 && isAltBar) {
+        this.play808(root808, 0.4, 0.26);
+      } else if (step === 10) {
+        this.play808(root808, 0.52, 0.3);
+      } else if (step === 14 && isAltBar) {
+        this.play808(root808 * 1.19, 0.28, 0.22);
+      }
+
+      // 2. Crisp layered clap + snare on beats 2 & 4
+      if (step === 4 || step === 12) {
+        this.playTrapClap(0.16);
+      }
+
+      // 3. Steady trap hi-hats + crisp triplet roll into the turnaround!
+      if (step === 14 || step === 15) {
+        // Rapid signature trap hi-hat roll
+        [0, 58, 116].forEach((ms) => {
+          setTimeout(() => this.playHiHat(false, 0.044), ms);
+        });
+      } else if (step === 8 && isAltBar) {
+        this.playHiHat(true, 0.055);
+      } else if (step % 2 === 0 || (step === 11 && !isAltBar)) {
+        this.playHiHat(false, step % 4 === 0 ? 0.058 : 0.036);
+      }
+
+      // 4. Warm moody Rhodes minor chord stabs on beat 1 (soft, low-passed!)
       if (step === 0) {
         const chord = chords[bar % chords.length];
         chord.forEach((freq) => {
-          this.playTone(freq, 4.6, 'sine', 0.028, null, 720);
+          this.playTone(freq, 2.2, 'triangle', 0.032, null, 980);
         });
       }
 
-      // Deep slow bass pulse on beats 1 & 3 (steps 0 and 8)
-      if (step === 0 || step === 8) {
-        const b = bassNotes[bar % bassNotes.length];
-        this.playTone(b, 0.95, 'sine', 0.095, b * 0.995, 220);
+      // 5. Laid-back minor piano riff
+      const riffNote = (isAltBar ? keysBarB : keysBarA)[step];
+      if (riffNote) {
+        this.playTone(riffNote, 0.42, 'triangle', 0.055, null, 1380 + this.currentSpeedRatio * 750);
       }
 
-      // Soft warm kick heartbeat
-      if (step === 0 || step === 10) {
-        this.playTone(98, 0.19, 'sine', 0.11, 38);
-      }
-
-      // Gentle brushed rim/shaker on backbeat
-      if (step === 4 || step === 12) {
-        this.playNoiseBurst(0.08, 1200, 0.026);
-      }
-
-      // Relaxed dreamy electric-piano bell melody
-      const mNote = melody[step];
-      if (mNote) {
-        this.playTone(mNote, 0.72, 'triangle', 0.036, null, 1150);
+      // 6. Subtle West-Coast smooth whistle glide on bar 4
+      if (bar === 3) {
+        const w = whistleLead[step];
+        if (w) this.playTone(w, 0.48, 'sine', 0.028, w * 0.985, 1900);
       }
 
       this.beatStep++;
-    }, 290); // ~78 BPM slow chill cruise!
+    }, 174); // ~86 BPM 16th-note groove (perfect laid-back cruising rap tempo!)
   }
 
   stopMusic() {
