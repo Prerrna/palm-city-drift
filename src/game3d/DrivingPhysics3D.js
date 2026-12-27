@@ -67,8 +67,9 @@ export const DrivingPhysics3D = {
     const safeDt = Math.min(0.05, Math.max(0.001, dt));
 
     const maxSpeedMs = (stats.maxSpeed || 560) * 0.145;
-    const accelMs = (stats.accel || 560) * 0.048;
-    const steerRate = (stats.handling || 3.2) * 0.72;
+    const accelMs = (stats.accel || 560) * 0.044;
+    // Grand Vegas Police Simulator style calm, weighty, forgiving steering!
+    const baseSteerRate = (stats.handling || 3.2) * 0.44;
 
     const fwdX = Math.sin(state.yaw);
     const fwdZ = Math.cos(state.yaw);
@@ -91,18 +92,26 @@ export const DrivingPhysics3D = {
       if (events.onBoost) events.onBoost();
     }
 
-    const boostMult = state.boostActive ? 1.32 : 1.0;
+    const boostMult = state.boostActive ? 1.3 : 1.0;
     const drifting = Boolean(input.handbrake) && speed > 10;
 
-    // Steering response with smooth visual wheel angle
-    const targetWheelSteer = (input.steer || 0) * 0.42;
-    state.steerAngle += (targetWheelSteer - state.steerAngle) * Math.min(1, safeDt * 12);
+    // Progressive keyboard steering smoothing (no twitchy snap-turns at high speed!)
+    const rawSteer = input.steer || 0;
+    const targetSteerInput = rawSteer;
+    const rampRate = rawSteer === 0 ? 9.0 : 4.2; // snaps back fast when released, ramps in smoothly
+    state.smoothSteer = (state.smoothSteer || 0) + (targetSteerInput - (state.smoothSteer || 0)) * Math.min(1, safeDt * rampRate);
 
-    const speedTurnFactor = Math.min(1, speed / 12);
+    // Visual front wheel angle
+    state.steerAngle = state.smoothSteer * 0.34;
+
+    // Speed-sensitive steering curve: agile at low speed, steady & planted at 220+ KM/H
+    const speedRatio = Math.min(1, speed / Math.max(20, maxSpeedMs));
+    const speedDamp = 1.0 - speedRatio * 0.44;
+    const speedTurnFactor = Math.min(1, speed / 10);
     const reverseSign = forwardSpeed < -1.5 ? -1 : 1;
-    const turnDir = -(input.steer || 0);
+    const turnDir = -state.smoothSteer;
     state.yaw = normalizeAngle(
-      state.yaw + turnDir * steerRate * (drifting ? 1.38 : 1.0) * speedTurnFactor * reverseSign * safeDt
+      state.yaw + turnDir * baseSteerRate * speedDamp * (drifting ? 1.3 : 1.0) * speedTurnFactor * reverseSign * safeDt
     );
 
     const nFwdX = Math.sin(state.yaw);
@@ -115,7 +124,7 @@ export const DrivingPhysics3D = {
     if (throttle > 0 || state.boostActive) {
       forwardSpeed += accelMs * (state.boostActive ? 1.65 : throttle) * safeDt;
     } else if (throttle < 0) {
-      if (forwardSpeed > 2) forwardSpeed -= accelMs * 2.1 * safeDt;
+      if (forwardSpeed > 2) forwardSpeed -= accelMs * 2.2 * safeDt;
       else forwardSpeed -= accelMs * 0.85 * safeDt;
     } else {
       forwardSpeed *= Math.pow(0.55, safeDt);
@@ -124,9 +133,10 @@ export const DrivingPhysics3D = {
     if (forwardSpeed > cap) forwardSpeed += (cap - forwardSpeed) * Math.min(1, safeDt * 5);
     if (forwardSpeed < -20) forwardSpeed = -20;
 
-    const grip = drifting ? 1.65 : 6.8 + (stats.grip || 60) * 0.04;
-    if (drifting && Math.abs(input.steer || 0) > 0.1) {
-      lateralSpeed += (input.steer || 0) * 14 * safeDt;
+    // Stronger planted lateral grip so normal cornering stays smooth & controlled (drifting stays fun!)
+    const grip = drifting ? 2.1 : 8.6 + (stats.grip || 60) * 0.05;
+    if (drifting && Math.abs(state.smoothSteer) > 0.1) {
+      lateralSpeed += state.smoothSteer * 10.5 * safeDt;
     }
     lateralSpeed *= Math.exp(-grip * safeDt);
 
