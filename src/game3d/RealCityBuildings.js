@@ -332,9 +332,28 @@ export function addRealBuilding(scene, lib, cfg) {
   awningNeon.position.set(cx, podiumH + 0.68, cz);
   scene.add(awningNeon);
 
-  // 2. Main sculpted tower shaft
+  // 2. Main sculpted tower shaft — real curved cylinders, chamfered octagons & tapered silhouettes!
   const shaftH = bH - podiumH;
-  const shaft = new THREE.Mesh(new THREE.BoxGeometry(bW, shaftH, bD), f.mat);
+  const variant = Math.abs(Math.round(cx + cz)) % 4;
+  let shaft;
+  if (f.kind === 'glass' && variant === 0) {
+    // Sleek elliptical glass skyscraper (modern Miami Brickell curve!)
+    shaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(Math.min(bW, bD) * 0.44, Math.min(bW, bD) * 0.5, shaftH, 16),
+      f.mat
+    );
+    shaft.scale.set(bW / Math.min(bW, bD), 1, bD / Math.min(bW, bD));
+  } else if (f.kind === 'glass' && variant === 1) {
+    // Chamfered 8-sided architectural tower
+    shaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(Math.min(bW, bD) * 0.54, Math.min(bW, bD) * 0.58, shaftH, 8),
+      f.mat
+    );
+    shaft.rotation.y = Math.PI / 8;
+    shaft.scale.set(bW / Math.min(bW, bD), 1, bD / Math.min(bW, bD));
+  } else {
+    shaft = new THREE.Mesh(new THREE.BoxGeometry(bW, shaftH, bD), f.mat);
+  }
   shaft.position.set(cx, podiumH + shaftH * 0.5 + 0.3, cz);
   shaft.castShadow = true;
   shaft.receiveShadow = true;
@@ -342,13 +361,18 @@ export function addRealBuilding(scene, lib, cfg) {
 
   // 3. Archetype-specific architectural silhouette & 3D depth!
   if (f.kind === 'deco') {
-    // Classic Miami Beach stepped wedding-cake ziggurat crown + corner vertical neon fin!
+    // Classic Miami Beach stepped wedding-cake ziggurat crown + vaulted arch cap + neon fin!
     const tier1 = new THREE.Mesh(new THREE.BoxGeometry(bW * 0.78, 3.8, bD * 0.78), lib.whiteSlabMat);
     tier1.position.set(cx, bH + 2.1, cz);
     scene.add(tier1);
-    const tier2 = new THREE.Mesh(new THREE.BoxGeometry(bW * 0.48, 3.4, bD * 0.48), lib.whiteSlabMat);
-    tier2.position.set(cx, bH + 5.6, cz);
-    scene.add(tier2);
+    const archCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(bW * 0.28, bW * 0.28, bD * 0.62, 12, 1, false, 0, Math.PI),
+      lib.whiteSlabMat
+    );
+    archCap.rotation.set(0, 0, Math.PI / 2);
+    archCap.rotation.y = Math.PI / 2;
+    archCap.position.set(cx, bH + 4.1, cz);
+    scene.add(archCap);
     const fin = new THREE.Mesh(new THREE.BoxGeometry(0.9, bH * 0.85, 1.3), neonMat);
     fin.position.set(cx + bW * 0.5 + 0.2, podiumH + bH * 0.46, cz + bD * 0.24);
     scene.add(fin);
@@ -356,7 +380,7 @@ export function addRealBuilding(scene, lib, cfg) {
     rim.position.set(cx, bH + 0.35, cz);
     scene.add(rim);
   } else if (f.kind === 'condo') {
-    // Real projecting 3D cantilevered white balcony rings wrapping the tower!
+    // Real projecting 3D cantilevered white rounded/curved balcony rings wrapping the tower!
     const ringCount = Math.min(7, Math.max(3, Math.floor(shaftH / 8.5)));
     for (let i = 1; i <= ringCount; i++) {
       const ry = podiumH + (i / (ringCount + 1)) * shaftH + 0.3;
@@ -367,20 +391,35 @@ export function addRealBuilding(scene, lib, cfg) {
       slab.position.set(cx, ry, cz);
       scene.add(slab);
     }
-    // Penthouse glass crown + rooftop pergola rim
-    const pent = new THREE.Mesh(new THREE.BoxGeometry(bW * 0.66, 5.2, bD * 0.66), f.mat);
+    // Rounded glass penthouse crown + rooftop pergola ring
+    const pent = new THREE.Mesh(
+      new THREE.CylinderGeometry(Math.min(bW, bD) * 0.34, Math.min(bW, bD) * 0.38, 5.4, 14),
+      f.mat
+    );
     pent.position.set(cx, bH + 2.8, cz);
     scene.add(pent);
-    const roofCap = new THREE.Mesh(new THREE.BoxGeometry(bW * 0.72, 0.65, bD * 0.72), lib.whiteSlabMat);
-    roofCap.position.set(cx, bH + 5.6, cz);
+    const roofCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(Math.min(bW, bD) * 0.4, Math.min(bW, bD) * 0.4, 0.65, 14),
+      lib.whiteSlabMat
+    );
+    roofCap.position.set(cx, bH + 5.7, cz);
     scene.add(roofCap);
-    const crownGlow = new THREE.Mesh(new THREE.BoxGeometry(bW * 0.74, 0.42, bD * 0.74), neonMat);
-    crownGlow.position.set(cx, bH + 5.85, cz);
+    const crownGlow = new THREE.Mesh(
+      new THREE.TorusGeometry(Math.min(bW, bD) * 0.4, 0.24, 6, 18),
+      neonMat
+    );
+    crownGlow.rotation.x = Math.PI / 2;
+    crownGlow.position.set(cx, bH + 5.95, cz);
     scene.add(crownGlow);
   } else {
-    // Modern downtown glass supertall: setback upper tier + structural belt + spire + red aviation beacon!
+    // Modern downtown glass supertall: curved tapered crown + steel belt + spire + red aviation beacon!
     const setH = Math.min(20, bH * 0.28);
-    const upper = new THREE.Mesh(new THREE.BoxGeometry(bW * 0.72, setH, bD * 0.72), f.mat);
+    const upper = new THREE.Mesh(
+      variant % 2 === 0
+        ? new THREE.CylinderGeometry(Math.min(bW, bD) * 0.28, Math.min(bW, bD) * 0.4, setH, 12)
+        : new THREE.BoxGeometry(bW * 0.72, setH, bD * 0.72),
+      f.mat
+    );
     upper.position.set(cx, bH + setH * 0.5, cz);
     upper.castShadow = true;
     scene.add(upper);
@@ -390,7 +429,13 @@ export function addRealBuilding(scene, lib, cfg) {
     band.position.set(cx, podiumH + shaftH * 0.6, cz);
     scene.add(band);
 
-    const topFrame = new THREE.Mesh(new THREE.BoxGeometry(bW * 0.74, 0.75, bD * 0.74), neonMat);
+    const topFrame = new THREE.Mesh(
+      variant % 2 === 0
+        ? new THREE.TorusGeometry(Math.min(bW, bD) * 0.3, 0.32, 6, 16)
+        : new THREE.BoxGeometry(bW * 0.74, 0.75, bD * 0.74),
+      neonMat
+    );
+    if (variant % 2 === 0) topFrame.rotation.x = Math.PI / 2;
     topFrame.position.set(cx, bH + setH + 0.35, cz);
     scene.add(topFrame);
 
