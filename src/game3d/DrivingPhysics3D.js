@@ -11,7 +11,7 @@ function normalizeAngle(a) {
  * Handles both exterior edge contact AND exact interior containment so a car
  * can NEVER ghost through any building, pole, fountain, or wall at any speed.
  */
-function resolveCircleAABB(state, r, c, events) {
+export function resolveCircleAABB(state, r, c, events = {}) {
   const closestX = Math.max(c.minX, Math.min(state.x, c.maxX));
   const closestZ = Math.max(c.minZ, Math.min(state.z, c.maxZ));
   let dx = state.x - closestX;
