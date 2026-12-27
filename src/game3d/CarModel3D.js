@@ -557,8 +557,9 @@ function buildSculptedBodyGeometry(spec, wideAdd) {
   const wR = spec.wR;
   const archR = wR + 0.075;
 
+  // Smooth transition right through the wheel arch (prevents diagonal facet folds!)
   const zStops = [];
-  const nSeg = 32;
+  const nSeg = 38;
   for (let i = 0; i <= nSeg; i++) {
     zStops.push(-halfLen + (i / nSeg) * spec.len);
   }
@@ -595,13 +596,13 @@ function buildSculptedBodyGeometry(spec, wideAdd) {
 
     const hwOuter = baseHW * wScale + archFlare;
     const hwRock = hwOuter * 0.91;
-    // Carve wheel-arch recess INWARD (x -> 0.66) so the tire & forged rim stand 100% clear!
-    const tuckFactor = smoothstep(0.05, 0.55, inArch);
-    const archWallX = hwOuter * (1 - tuckFactor) + 0.64 * tuckFactor;
+    // Softly recess arch pocket inward (eliminates diagonal Z-fold triangles!)
+    const tuckFactor = smoothstep(0.0, 0.72, inArch);
+    const archWallX = hwOuter * (1 - tuckFactor) + 0.68 * tuckFactor;
 
-    const ySill = yBotBase + (archCutH > 0 ? Math.min(0.42, archCutH * 0.6) : 0);
-    const yMidLo = Math.max(ySill + 0.04, archCutH > 0 ? Math.min(yBelt - 0.14, archCutH * 0.95) : ySill + (yBelt - ySill) * 0.35);
-    const yMidHi = Math.max(yMidLo + 0.04, ySill + (yBelt - ySill) * 0.78);
+    const ySill = yBotBase + (archCutH > 0 ? Math.min(0.4, archCutH * 0.56) : 0);
+    const yMidLo = Math.max(ySill + 0.05, archCutH > 0 ? Math.min(yBelt - 0.14, archCutH * 0.92) : ySill + (yBelt - ySill) * 0.35);
+    const yMidHi = Math.max(yMidLo + 0.05, ySill + (yBelt - ySill) * 0.78);
 
     const inDoor = smoothstep(-1.05, -0.45, z) * (1 - smoothstep(0.45, 1.05, z));
     const doorScallop = inDoor * 0.055;
@@ -618,7 +619,7 @@ function buildSculptedBodyGeometry(spec, wideAdd) {
       [0, yBotBase],
       [Math.min(hwRock * 0.62, archWallX) * tipPinch, yBotBase + 0.01],
       [Math.min(hwRock, archWallX) * tipPinch, ySill],
-      [Math.min(hwOuter - doorScallop * 0.75, archWallX + (tuckFactor > 0.2 ? 0 : 0)) * tipPinch, yMidLo],
+      [Math.min(hwOuter - doorScallop * 0.75, archWallX) * tipPinch, yMidLo],
       [(hwOuter - doorScallop * 0.2) * tipPinch, yMidHi],
       [hwOuter * 0.97 * tipPinch, Math.max(yMidHi + 0.02, yBelt - 0.015)],
       [hwOuter * 0.88 * tipPinch, yShoulder],
@@ -868,11 +869,11 @@ export function buildCarModel3D(carDef, options = {}) {
   const roofW = (spec.halfW + wideAdd * 0.35) * spec.cabTopW * 1.88;
   const roofMat = spec.carbonRoof ? carbonMat : paintMat;
   const roofCap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.5, 22, 10, 0, Math.PI * 2, 0, Math.PI * 0.48),
+    new THREE.SphereGeometry(0.5, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.48),
     roofMat
   );
-  roofCap.scale.set(roofW, 0.12, Math.max(0.75, (roofZ1 - roofZ0) * 1.38));
-  roofCap.position.set(0, roofMaxY - 0.035, (roofZ0 + roofZ1) * 0.5);
+  roofCap.scale.set(roofW, 0.14, Math.max(0.75, (roofZ1 - roofZ0) * 1.38));
+  roofCap.position.set(0, roofMaxY - 0.018, (roofZ0 + roofZ1) * 0.5);
   bodyTilt.add(roofCap);
 
   // Optional Carbon Roof Intake Scoop accessory
@@ -938,47 +939,35 @@ export function buildCarModel3D(carDef, options = {}) {
   f1Light.position.set(0, 0.28, -halfLen - 0.09);
   bodyTilt.add(f1Light);
 
-  // Rear side bumper heat-extractor aero vents (left & right!)
+  // Rear side bumper heat-extractor aero vents (clearly proud of tail curve — zero clipping!)
   for (const side of [-1, 1]) {
-    const rVent = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.08), darkMat);
-    rVent.position.set(side * (wid * 0.34), 0.44, -halfLen - 0.01);
+    const rVent = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.06), darkMat);
+    rVent.position.set(side * (wid * 0.33), 0.44, -halfLen - 0.035);
     bodyTilt.add(rVent);
   }
 
-  // 5b. Realism pass: side fender aero vent gills, flush door handles & real hinged driver door!
+  // 5b. Clean proud exterior trims — ZERO overlapping duplicate doorPanel (fixes Z-fighting completely!)
   const doorPivot = new THREE.Group();
-  doorPivot.position.set(spec.halfW * 0.92 + wideAdd * 0.44, 0.56, spec.cabEnd * halfLen - 0.34);
   bodyTilt.add(doorPivot);
 
-  const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.52, 1.18), paintMat);
-  doorPanel.position.set(0.02, 0.04, -0.58);
-  doorPivot.add(doorPanel);
-
-  // Subtle dark door seam trim + flush metallic aero handle
-  const doorHandle = new THREE.Mesh(
-    new THREE.BoxGeometry(0.04, 0.04, 0.22),
-    new THREE.MeshStandardMaterial({ color: 0x161b24, metalness: 0.92, roughness: 0.2 })
-  );
-  doorHandle.position.set(0.048, 0.17, -0.96);
-  doorPivot.add(doorHandle);
-
-  // Side glass strip attached to door so it swings open together!
-  const doorGlass = new THREE.Mesh(
-    new THREE.BoxGeometry(0.03, 0.26, 0.96),
-    glassMat
-  );
-  doorGlass.position.set(-0.08, 0.4, -0.56);
-  doorGlass.rotation.z = 0.38;
-  doorPivot.add(doorGlass);
-
-  // Side fender aero louver vents behind both front wheels (real Ferrari/Porsche/AMG detail!)
   for (const side of [-1, 1]) {
-    const ventFrame = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.22, 0.46), darkMat);
-    ventFrame.position.set(side * (spec.halfW * 0.95 + wideAdd * 0.47), 0.54, spec.frontZ - 0.56);
+    // Flush metallic aero door handle clearly proud of the curved waist (zero Z-fighting!)
+    const handleX = side * (spec.halfW * 0.99 + wideAdd * 0.48);
+    const doorHandle = new THREE.Mesh(
+      new THREE.BoxGeometry(0.036, 0.038, 0.24),
+      new THREE.MeshStandardMaterial({ color: 0x161b24, metalness: 0.92, roughness: 0.2 })
+    );
+    doorHandle.position.set(handleX, 0.73, spec.cabEnd * halfLen - 1.18);
+    bodyTilt.add(doorHandle);
+
+    // Side fender aero louver vents behind both front wheels (mounted cleanly proud!)
+    const ventX = side * (spec.halfW * 0.99 + wideAdd * 0.49);
+    const ventFrame = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.2, 0.42), darkMat);
+    ventFrame.position.set(ventX, 0.54, spec.frontZ - 0.58);
     bodyTilt.add(ventFrame);
     for (let vy = -0.06; vy <= 0.06; vy += 0.06) {
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.018, 0.42), carbonMat);
-      fin.position.set(side * (spec.halfW * 0.955 + wideAdd * 0.47), 0.54 + vy, spec.frontZ - 0.56);
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.018, 0.38), carbonMat);
+      fin.position.set(ventX + side * 0.01, 0.54 + vy, spec.frontZ - 0.58);
       bodyTilt.add(fin);
     }
   }
@@ -996,9 +985,9 @@ export function buildCarModel3D(carDef, options = {}) {
 
   if (style === 'mustang') {
     for (const sx of [-0.24, 0.24]) {
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.02, 1.45), secMat);
-      stripe.position.set(sx, 0.93, 1.35);
-      stripe.rotation.x = 0.08;
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.024, 1.38), secMat);
+      stripe.position.set(sx, 0.96, 1.32);
+      stripe.rotation.x = 0.095;
       bodyTilt.add(stripe);
     }
   } else if (style === 'amg') {
