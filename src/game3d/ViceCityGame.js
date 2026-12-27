@@ -1293,6 +1293,10 @@ export class ViceCityGame {
     this.garageEl.querySelectorAll('[data-cam]').forEach((b) => {
       b.classList.toggle('active', b.dataset.cam === preset);
     });
+    if (preset !== 'hero' && this.showroomBay?.turntable) {
+      // Face the exact requested side/wheel/rear/front of the car cleanly!
+      this.showroomBay.turntable.rotation.y = 0;
+    }
     if (preset === 'wheels') {
       this.targetOrbitAngle = Math.PI * 0.5;
       this.targetOrbitPitch = 0.08;
