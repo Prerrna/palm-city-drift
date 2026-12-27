@@ -666,6 +666,8 @@ export class CityBuilder {
       windowMaterials,
       lampBulbMaterials,
       roadMat,
+      groundMat: ground.material,
+      beachMat: beach.material,
       neonPools,
       palmCrowns,
       beacons: beaconList,
