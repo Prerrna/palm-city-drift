@@ -29,6 +29,13 @@ import {
   updateAtmosphereFX,
   GhostLapSystem
 } from './StreetRaceJuice.js';
+import {
+  BIOMES,
+  buildBiomeBackdrops,
+  buildPedestrians,
+  updatePedestrians,
+  MISSION_DEFS
+} from './WorldBiomesAndLife.js';
 import { buildPoliceCar, buildSpeedTraps, buildRainSystem, updateRainSystem } from './NFSFeatures.js';
 import {
   buildBlueZone,
@@ -112,6 +119,13 @@ export class ViceCityGame {
     this.driftSparks = new DriftSparksFX(this.scene);
     this.fxPlus = new RaceFXPlus(this.scene);
     this.atmosphereFX = buildAtmosphereFX(this.scene);
+    this.biomeFX = buildBiomeBackdrops(this.scene);
+    this.biomeIndex = 0;
+    this.pedestrians = buildPedestrians(this.scene, OCEAN_X);
+    this.missionIdx = 0;
+    this.missionProg = 0;
+    this.missionStartDrift = 0;
+    this.missionCleanSec = 0;
     this.ghostSystem = new GhostLapSystem(this.scene, CrazyGamesSDK);
     this.mirrorCam = new THREE.PerspectiveCamera(46, 224 / 54, 0.8, 320);
     this.revHolding = false;
@@ -786,6 +800,13 @@ export class ViceCityGame {
           <div class="vc-brand-sub">SEASON 01 · MIAMI STREET SERIES</div>
           <div class="vc-brand-title">PALM CITY DRIFT</div>
           <div class="vc-brand-slash"></div>
+          <div class="vc-biome-bar" id="menu-biome-bar">
+            <button class="vc-biome-btn active" data-biome="0">CITY</button>
+            <button class="vc-biome-btn" data-biome="1">SEA VIEW</button>
+            <button class="vc-biome-btn" data-biome="2">MOUNTAIN</button>
+            <button class="vc-biome-btn" data-biome="3">HILL</button>
+            <button class="vc-biome-btn" data-biome="4">ICE</button>
+          </div>
         </div>
         <div class="vc-top-hud">
           <div class="vc-wallet-clean" id="menu-wallet">$${this.cash.toLocaleString()} · ★ ${this.rep.toLocaleString()}</div>
@@ -923,6 +944,12 @@ export class ViceCityGame {
             <span class="vc-lap" id="hud-lap"></span>
           </div>
         </div>
+        <div class="vc-mission-card" id="hud-mission-card">
+          <div class="vc-mission-eyebrow">MISSION</div>
+          <div class="vc-mission-title" id="hud-mission-title">HIT 200 KM/H</div>
+          <div class="vc-mission-bar"><div class="vc-mission-fill" id="hud-mission-fill" style="width:0%;"></div></div>
+          <div class="vc-mission-meta"><span id="hud-mission-prog">0 / 200 KM/H</span><span id="hud-mission-reward" style="color:#4dff88;">+$800</span></div>
+        </div>
       </div>
 
       <div class="vc-heat-bar hidden" id="hud-heat-bar">
@@ -946,7 +973,7 @@ export class ViceCityGame {
           <button class="vc-hud-icon-btn" id="btn-hud-cam" title="Camera [C]">🎥</button>
           <button class="vc-hud-icon-btn" id="btn-hud-pause" title="Pause [P]">⏸</button>
         </div>
-        <canvas class="vc-minimap" id="hud-minimap" width="170" height="170"></canvas>
+        <canvas class="vc-minimap" id="hud-minimap" width="176" height="176"></canvas>
         <div class="vc-hud-hint">P: Pause · C: Cam · T: Sky · G: Rain</div>
       </div>
 
@@ -1262,6 +1289,9 @@ export class ViceCityGame {
     this.menuEl.querySelector('#btn-tod-sunset').onclick = () => setSky('sunset');
     this.menuEl.querySelector('#btn-tod-night').onclick = () => setSky('night');
     this.menuEl.querySelector('#btn-tod-day').onclick = () => setSky('day');
+    this.menuEl.querySelectorAll('[data-biome]').forEach((btn) => {
+      btn.onclick = () => this.selectBiome(Number(btn.dataset.biome));
+    });
     this.menuEl.querySelector('#btn-audio').onclick = () => {
       SoundManager.unlock();
       const m = SoundManager.toggleMute();
@@ -2088,12 +2118,31 @@ export class ViceCityGame {
     for (const t of this.traffic) {
       if (t.axis === 'z') {
         t.z += t.dir * t.speed * dt;
-        if (t.z > 430) t.z = -430;
-        if (t.z < -430) t.z = 430;
+        // Smooth lane turnaround at avenue ends — traffic cars NEVER vanish into thin air!
+        if (t.z > 410) {
+          t.z = 410;
+          t.dir = -1;
+          t.x += 13;
+          t.mesh.rotation.y = Math.PI;
+        } else if (t.z < -410) {
+          t.z = -410;
+          t.dir = 1;
+          t.x -= 13;
+          t.mesh.rotation.y = 0;
+        }
       } else {
         t.x += t.dir * t.speed * dt;
-        if (t.x > 218) t.x = -318;
-        if (t.x < -318) t.x = 218;
+        if (t.x > 206) {
+          t.x = 206;
+          t.dir = -1;
+          t.z -= 13;
+          t.mesh.rotation.y = -Math.PI / 2;
+        } else if (t.x < -308) {
+          t.x = -308;
+          t.dir = 1;
+          t.z += 13;
+          t.mesh.rotation.y = Math.PI / 2;
+        }
       }
       t.mesh.position.set(t.x, 0, t.z);
 
@@ -2109,8 +2158,8 @@ export class ViceCityGame {
           const overlap = minDist - dist;
           p.x += nx * overlap * 0.65;
           p.z += nz * overlap * 0.65;
-          if (t.axis === 'z') t.z -= nz * overlap * 0.65;
-          else t.x -= nx * overlap * 0.65;
+          if (t.axis === 'z') t.z = Math.max(-406, Math.min(406, t.z - nz * overlap * 0.65));
+          else t.x = Math.max(-304, Math.min(202, t.x - nx * overlap * 0.65));
           const vn = p.vx * nx + p.vz * nz;
           if (vn < 0) {
             p.vx -= nx * vn * 1.4;
@@ -2398,6 +2447,63 @@ export class ViceCityGame {
     link.href = out.toDataURL('image/png');
     link.click();
     this.showShopToast('SAVED SNAPSHOT!');
+  }
+
+  selectBiome(idx) {
+    SoundManager.unlock();
+    SoundManager.playClick();
+    this.biomeIndex = Math.max(0, Math.min(BIOMES.length - 1, idx));
+    const b = BIOMES[this.biomeIndex];
+    if (this.biomeFX?.groups) {
+      Object.entries(this.biomeFX.groups).forEach(([id, grp]) => {
+        grp.visible = id === b.id;
+      });
+    }
+    if (this.world.groundMat) this.world.groundMat.color.setHex(b.groundColor);
+    if (this.world.beachMat) this.world.beachMat.color.setHex(b.id === 'ice' ? 0xdff2ff : b.id === 'mountain' ? 0x9aa4b2 : 0xffffff);
+    if (this.world.roadMat) this.world.roadMat.color.setHex(b.roadTint);
+    this.timeKey = b.timeKey;
+    CityBuilder.applyTimePreset(this.scene, this.world, b.timeKey);
+    this.scene.environment = getCarEnvMap(this.renderer, b.timeKey);
+    this.rainEnabled = Boolean(b.rain);
+    if (this.rainLines) this.rainLines.visible = this.rainEnabled;
+    this.menuEl.querySelectorAll('[data-biome]').forEach((el) => {
+      el.classList.toggle('active', Number(el.dataset.biome) === this.biomeIndex);
+    });
+    this.refreshMenuUI();
+  }
+
+  updateMission(dt) {
+    const m = MISSION_DEFS[this.missionIdx % MISSION_DEFS.length];
+    const p = this.playerState;
+    if (m.id === 'speed_200') {
+      this.missionProg = Math.max(this.missionProg, Math.round(p.speed * 3.6));
+    } else if (m.id === 'drift_1000') {
+      this.missionProg = Math.max(0, Math.floor(this.driftScore - this.missionStartDrift));
+    } else if (m.id === 'clean_18') {
+      this.missionCleanSec += dt;
+      this.missionProg = Math.floor(this.missionCleanSec);
+    }
+
+    const pct = Math.min(100, (this.missionProg / m.target) * 100);
+    const tEl = this.hudEl?.querySelector('#hud-mission-title');
+    const fEl = this.hudEl?.querySelector('#hud-mission-fill');
+    const pEl = this.hudEl?.querySelector('#hud-mission-prog');
+    const rEl = this.hudEl?.querySelector('#hud-mission-reward');
+    if (tEl) tEl.textContent = m.title;
+    if (fEl) fEl.style.width = `${pct}%`;
+    if (pEl) pEl.textContent = `${Math.min(m.target, this.missionProg)} / ${m.target} ${m.unit}`;
+    if (rEl) rEl.textContent = `+$${m.cash}`;
+
+    if (this.missionProg >= m.target) {
+      this.addReward(m.cash, m.rep);
+      SoundManager.playLap(false);
+      this.showCallout(`MISSION DONE: ${m.title}! +$${m.cash}`, 2.1);
+      this.missionIdx = (this.missionIdx + 1) % MISSION_DEFS.length;
+      this.missionProg = 0;
+      this.missionStartDrift = this.driftScore;
+      this.missionCleanSec = 0;
+    }
   }
 
   isBossReady() {
@@ -3138,6 +3244,7 @@ export class ViceCityGame {
       );
       this.camera.lookAt(p.x, 0.78, p.z);
       this.updateTraffic(dt);
+      updatePedestrians(this.pedestrians, dt, tSec);
       if (this.rainEnabled) updateRainSystem(this.rainLines, dt, carPos, 18);
       this.renderer.render(this.scene, this.camera);
       return;
@@ -3149,6 +3256,7 @@ export class ViceCityGame {
       this.showroomLights.position.set(p.x, 0, p.z);
       this.intro.update(dt, this.camera);
       this.updateTraffic(dt);
+      updatePedestrians(this.pedestrians, dt, tSec);
       if (this.rainEnabled) updateRainSystem(this.rainLines, dt, carPos, 18);
       this.renderer.render(this.scene, this.camera);
       return;
@@ -3220,13 +3328,18 @@ export class ViceCityGame {
       }
       DrivingPhysics3D.step(dt, p, input, this.playerDef.stats, this.world.colliders, {
         onBoost: () => {
+          if (MISSION_DEFS[this.missionIdx % MISSION_DEFS.length].id === 'nitro_3') this.missionProg++;
           if (this.hasPerk('twin_nos')) p.boostTimer *= 1.45;
           SoundManager.playBoost();
           this.shake = Math.max(this.shake, 0.35);
           this.showCallout('NITRO!', 0.9);
         },
         onHit: (intensity) => {
-          if (intensity > 0.32) this.lapClean = false;
+          if (intensity > 0.32) {
+            this.lapClean = false;
+            this.missionCleanSec = 0;
+            if (MISSION_DEFS[this.missionIdx % MISSION_DEFS.length].id === 'clean_18') this.missionProg = 0;
+          }
           if (this.hasPerk('armor')) {
             p.vx *= 1.08;
             p.vz *= 1.08;
@@ -3337,6 +3450,7 @@ export class ViceCityGame {
           this.overtakeCooldown = 1.8;
           const isDraftPass = this.draftWindow > 0;
           const reward = isDraftPass ? 350 : 250;
+          if (MISSION_DEFS[this.missionIdx % MISSION_DEFS.length].id === 'overtake_2') this.missionProg++;
           this.addReward(reward, isDraftPass ? 160 : 110);
           SoundManager.playNearMiss();
           this.showCallout(isDraftPass ? `DRAFT PASS! +$${reward}` : `OVERTAKE! +$${reward}`, 1.25);
@@ -3372,6 +3486,7 @@ export class ViceCityGame {
       SoundManager.updateContinuous(p.speed / 82, p.isDrifting, p.boostActive);
 
       this.checkPlayerRaceProgress(dt);
+      this.updateMission(dt);
     }
 
     if (this.phase !== 'paused') {
@@ -3380,6 +3495,10 @@ export class ViceCityGame {
       const baseAmb = (TIME_PRESETS[this.timeKey] || TIME_PRESETS.sunset).ambientIntensity;
       this.world.ambientLight.intensity = baseAmb + lightning * 1.45;
       this.updateTraffic(dt);
+      updatePedestrians(this.pedestrians, dt, tSec);
+      if (this.biomeFX?.aurora) {
+        this.biomeFX.aurora.position.x = -100 + Math.sin(tSec * 0.25) * 40;
+      }
       this.updatePoliceAndTraps(dt, tSec);
       this.updateCrossGameSystems(dt, tSec);
       updateRainSystem(this.rainLines, dt, carPos, p.speed);
@@ -3570,50 +3689,74 @@ export class ViceCityGame {
       if (this.calloutTimer <= 0) this.calloutEl.style.opacity = '0';
     }
 
-    // Draw live minimap
+    // ─── BEAUTIFUL ROTATING CIRCULAR GPS NAVIGATION RADAR (PLAYER ALWAYS POINTS UP!) ───
     const ctx = this.minimapCtx;
-    const w = 170;
-    const h = 170;
+    const w = 176;
+    const h = 176;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const rad = w * 0.5 - 2;
+    const scale = 0.24; // meters -> radar pixels (shows ~360m ahead clearly!)
+    const biome = BIOMES[this.biomeIndex] || BIOMES[0];
+
     ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.clip();
 
-    // Ocean & Beach strip
-    const toMapX = (wx) => ((wx + 370) / 760) * w;
-    const toMapZ = (wz) => ((wz + 460) / 920) * h;
+    // Rich dark GPS map base background
+    ctx.fillStyle = biome.mapBg;
+    ctx.fillRect(0, 0, w, h);
 
-    ctx.fillStyle = '#1b4f72';
-    ctx.fillRect(toMapX(OCEAN_X + 100), 0, w, h);
-    ctx.fillStyle = '#d9b382';
-    ctx.fillRect(toMapX(OCEAN_X), 0, toMapX(OCEAN_X + 105) - toMapX(OCEAN_X), h);
+    // Transform world coords relative to player, rotating so car forward (+sin yaw, +cos yaw) points UP (-Y)!
+    ctx.save();
+    ctx.translate(cx, cy + 12);
+    ctx.rotate(p.yaw - Math.PI);
+    ctx.translate(-p.x * scale, -p.z * scale);
 
-    // Streets
-    ctx.strokeStyle = 'rgba(220,230,255,0.45)';
-    ctx.lineWidth = 3;
+    // Ocean & beach coastline strip
+    ctx.fillStyle = biome.id === 'ice' ? '#2c6896' : '#0d5685';
+    ctx.fillRect((OCEAN_X + 100) * scale, -600 * scale, 400 * scale, 1200 * scale);
+    ctx.fillStyle = biome.id === 'ice' ? '#a7d8f5' : biome.id === 'hill' ? '#589e4e' : '#c9a675';
+    ctx.fillRect(OCEAN_X * scale, -600 * scale, 102 * scale, 1200 * scale);
+
+    // Subtle city block building footprints for real GTA / NFS GPS depth!
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    for (const c of this.world.colliders) {
+      if (c.maxX - c.minX > 120) continue;
+      ctx.fillRect(c.minX * scale, c.minZ * scale, (c.maxX - c.minX) * scale, (c.maxZ - c.minZ) * scale);
+    }
+
+    // Crisp city road grid
+    ctx.strokeStyle = biome.mapRoad;
+    ctx.lineWidth = 6.5;
     for (const rx of this.world.roadXs) {
       ctx.beginPath();
-      ctx.moveTo(toMapX(rx), toMapZ(-440));
-      ctx.lineTo(toMapX(rx), toMapZ(440));
+      ctx.moveTo(rx * scale, -440 * scale);
+      ctx.lineTo(rx * scale, 440 * scale);
       ctx.stroke();
     }
     for (const rz of this.world.roadZs) {
       ctx.beginPath();
-      ctx.moveTo(toMapX(-320), toMapZ(rz));
-      ctx.lineTo(toMapX(218), toMapZ(rz));
+      ctx.moveTo(-320 * scale, rz * scale);
+      ctx.lineTo(222 * scale, rz * scale);
       ctx.stroke();
     }
 
-    // Glowing NFS rounded racing route ribbon & next checkpoint marker in Race mode
+    // Glowing GPS route ribbon & pulsing active checkpoint ring
     if (this.mode === 'race') {
       if (this.world.raceTrackFX && this.world.raceTrackFX.curve) {
-        const pts = this.world.raceTrackFX.curve.getPoints(80);
+        const pts = this.world.raceTrackFX.curve.getPoints(90);
         ctx.save();
-        ctx.strokeStyle = '#00f0ff';
-        ctx.shadowColor = '#00f0ff';
-        ctx.shadowBlur = 6;
-        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = biome.mapAccent;
+        ctx.shadowColor = biome.mapAccent;
+        ctx.shadowBlur = 8;
+        ctx.lineWidth = 4;
         ctx.beginPath();
         pts.forEach((pt, i) => {
-          const mx = toMapX(pt.x);
-          const mz = toMapZ(pt.z);
+          const mx = pt.x * scale;
+          const mz = pt.z * scale;
           if (i === 0) ctx.moveTo(mx, mz);
           else ctx.lineTo(mx, mz);
         });
@@ -3622,71 +3765,85 @@ export class ViceCityGame {
         ctx.restore();
       }
       const wp = this.world.raceWaypoints[p.nextGate];
+      const pulseR = 6 + Math.sin(performance.now() * 0.008) * 2.5;
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(wp.x * scale, wp.z * scale, pulseR, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.fillStyle = '#ffd166';
       ctx.beginPath();
-      ctx.arc(toMapX(wp.x), toMapZ(wp.z), 5.5, 0, Math.PI * 2);
+      ctx.arc(wp.x * scale, wp.z * scale, 4, 0, Math.PI * 2);
       ctx.fill();
 
       for (const r of this.rivals) {
-        ctx.fillStyle = r.def.glowColor;
+        ctx.fillStyle = r.isBoss ? '#ff2ea6' : r.def.glowColor;
         ctx.beginPath();
-        ctx.arc(toMapX(r.x), toMapZ(r.z), 3.4, 0, Math.PI * 2);
+        ctx.arc(r.x * scale, r.z * scale, r.isBoss ? 5 : 3.8, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
-    // Police interceptors pulsing red/blue on radar!
+    // Police interceptors pulsing red/blue on GPS!
     const blinkRed = Math.sin(performance.now() * 0.016) > 0;
     for (const c of this.cops) {
-      ctx.fillStyle = c.chasing ? (blinkRed ? '#ff2442' : '#1e8cff') : 'rgba(130,180,255,0.6)';
+      ctx.fillStyle = c.chasing ? (blinkRed ? '#ff2442' : '#1e8cff') : 'rgba(130,185,255,0.75)';
       ctx.beginPath();
-      ctx.arc(toMapX(c.x), toMapZ(c.z), c.chasing ? 4.4 : 2.8, 0, Math.PI * 2);
+      ctx.arc(c.x * scale, c.z * scale, c.chasing ? 4.8 : 3.0, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // PUBG Blue Zone storm ring on minimap!
+    // PUBG Blue Zone storm ring on radar
     if (this.blueZone.active) {
       ctx.strokeStyle = '#00a2ff';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.arc(toMapX(this.blueZone.cx), toMapZ(this.blueZone.cz), (this.blueZone.radius / 760) * w, 0, Math.PI * 2);
+      ctx.arc(this.blueZone.cx * scale, this.blueZone.cz * scale, this.blueZone.radius * scale, 0, Math.PI * 2);
       ctx.stroke();
-
-      for (const r of this.rivals) {
-        if (!r.alive) continue;
-        ctx.fillStyle = '#ff7a18';
-        ctx.beginPath();
-        ctx.arc(toMapX(r.x), toMapZ(r.z), 3.4, 0, Math.PI * 2);
-        ctx.fill();
-      }
     }
 
-    // Red-smoke supply airdrops on minimap!
-    for (const ad of this.airdrops) {
-      ctx.fillStyle = '#ff2442';
-      ctx.fillRect(toMapX(ad.x) - 3.5, toMapZ(ad.z) - 3.5, 7, 7);
-    }
-
-    // Traffic dots
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    // Traffic blips
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
     for (const t of this.traffic) {
-      ctx.fillRect(toMapX(t.x) - 1, toMapZ(t.z) - 1, 2, 2);
+      ctx.fillRect(t.x * scale - 1.5, t.z * scale - 1.5, 3, 3);
     }
 
-    // Player directional triangle
-    const px = toMapX(p.x);
-    const pz = toMapZ(p.z);
-    ctx.save();
-    ctx.translate(px, pz);
-    ctx.rotate(-p.yaw + Math.PI);
-    ctx.fillStyle = '#00f0ff';
+    ctx.restore(); // end rotating world
+
+    // Subtle radar sweep cone & center player chevron pointing straight UP!
+    const coneGrad = ctx.createRadialGradient(cx, cy + 12, 4, cx, cy + 12, 68);
+    coneGrad.addColorStop(0, 'rgba(0,240,255,0.22)');
+    coneGrad.addColorStop(1, 'rgba(0,240,255,0)');
+    ctx.fillStyle = coneGrad;
     ctx.beginPath();
-    ctx.moveTo(0, -6);
-    ctx.lineTo(4.5, 5);
-    ctx.lineTo(-4.5, 5);
+    ctx.moveTo(cx, cy + 12);
+    ctx.arc(cx, cy + 12, 68, -Math.PI * 0.72, -Math.PI * 0.28);
     ctx.closePath();
     ctx.fill();
-    ctx.restore();
+
+    ctx.fillStyle = '#00f0ff';
+    ctx.strokeStyle = '#071222';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + 3);
+    ctx.lineTo(cx + 6.5, cy + 18);
+    ctx.lineTo(cx, cy + 14.5);
+    ctx.lineTo(cx - 6.5, cy + 18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Orbiting North ('N') compass marker around radar rim!
+    const nAng = p.yaw - Math.PI;
+    const nx = cx + Math.sin(nAng) * (rad - 11);
+    const ny = cy - Math.cos(nAng) * (rad - 11);
+    ctx.fillStyle = '#ffd166';
+    ctx.font = '900 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', nx, ny);
+
+    ctx.restore(); // end circular clip
   }
 
   drawTachometer(rpmRatio, boosting) {
