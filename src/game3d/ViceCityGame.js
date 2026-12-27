@@ -17,8 +17,8 @@ import { SoundManager } from '../managers/SoundManager.js';
 import { CityBuilder, TIME_PRESETS, OCEAN_X } from './CityBuilder.js';
 import { buildCarModel3D, buildTrafficCar } from './CarModel3D.js';
 import { DrivingPhysics3D } from './DrivingPhysics3D.js';
-import { MultiplayerClient } from './MultiplayerClient.js';
 import { CrazyGamesSDK } from './CrazyGamesSDK.js';
+import { getCarEnvMap } from './EnvMap.js';
 import { buildPoliceCar, buildSpeedTraps, buildRainSystem, updateRainSystem } from './NFSFeatures.js';
 import {
   buildBlueZone,
@@ -85,10 +85,22 @@ export class ViceCityGame {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
+    this.scene.environment = getCarEnvMap(this.renderer, this.timeKey);
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.4, 2200);
 
     // Build Miami / Vice City 3D world
     this.world = CityBuilder.build(this.scene, this.timeKey);
+
+    // Dedicated glossy automotive showroom studio light rig (active in menu orbit)
+    this.showroomLights = new THREE.Group();
+    const srKey = new THREE.PointLight(0xfff1dc, 42, 22, 1.4);
+    srKey.position.set(4.5, 4.8, 5.2);
+    const srRim = new THREE.PointLight(0x45f2ff, 34, 22, 1.4);
+    srRim.position.set(-5.2, 3.6, -4.6);
+    const srFill = new THREE.PointLight(0xff42b8, 22, 20, 1.4);
+    srFill.position.set(5.4, 2.2, -4.2);
+    this.showroomLights.add(srKey, srRim, srFill);
+    this.scene.add(this.showroomLights);
 
     // Build particle pool for tire smoke & nitro dust
     this.smokeParticles = [];
@@ -187,32 +199,8 @@ export class ViceCityGame {
     this.stuntComboTimer = 0;
     this.takedowns = 0;
 
-    // Real-time Multiplayer state
+    // Driver profile
     this.playerName = CrazyGamesSDK.getItem('vice_driver_name') || `DRIVER ${Math.floor(10 + Math.random() * 89)}`;
-    this.onlineActive = false;
-    this.onlineMode = 'race'; // 'race' | 'roam'
-    this.onlineRoomCode = null;
-    this.onlinePlayers = [];
-    this.remoteCars = new Map(); // id -> { model, tagEl, x, z, yaw, tx, tz, tyaw, speed, steer, boost, drift, braking, wheelSpin, lap, totalProgress, finished, finishTime, sig }
-    this.mp = new MultiplayerClient({
-      onJoined: (msg) => {
-        this.onlineRoomCode = msg.roomCode;
-        this.refreshOnlineLobby();
-      },
-      onLobby: (msg) => {
-        this.onlineRoomCode = msg.roomCode;
-        this.onlinePlayers = msg.players || [];
-        this.refreshOnlineLobby();
-      },
-      onSessionStart: (msg) => this.handleOnlineSessionStart(msg),
-      onRemoteState: (msg) => this.handleRemoteState(msg),
-      onLeave: (id) => this.removeRemoteCar(id),
-      onPing: () => {},
-      onClose: () => {
-        this.onlineActive = false;
-        this.clearRemoteCars();
-      }
-    });
 
     // Build crisp HTML/CSS Showroom Menu + In-Game HUD
     this.buildUI();
@@ -226,12 +214,6 @@ export class ViceCityGame {
       const ab = this.menuEl?.querySelector('#btn-audio');
       if (ab) ab.textContent = muted ? 'SOUND OFF' : 'SOUND ON';
     });
-
-    // Auto-open room if URL includes ?room=XXXX invite link
-    const urlRoom = new URLSearchParams(window.location.search).get('room');
-    if (urlRoom) {
-      this.openOnlineModal(urlRoom.toUpperCase());
-    }
 
     // Start loop
     this.lastTime = performance.now();
@@ -351,24 +333,20 @@ export class ViceCityGame {
       this.winnerName = null;
       this.world.gateGroup.visible = true;
       if (this.checkpointBeacon) this.checkpointBeacon.visible = true;
-      if (this.onlineActive) {
-        this.setRivalsVisible(false);
-      } else {
-        this.spawnRivals();
-        this.setRivalsVisible(true);
-        this.rivals.forEach((r, i) => {
-          r.x = i === 0 ? 212 : i === 1 ? 204 : 212;
-          r.z = i === 0 ? -298 : -286;
-          r.yaw = 0;
-          r.speed = 0;
-          r.nextGate = 1;
-          r.lap = 1;
-          r.totalProgress = 0;
-          r.finished = false;
-          r.model.root.position.set(r.x, 0, r.z);
-          r.model.root.rotation.y = 0;
-        });
-      }
+      this.spawnRivals();
+      this.setRivalsVisible(true);
+      this.rivals.forEach((r, i) => {
+        r.x = i === 0 ? 212 : i === 1 ? 204 : 212;
+        r.z = i === 0 ? -298 : -286;
+        r.yaw = 0;
+        r.speed = 0;
+        r.nextGate = 1;
+        r.lap = 1;
+        r.totalProgress = 0;
+        r.finished = false;
+        r.model.root.position.set(r.x, 0, r.z);
+        r.model.root.rotation.y = 0;
+      });
     } else if (this.mode === 'royale') {
       // PUBG × Burnout Battle Royale drop!
       this.playerState.x = 208;
@@ -448,12 +426,10 @@ export class ViceCityGame {
     SoundManager.stopMusic();
     CrazyGamesSDK.gameplayStop();
     this.phase = 'menu';
-    this.onlineActive = false;
-    this.clearRemoteCars();
     this.pauseEl.classList.add('hidden');
     this.hudEl.classList.add('hidden');
     this.menuEl.classList.remove('hidden');
-    this.world.gateGroup.visible = false;
+    this.world.gateGroup.visible = this.mode === 'race';
     if (this.checkpointBeacon) this.checkpointBeacon.visible = false;
     if (this.blueZone) {
       this.blueZone.active = false;
@@ -509,6 +485,7 @@ export class ViceCityGame {
     const idx = (TIME_KEYS.indexOf(this.timeKey) + 1) % TIME_KEYS.length;
     this.timeKey = TIME_KEYS[idx];
     CityBuilder.applyTimePreset(this.scene, this.world, this.timeKey);
+    this.scene.environment = getCarEnvMap(this.renderer, this.timeKey);
     // Auto-enable atmospheric rain in Night mode (still toggleable with G!)
     this.rainEnabled = this.timeKey === 'night';
     if (this.rainLines) this.rainLines.visible = this.rainEnabled;
@@ -542,7 +519,7 @@ export class ViceCityGame {
   }
 
   triggerPursuit(heat = 1) {
-    if (this.onlineActive || this.mode === 'race') return;
+    if (this.mode === 'race') return;
     if (this.heatLevel === 0) {
       SoundManager.playPursuitStart();
       this.showCallout('PURSUIT INITIATED! ESCAPE!', 1.8);
@@ -688,7 +665,6 @@ export class ViceCityGame {
             <button class="vc-chip" id="btn-mode-roam">FREE ROAM</button>
             <button class="vc-chip" id="btn-mode-race">STREET RACE</button>
             <button class="vc-chip" id="btn-mode-royale" style="border-color:#00a2ff;color:#99e0ff;">ROYALE</button>
-            <button class="vc-chip" id="btn-mode-online" style="border-color:#39ff14;color:#b8ffad;">ONLINE LIVE</button>
           </div>
           <button class="vc-play-btn" id="btn-play">DRIVE NOW</button>
           <div class="vc-controls-hint">W/↑ Drive · S/↓ Brake · A/D Steer · Space Drift · Shift Nitro · C Camera · T Time · H Horn</div>
@@ -728,40 +704,6 @@ export class ViceCityGame {
     `;
     this.container.appendChild(this.garageEl);
 
-    // 2b. Real-Time Multiplayer Lobby Modal
-    this.mpEl = document.createElement('div');
-    this.mpEl.className = 'vc-mp-modal hidden';
-    this.mpEl.innerHTML = `
-      <div class="vc-mp-card">
-        <div class="vc-mp-head">
-          <div class="vc-mp-title">ONLINE MULTIPLAYER</div>
-          <button class="vc-chip" id="btn-mp-close">CLOSE ✕</button>
-        </div>
-        <input class="vc-mp-input" id="mp-name" maxlength="16" placeholder="Your driver name" value="${this.playerName}" />
-        <div class="vc-mp-actions">
-          <button class="vc-opt-btn active" id="btn-mp-quick">QUICK MATCH</button>
-          <button class="vc-opt-btn" id="btn-mp-create">CREATE ROOM</button>
-        </div>
-        <div class="vc-mp-join-row">
-          <input class="vc-mp-input" id="mp-code-input" maxlength="8" placeholder="Room code (e.g. A7K9)" style="text-transform:uppercase;" />
-          <button class="vc-opt-btn" id="btn-mp-join" style="white-space:nowrap;">JOIN CODE</button>
-        </div>
-        <div class="vc-mp-room-badge hidden" id="mp-room-badge">
-          <span id="mp-room-text">ROOM: GLOBAL</span>
-          <button class="vc-opt-btn" id="btn-mp-copy">COPY LINK</button>
-        </div>
-        <div class="vc-mp-players" id="mp-players-list">
-          <div style="font-size:12px;color:#9ab0cf;text-align:center;">Join Quick Match or Create a Room to race real people!</div>
-        </div>
-        <div class="vc-mp-status" id="mp-status"></div>
-        <div class="vc-mp-actions">
-          <button class="vc-play-btn" id="btn-mp-start-race" style="flex:1;font-size:15px;padding:12px 16px;" disabled>START ONLINE RACE</button>
-          <button class="vc-modal-btn" id="btn-mp-start-roam" style="flex:1;" disabled>CRUISE TOGETHER</button>
-        </div>
-      </div>
-    `;
-    this.container.appendChild(this.mpEl);
-
     // 3. In-Game HUD
     this.hudEl = document.createElement('div');
     this.hudEl.className = 'vc-hud hidden';
@@ -777,7 +719,6 @@ export class ViceCityGame {
             <span class="vc-pos" id="hud-pos"></span>
             <span class="vc-lap" id="hud-lap"></span>
           </div>
-          <div class="vc-mp-hud-pill hidden" id="hud-mp-pill"></div>
         </div>
       </div>
 
@@ -975,7 +916,7 @@ export class ViceCityGame {
           </div>
         </div>
         <div class="vc-help-tip">
-          <b>Auto-adapts to AZERTY / QWERTY layouts!</b> Press <b>P</b> (or click ⏸) to pause without exiting fullscreen. Play solo in <b>Free Roam / Street Race / Royale</b> or click <b>ONLINE LIVE</b> to race friends!
+          <b>Auto-adapts to AZERTY / QWERTY layouts!</b> Press <b>P</b> (or click ⏸) to pause without exiting fullscreen. Choose <b>Free Roam</b>, <b>Street Race</b> (with neon NFS racing line &amp; portals), or <b>Royale</b> elimination!
         </div>
         <button class="vc-play-btn" id="btn-help-gotit" style="width:100%;font-size:17px;padding:12px 24px;">GOT IT · LET'S DRIVE</button>
       </div>
@@ -990,7 +931,6 @@ export class ViceCityGame {
     this.resultsEl.querySelector('#btn-res-roam').onclick = () => {
       this.resultsEl.classList.add('hidden');
       this.mode = 'freeroam';
-      this.onlineActive = false;
       this.startSession();
     };
     this.resultsEl.querySelector('#btn-res-menu').onclick = () => {
@@ -1042,48 +982,12 @@ export class ViceCityGame {
       this.customEl.classList.add('hidden');
       this.startSession();
     };
-    this.menuEl.querySelector('#btn-mode-roam').onclick = () => { this.mode = 'freeroam'; this.refreshMenuUI(); };
-    this.menuEl.querySelector('#btn-mode-race').onclick = () => { this.mode = 'race'; this.refreshMenuUI(); };
-    this.menuEl.querySelector('#btn-mode-royale').onclick = () => { this.mode = 'royale'; this.refreshMenuUI(); };
-    this.menuEl.querySelector('#btn-mode-online').onclick = () => this.openOnlineModal();
-    // Hide self-hosted Online Live button on static portals (CrazyGames, GitHub Pages) so players never hit an offline server
-    const host = window.location.hostname || '';
-    const isStaticPortal = host.includes('crazygames') || host.includes('1001juegos') || host.includes('game-files') || host.includes('github.io');
-    const onlineBtn = this.menuEl.querySelector('#btn-mode-online');
-    if (onlineBtn && isStaticPortal) {
-      onlineBtn.style.display = 'none';
-    }
-
-    // Online Lobby actions
-    this.mpEl.querySelector('#btn-mp-close').onclick = () => this.mpEl.classList.add('hidden');
-    this.mpEl.querySelector('#mp-name').oninput = (e) => {
-      this.playerName = e.target.value.trim() || 'DRIVER';
-      CrazyGamesSDK.setItem('vice_driver_name', this.playerName);
-      if (this.mp.connected) this.mp.updateProfile(this.getMyProfile());
-    };
-    this.mpEl.querySelector('#btn-mp-quick').onclick = () => this.joinOnlineRoom('GLOBAL');
-    this.mpEl.querySelector('#btn-mp-create').onclick = () => this.joinOnlineRoom('CREATE');
-    this.mpEl.querySelector('#btn-mp-join').onclick = () => {
-      const code = this.mpEl.querySelector('#mp-code-input').value.trim().toUpperCase();
-      if (code) this.joinOnlineRoom(code);
-    };
-    this.mpEl.querySelector('#btn-mp-copy').onclick = () => {
-      if (!this.onlineRoomCode) return;
-      const url = `${window.location.origin}/?room=${this.onlineRoomCode}`;
-      navigator.clipboard?.writeText(url).catch(() => {});
-      this.mpEl.querySelector('#mp-status').textContent = `Copied invite link! ${url}`;
-    };
-    this.mpEl.querySelector('#btn-mp-start-race').onclick = () => {
-      SoundManager.unlock();
-      this.mp.startRace();
-    };
-    this.mpEl.querySelector('#btn-mp-start-roam').onclick = () => {
-      SoundManager.unlock();
-      this.mp.startRoam();
-    };
-    this.menuEl.querySelector('#btn-tod-sunset').onclick = () => { this.timeKey = 'sunset'; CityBuilder.applyTimePreset(this.scene, this.world, 'sunset'); this.refreshMenuUI(); };
-    this.menuEl.querySelector('#btn-tod-night').onclick = () => { this.timeKey = 'night'; CityBuilder.applyTimePreset(this.scene, this.world, 'night'); this.refreshMenuUI(); };
-    this.menuEl.querySelector('#btn-tod-day').onclick = () => { this.timeKey = 'day'; CityBuilder.applyTimePreset(this.scene, this.world, 'day'); this.refreshMenuUI(); };
+    this.menuEl.querySelector('#btn-mode-roam').onclick = () => { this.mode = 'freeroam'; this.world.gateGroup.visible = false; this.refreshMenuUI(); };
+    this.menuEl.querySelector('#btn-mode-race').onclick = () => { this.mode = 'race'; this.world.gateGroup.visible = true; this.refreshMenuUI(); };
+    this.menuEl.querySelector('#btn-mode-royale').onclick = () => { this.mode = 'royale'; this.world.gateGroup.visible = false; this.refreshMenuUI(); };
+    this.menuEl.querySelector('#btn-tod-sunset').onclick = () => { this.timeKey = 'sunset'; CityBuilder.applyTimePreset(this.scene, this.world, 'sunset'); this.scene.environment = getCarEnvMap(this.renderer, 'sunset'); this.refreshMenuUI(); };
+    this.menuEl.querySelector('#btn-tod-night').onclick = () => { this.timeKey = 'night'; CityBuilder.applyTimePreset(this.scene, this.world, 'night'); this.scene.environment = getCarEnvMap(this.renderer, 'night'); this.refreshMenuUI(); };
+    this.menuEl.querySelector('#btn-tod-day').onclick = () => { this.timeKey = 'day'; CityBuilder.applyTimePreset(this.scene, this.world, 'day'); this.scene.environment = getCarEnvMap(this.renderer, 'day'); this.refreshMenuUI(); };
     this.menuEl.querySelector('#btn-audio').onclick = () => {
       SoundManager.unlock();
       const m = SoundManager.toggleMute();
@@ -1121,230 +1025,6 @@ export class ViceCityGame {
     this.refreshMenuUI();
   }
 
-  getMyProfile() {
-    return {
-      name: this.playerName,
-      carIndex: this.carIndex,
-      paintIndex: this.paintIndex,
-      custom: this.custom
-    };
-  }
-
-  openOnlineModal(autoJoinCode = null) {
-    SoundManager.unlock();
-    SoundManager.playClick();
-    this.customEl.classList.add('hidden');
-    this.mpEl.classList.remove('hidden');
-    if (autoJoinCode) {
-      this.joinOnlineRoom(autoJoinCode);
-    }
-  }
-
-  async joinOnlineRoom(roomCode) {
-    const statusEl = this.mpEl.querySelector('#mp-status');
-    statusEl.textContent = 'Connecting to live server...';
-    try {
-      await this.mp.connect();
-      this.mp.join(roomCode, this.getMyProfile());
-      statusEl.textContent = 'Connected! Waiting for players or hit Start.';
-    } catch (err) {
-      statusEl.textContent = err.message || 'Could not reach multiplayer server.';
-    }
-  }
-
-  refreshOnlineLobby() {
-    const badge = this.mpEl.querySelector('#mp-room-badge');
-    const roomTxt = this.mpEl.querySelector('#mp-room-text');
-    const listEl = this.mpEl.querySelector('#mp-players-list');
-    const startRaceBtn = this.mpEl.querySelector('#btn-mp-start-race');
-    const startRoamBtn = this.mpEl.querySelector('#btn-mp-start-roam');
-
-    if (this.onlineRoomCode) {
-      badge.classList.remove('hidden');
-      roomTxt.textContent = `ROOM: ${this.onlineRoomCode}  (${this.onlinePlayers.length} ONLINE)`;
-      startRaceBtn.disabled = false;
-      startRoamBtn.disabled = false;
-    }
-
-    listEl.innerHTML = '';
-    this.onlinePlayers.forEach((pl) => {
-      const carDef = CARS[pl.carIndex % CARS.length];
-      const row = document.createElement('div');
-      row.className = 'vc-mp-player-row';
-      const isMe = pl.id === this.mp.id;
-      row.innerHTML = `
-        <span style="color:${isMe ? '#00f0ff' : '#ffffff'}">${pl.name}${isMe ? ' (YOU)' : ''}</span>
-        <span style="color:${carDef.glowColor};font-size:11px;">${carDef.shortName}</span>
-      `;
-      listEl.appendChild(row);
-    });
-  }
-
-  handleOnlineSessionStart(msg) {
-    this.onlineActive = true;
-    this.mode = msg.mode === 'racing' ? 'race' : 'freeroam';
-    const mySlot = (msg.slots && typeof msg.slots[this.mp.id] === 'number') ? msg.slots[this.mp.id] : 0;
-
-    this.mpEl.classList.add('hidden');
-    this.menuEl.classList.add('hidden');
-    this.customEl.classList.add('hidden');
-    this.pauseEl.classList.add('hidden');
-    if (this.resultsEl) this.resultsEl.classList.add('hidden');
-    this.hudEl.classList.remove('hidden');
-    if (this.onboardEl) {
-      this.onboardEl.classList.toggle('hidden', this.onboardDismissed);
-    }
-
-    SoundManager.unlock();
-    SoundManager.setMuted(this.prefs.muted);
-    SoundManager.startMusic();
-
-    this.resetPlayerAtStart(mySlot);
-
-    if (this.mode === 'race') {
-      this.phase = 'countdown';
-      this.countdownTimer = 3.2;
-      this.lastCountNum = 4;
-      this.showCallout(`ONLINE RACE · ROOM ${this.onlineRoomCode}`, 2.0);
-    } else {
-      this.phase = 'playing';
-      this.countdownEl.textContent = '';
-      this.showCallout(`ONLINE ROAM · ROOM ${this.onlineRoomCode}`, 2.0);
-    }
-  }
-
-  handleRemoteState(msg) {
-    if (!this.onlineActive && this.phase === 'menu') return;
-    if (msg.id === this.mp.id) return;
-    const sig = `${msg.carIndex}-${msg.paintIndex}-${JSON.stringify(msg.custom || {})}`;
-    let rc = this.remoteCars.get(msg.id);
-
-    if (!rc || rc.sig !== sig) {
-      if (rc) {
-        this.scene.remove(rc.model.root);
-        if (rc.tagEl) rc.tagEl.remove();
-      }
-      const baseDef = resolveCarPaint(CARS[(msg.carIndex || 0) % CARS.length], msg.paintIndex || 0);
-      const model = buildCarModel3D(baseDef, { isPlayer: false, custom: msg.custom || {} });
-      model.root.position.set(msg.x, 0, msg.z);
-      model.root.rotation.y = msg.yaw;
-      this.scene.add(model.root);
-
-      const tagEl = document.createElement('div');
-      tagEl.className = 'vc-name-tag';
-      tagEl.textContent = msg.name || 'PLAYER';
-      tagEl.style.borderColor = baseDef.glowColor;
-      this.container.appendChild(tagEl);
-
-      rc = {
-        id: msg.id,
-        name: msg.name || 'PLAYER',
-        color: baseDef.glowColor,
-        model,
-        tagEl,
-        sig,
-        x: msg.x,
-        z: msg.z,
-        yaw: msg.yaw,
-        tx: msg.x,
-        tz: msg.z,
-        tyaw: msg.yaw,
-        speed: msg.speed || 0,
-        steer: msg.steer || 0,
-        boost: Boolean(msg.boost),
-        drift: Boolean(msg.drift),
-        braking: Boolean(msg.braking),
-        wheelSpin: 0,
-        lap: msg.lap || 1,
-        totalProgress: msg.totalProgress || 0,
-        finished: Boolean(msg.finished),
-        finishTime: msg.finishTime || 0
-      };
-      this.remoteCars.set(msg.id, rc);
-      return;
-    }
-
-    rc.name = msg.name || rc.name;
-    rc.tx = msg.x;
-    rc.tz = msg.z;
-    rc.tyaw = msg.yaw;
-    rc.speed = msg.speed || 0;
-    rc.steer = msg.steer || 0;
-    rc.boost = Boolean(msg.boost);
-    rc.drift = Boolean(msg.drift);
-    rc.braking = Boolean(msg.braking);
-    rc.lap = msg.lap || 1;
-    rc.totalProgress = msg.totalProgress || 0;
-    const justFinished = !rc.finished && Boolean(msg.finished);
-    rc.finished = Boolean(msg.finished);
-    rc.finishTime = msg.finishTime || 0;
-    if (justFinished && this.mode === 'race' && this.phase === 'playing' && this.finishCountdown < 0) {
-      this.winnerName = rc.name;
-      this.finishCountdown = 10;
-      this.showCallout(`${rc.name} FINISHED! 10s LEFT!`, 2.4);
-    }
-  }
-
-  updateRemoteCars(dt) {
-    const smooth = Math.min(1, dt * 12);
-    const proj = new THREE.Vector3();
-    for (const [, rc] of this.remoteCars) {
-      rc.x += (rc.tx - rc.x) * smooth;
-      rc.z += (rc.tz - rc.z) * smooth;
-      const dyaw = normalizeAngle(rc.tyaw - rc.yaw);
-      rc.yaw = normalizeAngle(rc.yaw + dyaw * smooth);
-      rc.wheelSpin += (rc.speed / 0.37) * dt;
-
-      const m = rc.model;
-      m.root.position.set(rc.x, 0, rc.z);
-      m.root.rotation.y = rc.yaw;
-      m.wheels.fl.pivot.rotation.y = -rc.steer * 0.4;
-      m.wheels.fr.pivot.rotation.y = -rc.steer * 0.4;
-      m.wheels.fl.spin.rotation.x = rc.wheelSpin;
-      m.wheels.fr.spin.rotation.x = rc.wheelSpin;
-      m.wheels.rl.spin.rotation.x = rc.wheelSpin;
-      m.wheels.rr.spin.rotation.x = rc.wheelSpin;
-      m.tailMat.color.setHex(rc.braking || rc.drift ? 0xff4d6d : 0xaa0022);
-      for (const fl of m.flames) {
-        fl.visible = rc.boost;
-        if (rc.boost) fl.scale.y = 0.75 + Math.random() * 0.7;
-      }
-
-      if (rc.drift && rc.speed > 12 && Math.random() < 0.35) {
-        this.spawnSmoke(rc.x, rc.z, 0.8);
-      }
-
-      // Project crisp floating 2D name tag above roof
-      if (rc.tagEl) {
-        proj.set(rc.x, 2.35, rc.z).project(this.camera);
-        if (proj.z > -1 && proj.z < 1) {
-          const sx = (proj.x * 0.5 + 0.5) * window.innerWidth;
-          const sy = (-proj.y * 0.5 + 0.5) * window.innerHeight;
-          rc.tagEl.style.left = `${sx}px`;
-          rc.tagEl.style.top = `${sy}px`;
-          rc.tagEl.style.display = 'block';
-          rc.tagEl.textContent = rc.name;
-        } else {
-          rc.tagEl.style.display = 'none';
-        }
-      }
-    }
-  }
-
-  removeRemoteCar(id) {
-    const rc = this.remoteCars.get(id);
-    if (!rc) return;
-    this.scene.remove(rc.model.root);
-    if (rc.tagEl) rc.tagEl.remove();
-    this.remoteCars.delete(id);
-  }
-
-  clearRemoteCars() {
-    for (const id of [...this.remoteCars.keys()]) {
-      this.removeRemoteCar(id);
-    }
-  }
-
   setCustom(key, value) {
     SoundManager.unlock();
     SoundManager.playClick();
@@ -1354,7 +1034,6 @@ export class ViceCityGame {
     this.spawnPlayerCar();
     this.renderCustomizer();
     this.refreshMenuUI();
-    if (this.mp && this.mp.connected) this.mp.updateProfile(this.getMyProfile());
   }
 
   renderCustomizer() {
@@ -1508,7 +1187,6 @@ export class ViceCityGame {
     savePrefs(this.prefs);
     this.spawnPlayerCar();
     this.refreshMenuUI();
-    if (this.mp && this.mp.connected) this.mp.updateProfile(this.getMyProfile());
   }
 
   openGarageModal() {
@@ -1871,11 +1549,7 @@ export class ViceCityGame {
       this.checkpointBeacon.position.set(target.x, 60, target.z);
     }
 
-    // Highlight active gate brightly & dim others
-    this.world.gateMeshes.forEach((g, idx) => {
-      g.mesh.material.color.setHex(idx === p.nextGate ? 0xffd166 : 0x00f0ff);
-      g.mesh.material.opacity = idx === p.nextGate ? 0.98 : 0.25;
-    });
+    // Active gate highlighting is handled smoothly by updateNFSRaceTrackFX
 
     // If another racer already finished, count down 10s so race always ends cleanly!
     if (this.finishCountdown > 0) {
@@ -1914,10 +1588,10 @@ export class ViceCityGame {
     SoundManager.silenceContinuous();
     CrazyGamesSDK.gameplayStop();
 
-    // Build full standings list (real players online, or player + 3 AI rivals)
+    // Build full standings list (player + 3 AI rivals)
     const entries = [
       {
-        name: this.onlineActive ? `${this.playerName} (YOU)` : `YOU (${this.playerDef.shortName})`,
+        name: `YOU (${this.playerDef.shortName})`,
         car: this.playerDef.shortName,
         isMe: true,
         finished: completedCourse,
@@ -1926,29 +1600,15 @@ export class ViceCityGame {
       }
     ];
 
-    if (this.onlineActive) {
-      for (const [, rc] of this.remoteCars) {
-        entries.push({
-          name: rc.name,
-          car: CARS[0].shortName,
-          isMe: false,
-          finished: rc.finished,
-          finishTime: rc.finishTime,
-          progress: rc.totalProgress
-        });
-      }
-      if (this.mp.connected) this.mp.sendFinish(p.finishTime);
-    } else {
-      for (const r of this.rivals) {
-        entries.push({
-          name: r.def.shortName,
-          car: r.def.engine,
-          isMe: false,
-          finished: r.finished,
-          finishTime: r.finishTime,
-          progress: r.totalProgress
-        });
-      }
+    for (const r of this.rivals) {
+      entries.push({
+        name: r.def.shortName,
+        car: r.def.engine,
+        isMe: false,
+        finished: r.finished,
+        finishTime: r.finishTime,
+        progress: r.totalProgress
+      });
     }
 
     entries.sort((a, b) => {
@@ -2237,7 +1897,7 @@ export class ViceCityGame {
       if (dist < closestCop) closestCop = dist;
 
       // Trigger pursuit automatically if blowing past a cop at > 140 KM/H!
-      if (!c.chasing && this.phase === 'playing' && !this.onlineActive && this.mode !== 'race' && dist < 34 && p.speed > 38) {
+      if (!c.chasing && this.phase === 'playing' && this.mode !== 'race' && dist < 34 && p.speed > 38) {
         this.triggerPursuit(1);
       }
 
@@ -2317,7 +1977,7 @@ export class ViceCityGame {
           this.flashAlpha = 0.72;
           SoundManager.playSpeedTrap();
           this.showCallout(`SPEED TRAP: ${kmh} KM/H  +$${cashBonus}`, 2.0);
-          if (kmh >= 210 && !this.onlineActive && this.mode !== 'race') {
+          if (kmh >= 210 && this.mode !== 'race') {
             this.triggerPursuit(Math.min(5, this.heatLevel + 1));
           }
         }
@@ -2327,12 +1987,6 @@ export class ViceCityGame {
 
   getPlayerPosition() {
     let pos = 1;
-    if (this.onlineActive) {
-      for (const [, rc] of this.remoteCars) {
-        if (rc.totalProgress > this.playerState.totalProgress) pos++;
-      }
-      return pos;
-    }
     for (const r of this.rivals) {
       if (r.totalProgress > this.playerState.totalProgress) pos++;
     }
@@ -2348,25 +2002,29 @@ export class ViceCityGame {
     const p = this.playerState;
     const carPos = new THREE.Vector3(p.x, 0, p.z);
 
-    // Update world shader time, swaying palms & sun shadow center
-    CityBuilder.update(this.world, tSec, carPos);
+    // Update world shader time, swaying palms, NFS racing line & sun shadow center
+    CityBuilder.update(this.world, tSec, carPos, dt, p.nextGate);
 
     if (this.phase === 'menu') {
-      // Interactive Vice City showroom orbit (gentle auto-spin when not dragging!)
-      if (!this.draggingOrbit) this.orbitAngle += dt * 0.22;
-      const dist = 9.0;
+      // Interactive NFS/Vice City showroom hero orbit with studio rim lights!
+      if (!this.draggingOrbit) this.orbitAngle += dt * 0.24;
+      this.showroomLights.visible = true;
+      this.showroomLights.position.set(p.x, 0, p.z);
+      this.showroomLights.rotation.y = this.orbitAngle * 0.35;
+      const dist = 6.75;
       const horiz = Math.cos(this.orbitPitch) * dist;
-      const camY = Math.max(1.3, Math.sin(this.orbitPitch) * dist + 0.85);
+      const camY = Math.max(1.05, Math.sin(this.orbitPitch) * dist + 0.42);
       this.camera.position.set(
         p.x + Math.sin(this.orbitAngle) * horiz,
         camY,
         p.z + Math.cos(this.orbitAngle) * horiz
       );
-      this.camera.lookAt(p.x, 0.95, p.z);
+      this.camera.lookAt(p.x, 0.78, p.z);
       this.updateTraffic(dt);
       this.renderer.render(this.scene, this.camera);
       return;
     }
+    this.showroomLights.visible = false;
 
     if (this.phase === 'countdown') {
       this.countdownTimer -= dt;
@@ -2445,7 +2103,9 @@ export class ViceCityGame {
       if (this.backfireTimer > 0) this.backfireTimer -= dt;
 
       // Brake light flare & nitro/backfire flames
-      m.tailMat.color.setHex(input.throttle < 0 || p.isDrifting ? 0xff4d6d : 0xaa0022);
+      const braking = input.throttle < 0 || p.isDrifting;
+      m.tailMat.color.setHex(braking ? 0xff4d6d : 0xd91032);
+      if (m.tailGlowMat) m.tailGlowMat.opacity = braking ? 0.92 : 0.42;
       const showFlame = p.boostActive || this.backfireTimer > 0;
       for (const fl of m.flames) {
         fl.visible = showFlame;
@@ -2456,24 +2116,6 @@ export class ViceCityGame {
       SoundManager.updateContinuous(p.speed / 82, p.isDrifting, p.boostActive);
 
       this.checkPlayerRaceProgress(dt);
-
-      // Broadcast real-time state to room players (20 Hz)
-      if (this.onlineActive && this.mp.connected) {
-        this.mp.sendState({
-          x: Math.round(p.x * 100) / 100,
-          z: Math.round(p.z * 100) / 100,
-          yaw: Math.round(p.yaw * 1000) / 1000,
-          speed: Math.round(p.speed * 10) / 10,
-          steer: input.steer,
-          boost: p.boostActive,
-          drift: p.isDrifting,
-          braking: input.throttle < 0,
-          lap: p.lap,
-          totalProgress: p.totalProgress,
-          finished: p.finished,
-          finishTime: p.finishTime
-        });
-      }
     }
 
     if (this.phase !== 'paused') {
@@ -2481,8 +2123,7 @@ export class ViceCityGame {
       this.updatePoliceAndTraps(dt, tSec);
       this.updateCrossGameSystems(dt, tSec);
       updateRainSystem(this.rainLines, dt, carPos, p.speed);
-      if (!this.onlineActive) this.updateRivals(dt);
-      if (this.onlineActive) this.updateRemoteCars(dt);
+      this.updateRivals(dt);
     }
 
     // Smoke fade update
@@ -2600,20 +2241,11 @@ export class ViceCityGame {
     this.drawTachometer(gearProg, p.boostActive);
     this.drawSpeedLines(ratio, p.boostActive);
 
-    const mpPill = this.hudEl.querySelector('#hud-mp-pill');
-    if (this.onlineActive) {
-      mpPill.classList.remove('hidden');
-      const count = this.remoteCars.size + 1;
-      mpPill.textContent = `● LIVE · ${this.onlineRoomCode} · ${count} PLAYER${count === 1 ? '' : 'S'} · ${this.mp.pingMs}ms`;
-    } else {
-      mpPill.classList.add('hidden');
-    }
-
     const navArrow = this.hudEl.querySelector('#hud-nav-arrow');
     if (this.mode === 'race') {
       const pos = this.getPlayerPosition();
       const ord = pos === 1 ? '1ST' : pos === 2 ? '2ND' : pos === 3 ? '3RD' : `${pos}TH`;
-      const total = this.onlineActive ? this.remoteCars.size + 1 : 4;
+      const total = 4;
       this.hudEl.querySelector('#hud-pos').textContent = `${ord}/${total}`;
       this.hudEl.querySelector('#hud-lap').textContent = `LAP ${Math.min(p.lap, this.raceTotalLaps)}/${this.raceTotalLaps}  ·  ${formatTime(this.raceElapsedMs)}`;
 
@@ -2677,29 +2309,38 @@ export class ViceCityGame {
       ctx.stroke();
     }
 
-    // Next checkpoint marker in Race mode
+    // Glowing NFS rounded racing route ribbon & next checkpoint marker in Race mode
     if (this.mode === 'race') {
+      if (this.world.raceTrackFX && this.world.raceTrackFX.curve) {
+        const pts = this.world.raceTrackFX.curve.getPoints(80);
+        ctx.save();
+        ctx.strokeStyle = '#00f0ff';
+        ctx.shadowColor = '#00f0ff';
+        ctx.shadowBlur = 6;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        pts.forEach((pt, i) => {
+          const mx = toMapX(pt.x);
+          const mz = toMapZ(pt.z);
+          if (i === 0) ctx.moveTo(mx, mz);
+          else ctx.lineTo(mx, mz);
+        });
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
       const wp = this.world.raceWaypoints[p.nextGate];
       ctx.fillStyle = '#ffd166';
       ctx.beginPath();
-      ctx.arc(toMapX(wp.x), toMapZ(wp.z), 5, 0, Math.PI * 2);
+      ctx.arc(toMapX(wp.x), toMapZ(wp.z), 5.5, 0, Math.PI * 2);
       ctx.fill();
 
       for (const r of this.rivals) {
-        if (this.onlineActive) break;
         ctx.fillStyle = r.def.glowColor;
         ctx.beginPath();
-        ctx.arc(toMapX(r.x), toMapZ(r.z), 3.2, 0, Math.PI * 2);
+        ctx.arc(toMapX(r.x), toMapZ(r.z), 3.4, 0, Math.PI * 2);
         ctx.fill();
       }
-    }
-
-    // Real-time online players on minimap
-    for (const [, rc] of this.remoteCars) {
-      ctx.fillStyle = rc.color || '#39ff14';
-      ctx.beginPath();
-      ctx.arc(toMapX(rc.x), toMapZ(rc.z), 4.2, 0, Math.PI * 2);
-      ctx.fill();
     }
 
     // Police interceptors pulsing red/blue on radar!
