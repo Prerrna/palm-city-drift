@@ -119,6 +119,9 @@ export class ViceCityGame {
     this.driftSparks = new DriftSparksFX(this.scene);
     this.fxPlus = new RaceFXPlus(this.scene);
     this.atmosphereFX = buildAtmosphereFX(this.scene);
+    if (this.atmosphereFX?.propColliders) {
+      this.world.colliders.push(...this.atmosphereFX.propColliders);
+    }
     this.biomeFX = buildBiomeBackdrops(this.scene);
     this.biomeIndex = 0;
     this.pedestrians = buildPedestrians(this.scene, OCEAN_X);
@@ -237,7 +240,7 @@ export class ViceCityGame {
     this.sirenHigh = true;
     this.rainEnabled = false;
     this.rainLines = buildRainSystem(this.scene, 480);
-    this.speedTraps = buildSpeedTraps(this.scene);
+    this.speedTraps = buildSpeedTraps(this.scene, this.world.colliders);
     this.cops = [];
     this.spawnPolice();
     this.flashAlpha = 0;
@@ -2144,6 +2147,7 @@ export class ViceCityGame {
           t.mesh.rotation.y = Math.PI / 2;
         }
       }
+      t.mesh.visible = true;
       t.mesh.position.set(t.x, 0, t.z);
 
       // Solid elastic collision & knockback / Near-miss with player car
@@ -3245,6 +3249,19 @@ export class ViceCityGame {
       this.camera.lookAt(p.x, 0.78, p.z);
       this.updateTraffic(dt);
       updatePedestrians(this.pedestrians, dt, tSec);
+      // Lightweight pedestrian dodge reaction when player car drives close!
+      if (this.phase === 'playing' && this.pedestrians) {
+        for (const ped of this.pedestrians) {
+          const pdx = ped.x - p.x;
+          const pdz = ped.z - p.z;
+          const pdist = Math.hypot(pdx, pdz);
+          if (pdist < 3.4) {
+            const nx = pdx / (pdist || 0.001);
+            ped.x += (nx >= 0 ? 1 : -1) * 1.8 * dt;
+            ped.group.position.x = ped.x;
+          }
+        }
+      }
       if (this.rainEnabled) updateRainSystem(this.rainLines, dt, carPos, 18);
       this.renderer.render(this.scene, this.camera);
       return;
@@ -3257,6 +3274,19 @@ export class ViceCityGame {
       this.intro.update(dt, this.camera);
       this.updateTraffic(dt);
       updatePedestrians(this.pedestrians, dt, tSec);
+      // Lightweight pedestrian dodge reaction when player car drives close!
+      if (this.phase === 'playing' && this.pedestrians) {
+        for (const ped of this.pedestrians) {
+          const pdx = ped.x - p.x;
+          const pdz = ped.z - p.z;
+          const pdist = Math.hypot(pdx, pdz);
+          if (pdist < 3.4) {
+            const nx = pdx / (pdist || 0.001);
+            ped.x += (nx >= 0 ? 1 : -1) * 1.8 * dt;
+            ped.group.position.x = ped.x;
+          }
+        }
+      }
       if (this.rainEnabled) updateRainSystem(this.rainLines, dt, carPos, 18);
       this.renderer.render(this.scene, this.camera);
       return;
@@ -3496,6 +3526,19 @@ export class ViceCityGame {
       this.world.ambientLight.intensity = baseAmb + lightning * 1.45;
       this.updateTraffic(dt);
       updatePedestrians(this.pedestrians, dt, tSec);
+      // Lightweight pedestrian dodge reaction when player car drives close!
+      if (this.phase === 'playing' && this.pedestrians) {
+        for (const ped of this.pedestrians) {
+          const pdx = ped.x - p.x;
+          const pdz = ped.z - p.z;
+          const pdist = Math.hypot(pdx, pdz);
+          if (pdist < 3.4) {
+            const nx = pdx / (pdist || 0.001);
+            ped.x += (nx >= 0 ? 1 : -1) * 1.8 * dt;
+            ped.group.position.x = ped.x;
+          }
+        }
+      }
       if (this.biomeFX?.aurora) {
         this.biomeFX.aurora.position.x = -100 + Math.sin(tSec * 0.25) * 40;
       }
