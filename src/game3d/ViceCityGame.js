@@ -37,6 +37,12 @@ import {
   MISSION_DEFS
 } from './WorldBiomesAndLife.js';
 import { createPostFX2026 } from './PostFX2026.js';
+import {
+  buildCockpitRig,
+  buildRealRoadDetails,
+  buildSoaringBirds,
+  updateSoaringBirds
+} from './CockpitAndRealism.js';
 import { buildPoliceCar, buildSpeedTraps, buildRainSystem, updateRainSystem } from './NFSFeatures.js';
 import {
   buildBlueZone,
@@ -45,7 +51,7 @@ import {
   spawnEmpWave
 } from './CrossGameFX.js';
 
-const CAMERA_MODES = ['CHASE', 'WIDE', 'HOOD'];
+const CAMERA_MODES = ['CHASE', 'WIDE', 'COCKPIT', 'HOOD'];
 const TIME_KEYS = ['sunset', 'night', 'day'];
 const BOSS_DEFS = [
   { name: 'VIPER', speedMult: 1.04 },
@@ -111,6 +117,7 @@ export class ViceCityGame {
     this.scene.environment = getCarEnvMap(this.renderer, this.timeKey);
     this.camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.4, 2400);
     this.postFX = createPostFX2026(this.renderer, this.scene, this.camera);
+    this.shiftKick = 0;
 
     // Build Miami / Vice City 3D world
     this.world = CityBuilder.build(this.scene, this.timeKey);
@@ -121,6 +128,8 @@ export class ViceCityGame {
     this.driftSparks = new DriftSparksFX(this.scene);
     this.fxPlus = new RaceFXPlus(this.scene);
     this.atmosphereFX = buildAtmosphereFX(this.scene);
+    this.roadDetails = buildRealRoadDetails(this.scene, this.world.roadXs, this.world.roadZs);
+    this.birds = buildSoaringBirds(this.scene);
     if (this.atmosphereFX?.propColliders) {
       this.world.colliders.push(...this.atmosphereFX.propColliders);
     }
@@ -327,6 +336,7 @@ export class ViceCityGame {
     this.playerModel = buildCarModel3D(base, { isPlayer: true, custom: this.custom });
     const headOpt = ACCESSORY_OPTIONS.headlights.find((h) => h.id === this.custom.headlights);
     this.headlightCones = buildHeadlightCones(this.playerModel.root, headOpt?.color ?? 0xeef8ff);
+    this.cockpit = buildCockpitRig(this.playerModel.root);
     this.playerModel.root.position.set(this.playerState.x, 0, this.playerState.z);
     this.playerModel.root.rotation.y = this.playerState.yaw;
     this.scene.add(this.playerModel.root);
@@ -944,6 +954,7 @@ export class ViceCityGame {
     this.hudEl.className = 'vc-hud hidden';
     this.hudEl.innerHTML = `
       <canvas class="vc-speed-lines" id="hud-speed-lines"></canvas>
+      <div class="vc-tunnel-vignette" id="hud-tunnel"></div>
       <div class="vc-flash" id="hud-flash"></div>
       <div class="vc-zone-warn hidden" id="hud-zone-warn"></div>
 
@@ -1069,6 +1080,7 @@ export class ViceCityGame {
     this.speedLinesCanvas = this.hudEl.querySelector('#hud-speed-lines');
     this.speedLinesCtx = this.speedLinesCanvas.getContext('2d');
     this.flashEl = this.hudEl.querySelector('#hud-flash');
+    this.tunnelEl = this.hudEl.querySelector('#hud-tunnel');
     this.onboardEl = this.hudEl.querySelector('#hud-onboard');
     this.touchState = { left: false, right: false, gas: false, drift: false, nos: false };
     this.onboardDone = { drive: false, steer: false, drift: false, nos: false };
@@ -3281,6 +3293,7 @@ export class ViceCityGame {
       );
       this.camera.lookAt(p.x, 0.78, p.z);
       this.updateTraffic(dt);
+      updateSoaringBirds(this.birds, dt, tSec, this.timeKey !== 'night');
       updatePedestrians(this.pedestrians, dt, tSec);
       // Lightweight pedestrian dodge reaction when player car drives close!
       if (this.phase === 'playing' && this.pedestrians) {
@@ -3306,6 +3319,7 @@ export class ViceCityGame {
       this.showroomLights.position.set(p.x, 0, p.z);
       this.intro.update(dt, this.camera);
       this.updateTraffic(dt);
+      updateSoaringBirds(this.birds, dt, tSec, this.timeKey !== 'night');
       updatePedestrians(this.pedestrians, dt, tSec);
       // Lightweight pedestrian dodge reaction when player car drives close!
       if (this.phase === 'playing' && this.pedestrians) {
@@ -3448,12 +3462,16 @@ export class ViceCityGame {
       m.wheels.rl.spin.rotation.x = p.wheelSpin;
       m.wheels.rr.spin.rotation.x = p.wheelSpin;
 
-      // Exhaust backfire pop on throttle lift-off OR aggressive downshift!
+      // Exhaust backfire pop & tactile mechanical shift-kick impulse!
       const curGear = SoundManager.getGearFromRatio(p.speed / 82);
+      if (curGear !== this.lastGear && p.speed > 18) {
+        this.shiftKick = curGear > this.lastGear ? 0.036 : -0.028;
+      }
       if ((this.lastThrottle > 0 && input.throttle <= 0 && p.speed > 34) || (curGear < this.lastGear && p.speed > 26)) {
         this.backfireTimer = 0.16;
         SoundManager.playBackfire();
       }
+      this.shiftKick *= Math.exp(-12 * dt);
       this.lastGear = curGear;
       this.lastThrottle = input.throttle;
       if (this.backfireTimer > 0) this.backfireTimer -= dt;
@@ -3561,6 +3579,7 @@ export class ViceCityGame {
       const baseAmb = (TIME_PRESETS[this.timeKey] || TIME_PRESETS.sunset).ambientIntensity;
       this.world.ambientLight.intensity = baseAmb + lightning * 1.45;
       this.updateTraffic(dt);
+      updateSoaringBirds(this.birds, dt, tSec, this.timeKey !== 'night');
       updatePedestrians(this.pedestrians, dt, tSec);
       // Lightweight pedestrian dodge reaction when player car drives close!
       if (this.phase === 'playing' && this.pedestrians) {
@@ -3640,7 +3659,33 @@ export class ViceCityGame {
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
     this.camera.updateProjectionMatrix();
 
-    if (mode === 'HOOD') {
+    // Toggle first-person 3D Cockpit rig & update live dash instruments!
+    const inCockpit = this.phase === 'playing' && CAMERA_MODES[this.cameraModeIdx] === 'COCKPIT';
+    if (this.cockpit?.group) {
+      this.cockpit.group.visible = inCockpit;
+      if (inCockpit) {
+        this.cockpit.wheelPivot.rotation.z = p.steerAngle * 3.8;
+        const ratio = p.speed / 82;
+        const gear = SoundManager.getGearFromRatio(ratio);
+        const gearSpan = 1 / 4.5;
+        const rpmProg = Math.max(0.08, Math.min(1, (ratio - (gear - 1) * gearSpan) / gearSpan));
+        this.cockpit.updateDash(performance.now() * 0.001, Math.round(p.speed * 3.6), gear, rpmProg, p.boostActive);
+      }
+    }
+
+    if (mode === 'COCKPIT') {
+      // Driver's eyes anchored precisely behind the steering wheel with real head-nod, rumble & lean!
+      const rightX = Math.cos(p.yaw);
+      const rightZ = -Math.sin(p.yaw);
+      const vib = p.speed > 12 ? (Math.random() - 0.5) * Math.min(0.012, p.speed * 0.00018) : 0;
+      const headPitch = p.pitch * 0.65 + this.shiftKick;
+      const eyeX = p.x - rightX * 0.34 + fwdX * 0.18;
+      const eyeZ = p.z - rightZ * 0.34 + fwdZ * 0.18;
+      const eyeY = 1.15 + vib;
+      this.camera.position.set(eyeX, eyeY, eyeZ);
+      this.camera.lookAt(eyeX + fwdX * 42, eyeY - 0.08 - headPitch * 4.5, eyeZ + fwdZ * 42);
+      this.camera.rotateZ((p.steerAngle || 0) * Math.min(1, p.speed / 50) * 0.085);
+    } else if (mode === 'HOOD') {
       this.camera.position.set(p.x + fwdX * 0.65, 1.48, p.z + fwdZ * 0.65);
       this.camera.lookAt(p.x + fwdX * 40, 1.35, p.z + fwdZ * 40);
     } else {
@@ -3722,6 +3767,12 @@ export class ViceCityGame {
       this.flashEl.style.opacity = String(this.flashAlpha);
     } else if (this.flashEl.style.opacity !== '0') {
       this.flashEl.style.opacity = '0';
+    }
+
+    // Real human peripheral tunnel-vision darkening above 165 KM/H!
+    if (this.tunnelEl) {
+      const tAlpha = Math.max(0, Math.min(0.85, (kmh - 165) / 150));
+      this.tunnelEl.style.opacity = tAlpha.toFixed(2);
     }
 
     // Curved NFS RPM Arc Tachometer + Speed Lines!
