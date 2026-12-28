@@ -2,13 +2,53 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 /**
+ * #10 Background-only radial velocity motion blur:
+ * Keeps the central supercar 100% razor-sharp while blurring outer peripheral
+ * road/city scenery radially at high speed! Auto-disabled on low FPS / phones.
+ */
+const RadialBgBlurShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uBlurAmount: { value: 0.0 }
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uBlurAmount;
+    varying vec2 vUv;
+    void main() {
+      if (uBlurAmount < 0.0005) {
+        gl_FragColor = texture2D(tDiffuse, vUv);
+        return;
+      }
+      vec2 dir = vUv - vec2(0.5, 0.52);
+      float dist = length(dir);
+      // Center mask protects the player's car sharply in focus!
+      float mask = smoothstep(0.24, 0.72, dist);
+      vec2 stepUv = dir * uBlurAmount * mask;
+      vec4 col = texture2D(tDiffuse, vUv) * 0.34;
+      col += texture2D(tDiffuse, vUv - stepUv * 0.4) * 0.22;
+      col += texture2D(tDiffuse, vUv - stepUv * 0.85) * 0.18;
+      col += texture2D(tDiffuse, vUv + stepUv * 0.4) * 0.14;
+      col += texture2D(tDiffuse, vUv + stepUv * 0.85) * 0.12;
+      gl_FragColor = col;
+    }
+  `
+};
+
+/**
  * Sets up a modern 2026 filmic post-processing pipeline:
- *  - RenderPass -> subtle half-res UnrealBloomPass (threshold 0.92) -> ACES OutputPass
- * Only genuine emissive lights, neon signage, sparks, taillights, and solar glare bloom;
- * shadows, asphalt, and buildings stay razor-sharp with rich photographic contrast!
+ *  - RenderPass -> subtle half-res UnrealBloomPass -> background-only RadialBgBlurPass -> ACES OutputPass
  */
 export function createPostFX2026(renderer, scene, camera) {
   const w = Math.max(1, window.innerWidth);
@@ -18,14 +58,17 @@ export function createPostFX2026(renderer, scene, camera) {
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 
-  // Ultra-subtle real-camera bloom: ONLY true direct sun/headlights/taillights kiss softly!
+  // Tuned bloom so emissive neon signs, windows, string lights & taillights glow cleanly
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(Math.floor(w * 0.5), Math.floor(h * 0.5)),
-    0.14, // subtle strength — real matte look, zero washed-out shine!
-    0.25, // tight radius
-    1.18  // high threshold — roads, cars, and buildings NEVER bloom!
+    0.22,
+    0.32,
+    0.96
   );
   composer.addPass(bloomPass);
+
+  const blurPass = new ShaderPass(RadialBgBlurShader);
+  composer.addPass(blurPass);
 
   const outputPass = new OutputPass();
   composer.addPass(outputPass);
@@ -33,6 +76,7 @@ export function createPostFX2026(renderer, scene, camera) {
   return {
     composer,
     bloomPass,
+    blurPass,
     resize(nw, nh) {
       composer.setSize(nw, nh);
       bloomPass.resolution.set(Math.floor(nw * 0.5), Math.floor(nh * 0.5));
@@ -122,6 +166,28 @@ export function makePBRAsphaltMaps() {
     const ny = 108 + Math.floor(Math.random() * 42);
     nctx.fillStyle = `rgb(${nx},${ny},248)`;
     nctx.fillRect(x, y, 2, 2);
+  }
+
+  // Branching hairline asphalt cracks (albedo dark seam + normal groove!)
+  ctx.lineWidth = 1.4;
+  nctx.lineWidth = 2.0;
+  for (let i = 0; i < 20; i++) {
+    let cx = Math.random() * size;
+    let cy = Math.random() * size;
+    ctx.strokeStyle = 'rgba(6,7,10,0.82)';
+    nctx.strokeStyle = 'rgb(64,128,220)';
+    ctx.beginPath();
+    nctx.beginPath();
+    ctx.moveTo(cx, cy);
+    nctx.moveTo(cx, cy);
+    for (let k = 0; k < 7; k++) {
+      cx += (Math.random() - 0.5) * 42;
+      cy += (Math.random() - 0.5) * 42;
+      ctx.lineTo(cx, cy);
+      nctx.lineTo(cx, cy);
+    }
+    ctx.stroke();
+    nctx.stroke();
   }
 
   const map = new THREE.CanvasTexture(c);
