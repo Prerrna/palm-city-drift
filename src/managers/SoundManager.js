@@ -118,6 +118,20 @@ class SoundManagerImpl {
       this.driftGain.connect(this.master);
       this.driftSource.start();
 
+      // Real-world aerodynamic wind-rush loop (sweeps smoothly above 90 KM/H!)
+      this.windSource = this.ctx.createBufferSource();
+      this.windSource.buffer = this.noiseBuffer;
+      this.windSource.loop = true;
+      this.windFilter = this.ctx.createBiquadFilter();
+      this.windFilter.type = 'lowpass';
+      this.windFilter.frequency.value = 320;
+      this.windGain = this.ctx.createGain();
+      this.windGain.gain.value = 0;
+      this.windSource.connect(this.windFilter);
+      this.windFilter.connect(this.windGain);
+      this.windGain.connect(this.master);
+      this.windSource.start();
+
       this.initialized = true;
     } catch {
       // Web Audio blocked or unavailable
@@ -178,6 +192,13 @@ class SoundManagerImpl {
     if (driftVol > 0) {
       this.driftFilter.frequency.setTargetAtTime(1060 + r * 420, now, 0.06);
     }
+
+    // Subtle real aerodynamic wind roar rushing past cabin windows at high speed
+    if (this.windGain && this.windFilter) {
+      const windLevel = r > 0.28 ? Math.min(0.13, (r - 0.28) * 0.16 + (isBoosting ? 0.04 : 0)) : 0;
+      this.windGain.gain.setTargetAtTime(windLevel, now, 0.08);
+      this.windFilter.frequency.setTargetAtTime(260 + r * 920 + (isBoosting ? 340 : 0), now, 0.08);
+    }
   }
 
   silenceContinuous() {
@@ -185,6 +206,7 @@ class SoundManagerImpl {
     const now = this.ctx.currentTime;
     this.engineGain.gain.setTargetAtTime(0, now, 0.08);
     this.driftGain.gain.setTargetAtTime(0, now, 0.08);
+    if (this.windGain) this.windGain.gain.setTargetAtTime(0, now, 0.08);
   }
 
   playTone(freq, duration = 0.16, type = 'sine', volume = 0.2, slideTo = null, filterFreq = null) {
