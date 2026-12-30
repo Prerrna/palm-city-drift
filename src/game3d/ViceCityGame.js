@@ -412,9 +412,14 @@ export class ViceCityGame {
       this.scene.remove(r.model.root);
     }
     this.rivals = [];
-    const others = CARS.filter((_, i) => i !== this.carIndex);
-    for (let i = 0; i < 3; i++) {
-      const def = others[i % others.length];
+    const showcaseStyles = ['porsche', 'lambo', 'f40', 'mclaren', 'gtr', 'amg'];
+    const playerStyle = CARS[this.carIndex]?.style;
+    const showcaseOthers = CARS.filter((d, i) => i !== this.carIndex && showcaseStyles.includes(d.style) && d.style !== playerStyle);
+    const pool = showcaseOthers.length >= 5
+      ? showcaseOthers
+      : [...showcaseOthers, ...CARS.filter((d, i) => i !== this.carIndex && !showcaseOthers.includes(d))];
+    for (let i = 0; i < Math.min(5, pool.length); i++) {
+      const def = pool[i];
       const model = buildCarModel3D(def, { isPlayer: false });
       this.scene.add(model.root);
       this.rivals.push({
@@ -424,7 +429,7 @@ export class ViceCityGame {
         z: -250 - i * 10,
         yaw: 0,
         speed: 0,
-        maxSpeed: 54 + i * 3.5,
+        maxSpeed: 53 + i * 2.4,
         nextGate: 1,
         lap: 1,
         wheelSpin: 0,
@@ -514,13 +519,15 @@ export class ViceCityGame {
         this.bossCarIndex = -1;
         this.spawnRivals();
         this.setRivalsVisible(true);
+        const laneChoices = [-4.2, -2.1, 0, 2.1, 4.2];
         this.rivals.forEach((r, i) => {
-          const rCol = i === 0 ? 2.8 : i === 1 ? -2.8 : 2.8;
-          const rRow = i === 0 ? 0 : 10;
+          const slot = i + 1;
+          const rCol = slot % 2 === 0 ? -2.8 : 2.8;
+          const rRow = Math.floor(slot / 2) * 10;
           r.x = c.startX + rightX * rCol + backX * rRow;
           r.z = c.startZ + rightZ * rCol + backZ * rRow;
           r.y = this.isFullBridgeActive() ? sampleBridgeHeight(r.x, r.z).y : 0;
-          r.laneOff = i === 0 ? -3.6 : i === 1 ? 0 : 3.6;
+          r.laneOff = laneChoices[i % laneChoices.length];
           r.yaw = c.startYaw;
           r.speed = 0;
           r.nextGate = 1;
@@ -532,6 +539,7 @@ export class ViceCityGame {
           r.model.root.position.set(r.x, r.y, r.z);
           r.model.root.rotation.y = c.startYaw;
         });
+        this.prevRacePos = this.rivals.length + 1;
       }
     } else if (this.mode === 'royale') {
       // PUBG × Burnout Battle Royale drop!
@@ -2039,12 +2047,12 @@ export class ViceCityGame {
       this.draggingOrbit = false;
     });
     canvas.addEventListener('wheel', (e) => {
-      if (this.phase !== 'garage' && this.phase !== 'photo') return;
+      if (this.phase !== 'menu' && this.phase !== 'garage' && this.phase !== 'photo') return;
       e.preventDefault();
       if (this.phase === 'photo') {
-        this.photoDist = Math.max(3.8, Math.min(13.5, this.photoDist + e.deltaY * 0.006));
+        this.photoDist = Math.max(2.55, Math.min(13.5, this.photoDist + e.deltaY * 0.006));
       } else {
-        this.targetOrbitDist = Math.max(4.0, Math.min(9.2, this.targetOrbitDist + e.deltaY * 0.004));
+        this.targetOrbitDist = Math.max(2.55, Math.min(10.5, this.targetOrbitDist + e.deltaY * 0.004));
       }
     }, { passive: false });
 
@@ -3435,15 +3443,16 @@ export class ViceCityGame {
       this.showroomLights.visible = true;
       this.showroomLights.position.set(p.x, baseY, p.z);
       this.showroomLights.rotation.y = this.orbitAngle * 0.35;
-      const dist = 6.75;
+      this.orbitDist += (this.targetOrbitDist - this.orbitDist) * Math.min(1, dt * 7);
+      const dist = this.orbitDist;
       const horiz = Math.cos(this.orbitPitch) * dist;
-      const camY = baseY + Math.max(1.05, Math.sin(this.orbitPitch) * dist + 0.42);
+      const camY = baseY + Math.max(0.55, Math.sin(this.orbitPitch) * dist + 0.35);
       this.camera.position.set(
         p.x + Math.sin(this.orbitAngle) * horiz,
         camY,
         p.z + Math.cos(this.orbitAngle) * horiz
       );
-      this.camera.lookAt(p.x, baseY + 0.78, p.z);
+      this.camera.lookAt(p.x, baseY + 0.72, p.z);
       this.updateTraffic(dt);
       updateSoaringBirds(this.birds, dt, tSec, this.timeKey !== 'night');
       updatePedestrians(this.pedestrians, dt, tSec);
