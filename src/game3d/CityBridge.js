@@ -202,10 +202,10 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
     roughness: 0.45,
     metalness: 0.42
   });
-  const yellowMat = new THREE.MeshBasicMaterial({ color: 0xdfb84c });
+  const yellowMat = new THREE.MeshBasicMaterial({ color: 0xe0bc54 });
   const whiteMat = new THREE.MeshBasicMaterial({ color: 0xdde3ec });
   const cyanLedMat = new THREE.MeshBasicMaterial({ color: 0x00b4c8 });
-  const pinkLedMat = new THREE.MeshBasicMaterial({ color: 0xc8327c });
+  const amberLedMat = new THREE.MeshBasicMaterial({ color: 0xe6a850 });
   const lampMat = new THREE.MeshStandardMaterial({
     color: 0xffe4b0,
     emissive: 0xffc66d,
@@ -389,7 +389,7 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
   addInstanced(unitBox, yellowMat, cLineMats);
   addInstanced(unitBox, whiteMat, dashMats);
   addInstanced(unitBox, cyanLedMat, cyanMats);
-  addInstanced(unitBox, pinkLedMat, pinkMats);
+  addInstanced(unitBox, amberLedMat, pinkMats);
   addInstanced(new THREE.CylinderGeometry(1, 1.12, 1, 8), concreteMat, pierMats);
   addInstanced(new THREE.CylinderGeometry(0.9, 1.1, 1, 6), steelMat, lampPoleMats);
   addInstanced(unitBox, lampMat, lampBulbMats);
@@ -420,7 +420,7 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
       pGrp.add(subPier);
 
       // Subtle vertical accent LED strip along each pylon
-      const pLed = new THREE.Mesh(new THREE.BoxGeometry(0.32, mastH - 4, 0.32), side < 0 ? cyanLedMat : pinkLedMat);
+      const pLed = new THREE.Mesh(new THREE.BoxGeometry(0.32, mastH - 4, 0.32), side < 0 ? cyanLedMat : amberLedMat);
       pLed.position.set(px - side * 1.1, mastH * 0.48, 0);
       pGrp.add(pLed);
 
@@ -490,87 +490,5 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
   entryArch.add(eSign);
   group.add(entryArch);
 
-  // 4. Offshore Harbor Lighthouse Tower overlooking the East Ocean Viaduct!
-  const lhGroup = new THREE.Group();
-  lhGroup.position.set(464, 0, 125);
-  const lhRock = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 11.5, 7.0, 12), concreteMat);
-  lhRock.position.y = 2.0;
-  lhGroup.add(lhRock);
-  const lhBase = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.2, 10.0, 12), concreteMat);
-  lhBase.position.y = 10.0;
-  lhGroup.add(lhBase);
-  const lhStripe = new THREE.Mesh(
-    new THREE.CylinderGeometry(2.15, 2.6, 6.5, 12),
-    new THREE.MeshStandardMaterial({ color: 0xcc3348, roughness: 0.72 })
-  );
-  lhStripe.position.y = 18.2;
-  lhGroup.add(lhStripe);
-  const lhTop = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.15, 6.0, 12), concreteMat);
-  lhTop.position.y = 24.4;
-  lhGroup.add(lhTop);
-  const lhCap = new THREE.Mesh(
-    new THREE.ConeGeometry(2.3, 2.8, 12),
-    new THREE.MeshStandardMaterial({ color: 0x1b2230, metalness: 0.6, roughness: 0.4 })
-  );
-  lhCap.position.y = 30.2;
-  lhGroup.add(lhCap);
-  const lhLantern = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.35, 1.35, 1.8, 10),
-    new THREE.MeshBasicMaterial({ color: 0xffe4a0 })
-  );
-  lhLantern.position.y = 28.0;
-  lhGroup.add(lhLantern);
-
-  const lighthouseBeam = new THREE.Group();
-  lighthouseBeam.position.y = 28.0;
-  const beamConeGeo = new THREE.ConeGeometry(7.0, 72, 12, 1, true);
-  beamConeGeo.translate(0, -36, 0);
-  beamConeGeo.rotateZ(Math.PI / 2);
-  const beamMat = new THREE.MeshBasicMaterial({
-    color: 0xffe6a3,
-    transparent: true,
-    opacity: 0.13,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide
-  });
-  lighthouseBeam.add(new THREE.Mesh(beamConeGeo, beamMat));
-  const oppCone = new THREE.Mesh(beamConeGeo, beamMat);
-  oppCone.rotation.y = Math.PI;
-  lighthouseBeam.add(oppCone);
-  lhGroup.add(lighthouseBeam);
-  group.add(lhGroup);
-
-  // 5. Bobbing Atlantic Channel Marker Buoys flanking the East Ocean Viaduct!
-  const buoys = [];
-  const buoySpots = [
-    [452, 20, 0xe03248],
-    [456, 75, 0x22c46c],
-    [456, 175, 0xe03248],
-    [450, 232, 0x22c46c],
-    [365, -24, 0x22c46c],
-    [365, 290, 0xe03248]
-  ];
-  for (let i = 0; i < buoySpots.length; i++) {
-    const [bx, bz, col] = buoySpots[i];
-    const bg = new THREE.Group();
-    bg.position.set(bx, 0.1, bz);
-    const hull = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.1, 1.45, 2.5, 8),
-      new THREE.MeshStandardMaterial({ color: col, roughness: 0.65 })
-    );
-    hull.position.y = 0.7;
-    bg.add(hull);
-    const topLight = new THREE.Mesh(
-      new THREE.SphereGeometry(0.35, 6, 6),
-      new THREE.MeshBasicMaterial({ color: col })
-    );
-    topLight.position.y = 2.25;
-    bg.add(topLight);
-    bg.userData.phase = i * 1.15;
-    group.add(bg);
-    buoys.push(bg);
-  }
-
-  return { group, lighthouseBeam, buoys };
+  return { group };
 }
