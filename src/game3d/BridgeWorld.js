@@ -529,16 +529,20 @@ export function buildBridgeWorld(scene, preset) {
   const cityFillMat = blockMat;
   const dummy = new THREE.Object3D();
   const blockMatrices = [];
+  const beaconCoords = [];
   // Dense Worli / Lower Parel urban fabric
   for (let x = -980; x <= -430; x += 48) {
     for (let z = -520; z <= 520; z += 48) {
       if (Math.random() < 0.16) continue; // natural green park gaps!
       const h = 14 + Math.random() * (x < -560 ? 52 : 34);
-      dummy.position.set(x + (Math.random() - 0.5) * 14, h * 0.5 + 3, z + (Math.random() - 0.5) * 14);
+      const bx = x + (Math.random() - 0.5) * 14;
+      const bz = z + (Math.random() - 0.5) * 14;
+      dummy.position.set(bx, h * 0.5 + 3, bz);
       dummy.rotation.set(0, (Math.random() - 0.5) * 0.25, 0);
       dummy.scale.set(22 + Math.random() * 14, h, 22 + Math.random() * 14);
       dummy.updateMatrix();
       blockMatrices.push(dummy.matrix.clone());
+      if (h > 44) beaconCoords.push([bx, h + 4.2, bz]);
     }
   }
   // Dense Bandra Reclamation background fabric
@@ -546,17 +550,39 @@ export function buildBridgeWorld(scene, preset) {
     for (let z = -920; z <= -590; z += 50) {
       if (Math.random() < 0.18) continue;
       const h = 14 + Math.random() * 44;
-      dummy.position.set(x + (Math.random() - 0.5) * 16, h * 0.5 + 4, z + (Math.random() - 0.5) * 14);
+      const bx = x + (Math.random() - 0.5) * 16;
+      const bz = z + (Math.random() - 0.5) * 14;
+      dummy.position.set(bx, h * 0.5 + 4, bz);
       dummy.rotation.set(0, (Math.random() - 0.5) * 0.2, 0);
       dummy.scale.set(24 + Math.random() * 14, h, 22 + Math.random() * 14);
       dummy.updateMatrix();
       blockMatrices.push(dummy.matrix.clone());
+      if (h > 42) beaconCoords.push([bx, h + 5.2, bz]);
     }
   }
   const cityFill = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), blockMat, blockMatrices.length);
   blockMatrices.forEach((m, i) => cityFill.setMatrixAt(i, m));
   cityFill.instanceMatrix.needsUpdate = true;
   group.add(cityFill);
+
+  // Crisp red rooftop aviation warning beacons across tall Mumbai skyline towers (night mode!)
+  const cityBeaconMat = new THREE.MeshBasicMaterial({
+    color: 0xff2828,
+    transparent: true,
+    opacity: preset.id === 'night' ? 0.95 : 0.0
+  });
+  if (beaconCoords.length) {
+    const cbInst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.95, 6, 6), cityBeaconMat, beaconCoords.length);
+    beaconCoords.forEach(([x, y, z], i) => {
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      cbInst.setMatrixAt(i, dummy.matrix);
+    });
+    cbInst.instanceMatrix.needsUpdate = true;
+    group.add(cbInst);
+  }
 
   // 4. Hero Blender Mumbai Skyline: Glass Skyscrapers + Balcony Residential Towers + Lush Green Trees!
   const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff2b40 });
@@ -790,7 +816,7 @@ export function buildBridgeWorld(scene, preset) {
     group.add(bg); buoys.push(bg);
   }
 
-  return { group, bayWaterUniforms, foamRingUniforms, westernGhats, cityFillMat, lighthouseBeam, boats, barges, ferries, buoys, pedestrians, coastalTraffic };
+  return { group, bayWaterUniforms, foamRingUniforms, westernGhats, cityFillMat, cityBeaconMat, lighthouseBeam, boats, barges, ferries, buoys, pedestrians, coastalTraffic };
 }
 
 export function updateBridgeWorld(bw, timeSec, dt) {
