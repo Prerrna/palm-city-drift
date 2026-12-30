@@ -412,12 +412,7 @@ export class ViceCityGame {
       this.scene.remove(r.model.root);
     }
     this.rivals = [];
-    const showcaseStyles = ['porsche', 'lambo', 'f40', 'mclaren', 'gtr', 'amg'];
-    const playerStyle = CARS[this.carIndex]?.style;
-    const showcaseOthers = CARS.filter((d, i) => i !== this.carIndex && showcaseStyles.includes(d.style) && d.style !== playerStyle);
-    const pool = showcaseOthers.length >= 5
-      ? showcaseOthers
-      : [...showcaseOthers, ...CARS.filter((d, i) => i !== this.carIndex && !showcaseOthers.includes(d))];
+    const pool = CARS.filter((_, i) => i !== this.carIndex);
     for (let i = 0; i < Math.min(5, pool.length); i++) {
       const def = pool[i];
       const model = buildCarModel3D(def, { isPlayer: false });
