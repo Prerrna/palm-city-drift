@@ -59,11 +59,11 @@ export function buildShowroomBay(scene) {
     new THREE.MeshPhysicalMaterial({
       map: makeTurntableTexture(),
       color: 0xffffff,
-      metalness: 0.62,
-      roughness: 0.24,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.12,
-      envMapIntensity: 0.72
+      metalness: 0.5,
+      roughness: 0.34,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.28,
+      envMapIntensity: 0.42
     })
   );
   deck.position.y = -0.12;
@@ -144,15 +144,15 @@ export function buildShowroomBay(scene) {
     group.add(panel);
   }
 
-  // Crisp studio 3-point automotive lighting rig inside the bay
-  const key = new THREE.PointLight(0xfff4e6, 56, 28, 1.35);
-  key.position.set(4.8, 4.6, 5.2);
-  const cyanRim = new THREE.PointLight(0x3af0ff, 44, 26, 1.35);
-  cyanRim.position.set(-5.8, 3.4, -4.4);
-  const pinkRim = new THREE.PointLight(0xff3ea5, 36, 24, 1.35);
-  pinkRim.position.set(5.4, 2.4, -4.8);
-  const overhead = new THREE.PointLight(0xeef6ff, 18, 22, 1.4);
-  overhead.position.set(0, 4.7, 0);
+  // Balanced studio 3-point automotive lighting rig inside the bay (no glare blowouts!)
+  const key = new THREE.PointLight(0xfff4e6, 14, 28, 1.5);
+  key.position.set(5.4, 5.4, 5.8);
+  const cyanRim = new THREE.PointLight(0x3af0ff, 10, 26, 1.5);
+  cyanRim.position.set(-6.2, 3.8, -4.8);
+  const pinkRim = new THREE.PointLight(0xff3ea5, 8, 24, 1.5);
+  pinkRim.position.set(5.8, 2.8, -5.2);
+  const overhead = new THREE.PointLight(0xeef6ff, 6, 22, 1.6);
+  overhead.position.set(0, 5.0, 0);
   group.add(key, cyanRim, pinkRim, overhead);
 
   return { group, turntable, outerLed, innerLed };
