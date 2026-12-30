@@ -313,7 +313,7 @@ export class GhostLapSystem {
     this.mesh.visible = false;
   }
 
-  record(dt, lapMs, x, z, yaw) {
+  record(dt, lapMs, x, z, yaw, y = 0) {
     this.sampleTimer += dt;
     if (this.sampleTimer >= 0.08 && this.currentSamples.length < 1500) {
       this.sampleTimer = 0;
@@ -321,7 +321,8 @@ export class GhostLapSystem {
         Math.round(lapMs),
         Number(x.toFixed(1)),
         Number(z.toFixed(1)),
-        Number(yaw.toFixed(2))
+        Number(yaw.toFixed(2)),
+        Number(y.toFixed(2))
       ]);
     }
   }
@@ -367,7 +368,9 @@ export class GhostLapSystem {
     let dy = b[3] - a[3];
     while (dy > Math.PI) dy -= Math.PI * 2;
     while (dy < -Math.PI) dy += Math.PI * 2;
-    this.mesh.position.set(a[1] + (b[1] - a[1]) * t, 0, a[2] + (b[2] - a[2]) * t);
+    const ay = a[4] || 0;
+    const by = b[4] || 0;
+    this.mesh.position.set(a[1] + (b[1] - a[1]) * t, ay + (by - ay) * t, a[2] + (b[2] - a[2]) * t);
     this.mesh.rotation.y = a[3] + dy * t;
     this.mesh.visible = true;
   }
