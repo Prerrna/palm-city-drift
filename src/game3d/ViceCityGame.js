@@ -4,8 +4,6 @@ import {
   PAINT_SWATCHES,
   ACCESSORY_OPTIONS,
   SPECIAL_PERKS,
-  WIDEBODY_PRICE,
-  SCOOP_PRICE,
   DEFAULT_CUSTOM,
   resolveCarPaint,
   loadPrefs,
@@ -240,7 +238,6 @@ export class ViceCityGame {
     this.cash = savedCash === null ? 3500 : Number(savedCash);
     this.rep = Number(CrazyGamesSDK.getItem('vice_rep') || 0);
     this.owned = this.loadOwnership();
-    this.customTab = 'styling'; // 'styling' | 'perks'
     if (!this.isCarOwned(this.carIndex)) {
       const freeIdx = CARS.findIndex((c) => !c.price);
       this.carIndex = freeIdx >= 0 ? freeIdx : 0;
@@ -598,7 +595,6 @@ export class ViceCityGame {
     CrazyGamesSDK.gameplayStart();
     this.resetPlayerAtStart();
     this.menuEl.classList.add('hidden');
-    if (this.customEl) this.customEl.classList.add('hidden');
     this.hudEl.classList.add('hidden');
     this.pauseEl.classList.add('hidden');
     if (this.introOverlayEl) this.introOverlayEl.classList.remove('hidden');
@@ -833,6 +829,7 @@ export class ViceCityGame {
     this.saveOwnership();
     SoundManager.playLap(true);
     this.showShopToast(`PURCHASED ${label}!`);
+    this.refreshGarageHeader();
     this.refreshMenuUI();
     return true;
   }
@@ -845,6 +842,8 @@ export class ViceCityGame {
     CrazyGamesSDK.setItem('vice_rep', String(this.rep));
     const w = this.menuEl?.querySelector('#menu-wallet');
     if (w) w.textContent = `$${this.cash.toLocaleString()} · ★ ${this.rep.toLocaleString()}`;
+    const gw = this.garageEl?.querySelector('#garage-wallet');
+    if (gw) gw.textContent = `$${this.cash.toLocaleString()} · ★ ${this.rep.toLocaleString()}`;
   }
 
   cycleCamera() {
@@ -916,23 +915,7 @@ export class ViceCityGame {
     `;
     this.container.appendChild(this.menuEl);
 
-    // 1b. Live 3D Accessory Customizer & Upgrades Shop Drawer
-    this.customEl = document.createElement('div');
-    this.customEl.className = 'vc-custom-drawer hidden';
-    this.customEl.innerHTML = `
-      <div class="vc-custom-title">
-        <span>GARAGE &amp; SHOP</span>
-        <button class="vc-opt-btn" id="btn-close-custom">DONE</button>
-      </div>
-      <div class="vc-tabs">
-        <button class="vc-tab active" id="tab-styling">STYLING</button>
-        <button class="vc-tab" id="tab-perks">UPGRADES &amp; PERKS</button>
-      </div>
-      <div id="custom-body"></div>
-    `;
-    this.container.appendChild(this.customEl);
-
-    // 2. Premium AAA Showroom Dealership Modal (Real 3D Studio-Rendered 10-Car Grid!)
+    // 2. Launch Intro Overlay
     this.introOverlayEl = document.createElement('div');
     this.introOverlayEl.className = 'vc-intro-overlay hidden';
     this.introOverlayEl.innerHTML = `
@@ -967,9 +950,9 @@ export class ViceCityGame {
         <div class="vc-bay-tabs-row">
           <div class="vc-bay-tabs" id="bay-cat-tabs">
             <button class="vc-bay-tab active" data-cat="cars">CARS</button>
-            <button class="vc-bay-tab" data-cat="paint">PAINT &amp; BODY</button>
+            <button class="vc-bay-tab" data-cat="paint">PAINT</button>
             <button class="vc-bay-tab" data-cat="wheels">WHEELS &amp; BRAKES</button>
-            <button class="vc-bay-tab" data-cat="rear">SPOILER &amp; REAR</button>
+            <button class="vc-bay-tab" data-cat="rear">REAR &amp; GLOW</button>
             <button class="vc-bay-tab" data-cat="front">HEADLIGHTS</button>
             <button class="vc-bay-tab" data-cat="perf">PERFORMANCE</button>
           </div>
@@ -1267,15 +1250,6 @@ export class ViceCityGame {
     this.menuEl.querySelector('#btn-prev-car').onclick = () => this.selectCar((this.carIndex - 1 + CARS.length) % CARS.length);
     this.menuEl.querySelector('#btn-next-car').onclick = () => this.selectCar((this.carIndex + 1) % CARS.length);
     this.menuEl.querySelector('#btn-all-cars').onclick = () => this.openGarageModal('cars');
-    this.customEl.querySelector('#btn-close-custom').onclick = () => this.customEl.classList.add('hidden');
-    this.customEl.querySelector('#tab-styling').onclick = () => {
-      this.customTab = 'styling';
-      this.renderCustomizer();
-    };
-    this.customEl.querySelector('#tab-perks').onclick = () => {
-      this.customTab = 'perks';
-      this.renderCustomizer();
-    };
     this.garageEl.querySelector('#btn-close-garage').onclick = () => this.closeGarageBay();
     this.garageEl.querySelector('#btn-bay-race').onclick = () => {
       if (!this.isCarOwned(this.carIndex)) {
@@ -1323,7 +1297,6 @@ export class ViceCityGame {
         });
         return;
       }
-      this.customEl.classList.add('hidden');
       this.startSession();
     };
     this.menuEl.querySelector('#btn-lap-1').onclick = () => { this.raceTotalLaps = 1; this.refreshMenuUI(); };
@@ -1402,151 +1375,6 @@ export class ViceCityGame {
       this.refreshGarageHeader();
     }
     this.refreshMenuUI();
-  }
-
-  renderCustomizer() {
-    const body = this.customEl.querySelector('#custom-body');
-    this.customEl.querySelector('#tab-styling').classList.toggle('active', this.customTab === 'styling');
-    this.customEl.querySelector('#tab-perks').classList.toggle('active', this.customTab === 'perks');
-    body.innerHTML = '';
-
-    const buyOrEquip = (key, opt) => {
-      const token = `${key}:${opt.id}`;
-      if (!opt.price || this.owned.items.includes(token)) {
-        this.setCustom(key, opt.id);
-        return;
-      }
-      this.tryPurchase(opt.price, opt.label, () => {
-        this.owned.items.push(token);
-        this.custom[key] = opt.id;
-        this.prefs.custom = { ...this.custom };
-        savePrefs(this.prefs);
-        this.spawnPlayerCar();
-        this.renderCustomizer();
-      });
-    };
-
-    const addButtons = (label, key, options) => {
-      const grp = document.createElement('div');
-      grp.className = 'vc-opt-group';
-      const lbl = document.createElement('div');
-      lbl.className = 'vc-opt-label';
-      lbl.textContent = label;
-      const row = document.createElement('div');
-      row.className = 'vc-opt-row';
-      options.forEach((opt) => {
-        const owned = !opt.price || this.owned.items.includes(`${key}:${opt.id}`);
-        const b = document.createElement('button');
-        b.className = `vc-opt-btn ${this.custom[key] === opt.id ? 'active' : ''}`;
-        b.textContent = owned ? opt.label : `${opt.label} ($${opt.price})`;
-        b.onclick = () => buyOrEquip(key, opt);
-        row.appendChild(b);
-      });
-      grp.append(lbl, row);
-      body.appendChild(grp);
-    };
-
-    const addDots = (label, key, options) => {
-      const grp = document.createElement('div');
-      grp.className = 'vc-opt-group';
-      const lbl = document.createElement('div');
-      lbl.className = 'vc-opt-label';
-      lbl.textContent = label;
-      const row = document.createElement('div');
-      row.className = 'vc-opt-row';
-      options.forEach((opt) => {
-        const owned = !opt.price || this.owned.items.includes(`${key}:${opt.id}`);
-        const b = document.createElement('button');
-        b.className = `vc-dot-btn ${this.custom[key] === opt.id ? 'active' : ''}`;
-        b.title = owned ? opt.label : `${opt.label} — $${opt.price}`;
-        b.style.background = opt.color === null ? '#222638' : `#${opt.color.toString(16).padStart(6, '0')}`;
-        b.style.opacity = owned ? '1' : '0.62';
-        if (opt.color === null) b.textContent = '×';
-        b.style.color = '#9aa8c4';
-        b.style.fontSize = '12px';
-        b.onclick = () => buyOrEquip(key, opt);
-        row.appendChild(b);
-      });
-      grp.append(lbl, row);
-      body.appendChild(grp);
-    };
-
-    if (this.customTab === 'perks') {
-      addButtons('ENGINE TUNE STAGES', 'tune', ACCESSORY_OPTIONS.tune);
-
-      const pLbl = document.createElement('div');
-      pLbl.className = 'vc-opt-label';
-      pLbl.style.marginTop = '12px';
-      pLbl.textContent = 'SPECIAL CAR FEATURES & PERKS';
-      body.appendChild(pLbl);
-
-      SPECIAL_PERKS.forEach((perk) => {
-        const owned = this.hasPerk(perk.id);
-        const card = document.createElement('div');
-        card.className = `vc-perk-card ${owned ? 'owned' : ''}`;
-        card.innerHTML = `
-          <div class="vc-perk-info">
-            <div class="vc-perk-name">${perk.icon} ${perk.name}</div>
-            <div class="vc-perk-desc">${perk.desc}</div>
-          </div>
-        `;
-        const btn = document.createElement('button');
-        btn.className = `vc-opt-btn ${owned ? 'active' : ''}`;
-        btn.textContent = owned ? 'ACTIVE' : `$${perk.price.toLocaleString()}`;
-        btn.onclick = () => {
-          if (owned) return;
-          this.tryPurchase(perk.price, perk.name, () => {
-            this.owned.perks.push(perk.id);
-            this.renderCustomizer();
-          });
-        };
-        card.appendChild(btn);
-        body.appendChild(card);
-      });
-      return;
-    }
-
-    addButtons('PAINT FINISH (REALISTIC PBR)', 'paintFinish', ACCESSORY_OPTIONS.paintFinish);
-    addButtons('REAR SPOILER', 'spoiler', ACCESSORY_OPTIONS.spoilers);
-    addDots('RIM FINISH ($400–$1400)', 'rims', ACCESSORY_OPTIONS.rims);
-    addDots('BRAKE CALIPER PAINT', 'calipers', ACCESSORY_OPTIONS.calipers);
-    addDots('NEON UNDERGLOW ($800)', 'underglow', ACCESSORY_OPTIONS.underglow);
-    addButtons('WINDOW TINT', 'tint', ACCESSORY_OPTIONS.tint);
-    addButtons('HEADLIGHTS', 'headlights', ACCESSORY_OPTIONS.headlights);
-    addDots('EXHAUST FLAMES', 'flames', ACCESSORY_OPTIONS.flames);
-
-    const kitGrp = document.createElement('div');
-    kitGrp.className = 'vc-opt-group';
-    const kitLbl = document.createElement('div');
-    kitLbl.className = 'vc-opt-label';
-    kitLbl.textContent = 'BODY KITS';
-    const kitRow = document.createElement('div');
-    kitRow.className = 'vc-opt-row';
-    const hasWb = this.owned.items.includes('kit:widebody');
-    const wb = document.createElement('button');
-    wb.className = `vc-opt-btn ${this.custom.widebody ? 'active' : ''}`;
-    wb.textContent = hasWb ? (this.custom.widebody ? 'WIDEBODY: ON' : 'WIDEBODY: OFF') : `WIDEBODY ($${WIDEBODY_PRICE})`;
-    wb.onclick = () => {
-      if (hasWb) { this.setCustom('widebody', !this.custom.widebody); return; }
-      this.tryPurchase(WIDEBODY_PRICE, 'WIDEBODY KIT', () => {
-        this.owned.items.push('kit:widebody');
-        this.setCustom('widebody', true);
-      });
-    };
-    const hasSc = this.owned.items.includes('kit:scoop');
-    const sc = document.createElement('button');
-    sc.className = `vc-opt-btn ${this.custom.roofScoop ? 'active' : ''}`;
-    sc.textContent = hasSc ? (this.custom.roofScoop ? 'ROOF SCOOP: ON' : 'ROOF SCOOP: OFF') : `ROOF SCOOP ($${SCOOP_PRICE})`;
-    sc.onclick = () => {
-      if (hasSc) { this.setCustom('roofScoop', !this.custom.roofScoop); return; }
-      this.tryPurchase(SCOOP_PRICE, 'ROOF SCOOP', () => {
-        this.owned.items.push('kit:scoop');
-        this.setCustom('roofScoop', true);
-      });
-    };
-    kitRow.append(wb, sc);
-    kitGrp.append(kitLbl, kitRow);
-    body.appendChild(kitGrp);
   }
 
   placeCarOnTurntable() {
@@ -1667,11 +1495,9 @@ export class ViceCityGame {
 
     if (cat === 'cars') {
       const tierFor = (c) => {
-        if (['jesko', 'bugatti', 'mclaren'].includes(c.style)) return 'HYPER';
-        if (['lambo', 'f40'].includes(c.style)) return 'EXOTIC';
-        if (['porsche', 'amg'].includes(c.style)) return 'TRACK';
-        if (c.style === 'mustang') return 'MUSCLE';
-        return 'JDM';
+        if (c.style === 'redwing') return 'TRACK';
+        if (c.style === 'cyber') return 'CYBER';
+        return 'CUSTOM';
       };
       CARS.forEach((raw, idx) => {
         const car = resolveCarPaint(raw, idx === this.carIndex ? this.paintIndex : 0);
@@ -1751,24 +1577,27 @@ export class ViceCityGame {
       addSectionLabel('RIM FINISH');
       ACCESSORY_OPTIONS.rims.forEach((opt) => {
         const owned = !opt.price || this.owned.items.includes(`rims:${opt.id}`);
-        const hex = `#${opt.color.toString(16).padStart(6, '0')}`;
-        addPartCard(opt.label, 'Forged Alloy', this.custom.rims === opt.id, owned, opt.price, hex, () => buyOrEquip('rims', opt));
+        const hex = opt.color === null ? '#7a8494' : `#${opt.color.toString(16).padStart(6, '0')}`;
+        addPartCard(opt.label, opt.color === null ? 'Original Wheel' : 'Forged Alloy', this.custom.rims === opt.id, owned, opt.price, hex, () => buyOrEquip('rims', opt));
       });
       addSectionLabel('CALIPERS');
       ACCESSORY_OPTIONS.calipers.forEach((opt) => {
         const owned = !opt.price || this.owned.items.includes(`calipers:${opt.id}`);
-        const hex = `#${opt.color.toString(16).padStart(6, '0')}`;
-        addPartCard(opt.label, '6-Piston Brake', this.custom.calipers === opt.id, owned, opt.price, hex, () => buyOrEquip('calipers', opt));
+        const hex = opt.color === null ? '#7a8494' : `#${opt.color.toString(16).padStart(6, '0')}`;
+        addPartCard(opt.label, opt.color === null ? 'Original Brake' : '6-Piston Brake', this.custom.calipers === opt.id, owned, opt.price, hex, () => buyOrEquip('calipers', opt));
       });
       return;
     }
 
     if (cat === 'rear') {
-      addSectionLabel('SPOILER');
-      ACCESSORY_OPTIONS.spoilers.forEach((opt) => {
-        const owned = !opt.price || this.owned.items.includes(`spoiler:${opt.id}`);
-        addPartCard(opt.label, 'Downforce Wing', this.custom.spoiler === opt.id, owned, opt.price, undefined, () => buyOrEquip('spoiler', opt));
-      });
+      const raw = CARS[this.carIndex];
+      if (raw.supportsSpoilerToggle) {
+        addSectionLabel('SPOILER');
+        ACCESSORY_OPTIONS.spoilers.forEach((opt) => {
+          const owned = !opt.price || this.owned.items.includes(`spoiler:${opt.id}`);
+          addPartCard(opt.label, 'Rear Wing', this.custom.spoiler === opt.id, owned, opt.price, undefined, () => buyOrEquip('spoiler', opt));
+        });
+      }
       addSectionLabel('EXHAUST FLAMES');
       ACCESSORY_OPTIONS.flames.forEach((opt) => {
         const owned = !opt.price || this.owned.items.includes(`flames:${opt.id}`);
@@ -1790,17 +1619,6 @@ export class ViceCityGame {
         const owned = !opt.price || this.owned.items.includes(`headlights:${opt.id}`);
         const hex = `#${opt.color.toString(16).padStart(6, '0')}`;
         addPartCard(opt.label, 'Projector Beam', this.custom.headlights === opt.id, owned, opt.price, hex, () => buyOrEquip('headlights', opt));
-      });
-      addSectionLabel('UNDERGLOW');
-      ACCESSORY_OPTIONS.underglow.forEach((opt) => {
-        const owned = !opt.price || this.owned.items.includes(`underglow:${opt.id}`);
-        const hex = opt.color === null ? null : `#${opt.color.toString(16).padStart(6, '0')}`;
-        addPartCard(opt.label, 'Neon Kit', this.custom.underglow === opt.id, owned, opt.price, hex, () => buyOrEquip('underglow', opt));
-      });
-      addSectionLabel('GLASS TINT');
-      ACCESSORY_OPTIONS.tint.forEach((opt) => {
-        const owned = !opt.price || this.owned.items.includes(`tint:${opt.id}`);
-        addPartCard(opt.label, 'Windshield', this.custom.tint === opt.id, owned, opt.price, undefined, () => buyOrEquip('tint', opt));
       });
       return;
     }
@@ -1831,7 +1649,6 @@ export class ViceCityGame {
     this.garageEl.querySelector('#btn-bay-rev')?.classList.remove('active');
     SoundManager.silenceContinuous();
     this.garageEl.classList.add('hidden');
-    this.customEl.classList.add('hidden');
     this.menuEl.classList.remove('hidden');
     this.showroomBay.group.visible = false;
     if (this.turntableCar && this.turntableCar.parent) {
@@ -1878,7 +1695,7 @@ export class ViceCityGame {
   }
 
   renderGarageThumb(carDef, customCfg) {
-    const key = `${carDef.id}:${carDef.primaryColor}:${customCfg.spoiler}:${customCfg.rims}:${customCfg.widebody}`;
+    const key = `${carDef.id}:${carDef.primaryColor}:${customCfg.spoiler}:${customCfg.rims}:${customCfg.calipers}`;
     if (!this.garageThumbs) this.garageThumbs = new Map();
     if (this.garageThumbs.has(key)) return this.garageThumbs.get(key);
 
@@ -1949,7 +1766,6 @@ export class ViceCityGame {
   openGarageModal(initialCat = 'cars') {
     this.phase = 'garage';
     this.menuEl.classList.add('hidden');
-    this.customEl.classList.add('hidden');
     this.showroomBay.group.visible = true;
     this.placeCarOnTurntable();
     this.refreshGarageHeader();
@@ -3243,7 +3059,7 @@ export class ViceCityGame {
         SoundManager.playSirenBlip(this.sirenHigh);
       }
 
-      const escapeGoal = this.hasPerk('jammer') ? 4.5 : 9.0;
+      const escapeGoal = 9.0;
       if (closestCop > 88) {
         this.escapeTimer += dt;
         if (this.escapeTimer >= escapeGoal) {
@@ -3924,7 +3740,7 @@ export class ViceCityGame {
     const heatBar = this.hudEl.querySelector('#hud-heat-bar');
     if (this.heatLevel > 0) {
       heatBar.classList.remove('hidden');
-      const escapeGoal = this.hasPerk('jammer') ? 4.5 : 9.0;
+      const escapeGoal = 9.0;
       const pct = Math.min(100, (this.escapeTimer / escapeGoal) * 100);
       this.hudEl.querySelector('#hud-heat-label').textContent =
         pct > 2 ? `HEAT ${this.heatLevel} · EVADING` : `HEAT ${this.heatLevel} · PURSUIT`;
