@@ -202,25 +202,45 @@ export class RaceFXPlus {
   }
 }
 
+export const FLAT_CITY_WAYPOINTS = [
+  [208, -280], [208, 0], [208, 312], [0, 312], [-208, 312],
+  [-208, 0], [-208, -312], [0, -312], [208, -312]
+];
+
+export const BRIDGE_CITY_WAYPOINTS = [
+  [208, -280],
+  [208, -42],
+  [322, -5.8],
+  [520, 0],
+  [412, 5.8],
+  [208, 46],
+  [208, 312],
+  [0, 312],
+  [-208, 312],
+  [-208, 0],
+  [-208, -312],
+  [0, -312],
+  [208, -312]
+];
+
 export const CIRCUITS = [
   {
     id: 'ocean',
-    label: 'OCEAN DRIVE',
+    label: 'BAY BRIDGE',
     timeKey: 'sunset',
     rain: false,
+    useBridge: true,
     startX: 208,
     startZ: -298,
     startYaw: 0,
-    waypoints: [
-      [208, -280], [208, 0], [208, 312], [0, 312], [-208, 312],
-      [-208, 0], [-208, -312], [0, -312], [208, -312]
-    ]
+    waypoints: BRIDGE_CITY_WAYPOINTS
   },
   {
     id: 'express',
     label: 'NEON EXPRESS',
     timeKey: 'night',
     rain: true,
+    useBridge: false,
     startX: 0,
     startZ: -298,
     startYaw: 0,
@@ -234,6 +254,7 @@ export const CIRCUITS = [
     label: 'MARINA LOOP',
     timeKey: 'day',
     rain: false,
+    useBridge: false,
     startX: 208,
     startZ: 226,
     startYaw: Math.PI,
