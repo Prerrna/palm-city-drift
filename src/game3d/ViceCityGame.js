@@ -858,7 +858,6 @@ export class ViceCityGame {
     this.menuEl.innerHTML = `
       <div class="vc-menu-top">
         <div class="vc-brand">
-          <div class="vc-brand-sub">MUMBAI · BANDRA-WORLI SEA LINK</div>
           <div class="vc-brand-title">PALM CITY DRIFT</div>
           <div class="vc-brand-slash"></div>
           <div class="vc-biome-bar" id="menu-biome-bar">
