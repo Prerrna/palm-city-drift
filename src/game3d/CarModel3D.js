@@ -803,7 +803,7 @@ export function buildCarModel3D(carDef, options = {}) {
   const caliperOpt = findOpt(ACCESSORY_OPTIONS.calipers, custom.calipers);
   const rimOpt = findOpt(ACCESSORY_OPTIONS.rims, custom.rims);
   const glowOpt = findOpt(ACCESSORY_OPTIONS.underglow, custom.underglow);
-  const tintOpt = findOpt(ACCESSORY_OPTIONS.tint, custom.tint);
+  const tintOpt = { opacity: 0.42, color: 0x2a4564 };
   const headOpt = findOpt(ACCESSORY_OPTIONS.headlights, custom.headlights);
   const flameOpt = findOpt(ACCESSORY_OPTIONS.flames, custom.flames);
 
@@ -813,7 +813,7 @@ export function buildCarModel3D(carDef, options = {}) {
 
   const style = carDef.style || 'porsche';
   const spec = getCarSpec(style);
-  const wideAdd = custom.widebody ? 0.18 : 0;
+  const wideAdd = 0;
   const len = spec.len;
   const halfLen = len * 0.5;
   const wid = (spec.halfW + wideAdd * 0.5) * 2;
@@ -932,16 +932,7 @@ export function buildCarModel3D(carDef, options = {}) {
   roofCap.position.set(0, roofMaxY - 0.018, (roofZ0 + roofZ1) * 0.5);
   bodyTilt.add(roofCap);
 
-  // Optional Carbon Roof Intake Scoop accessory
-  if (custom.roofScoop) {
-    const scoop = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.64), carbonMat);
-    scoop.position.set(0, roofMaxY + 0.08, (roofZ0 + roofZ1) * 0.5 + 0.02);
-    scoop.castShadow = true;
-    bodyTilt.add(scoop);
-    const inlet = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.1, 0.06), darkMat);
-    inlet.position.set(0, roofMaxY + 0.08, (roofZ0 + roofZ1) * 0.5 + 0.33);
-    bodyTilt.add(inlet);
-  }
+
 
   // 5. Aggressive track-weapon carbon aero + gleaming PBR chrome front & rear bumper trim!
   const chromeMat = new THREE.MeshStandardMaterial({
@@ -1308,11 +1299,9 @@ export function buildCarModel3D(carDef, options = {}) {
     [fl.pivot, fr.pivot, rl.pivot, rr.pivot].forEach((wp) => { wp.visible = false; });
 
     const keepFactoryLivery = isDedicated && (!options.isPlayer || !carDef.paintId || carDef.paintId === 'factory');
-    const keepFactoryRim = isDedicated && (!options.isPlayer || custom.rims === DEFAULT_CUSTOM.rims);
-    const keepFactoryCaliper = isDedicated && (!options.isPlayer || custom.calipers === DEFAULT_CUSTOM.calipers);
 
-    // Apply live Garage customizations (paint, finish, rim, caliper, tint, spoiler, lights!)
-    // while preserving authentic showcase liveries on dedicated sports car GLBs!
+    // Apply live Garage customizations (paint, finish, rim, caliper, spoiler, headlights!)
+    // while preserving authentic factory colors when set to FACTORY!
     const isExactScan = style === 'redwing';
     inst.traverse((node) => {
       if (!isExactScan && node.name === 'SpoilerWing' && options.isPlayer && custom.spoiler === 'none') {
@@ -1335,17 +1324,22 @@ export function buildCarModel3D(carDef, options = {}) {
                 m.envMapIntensity = 0.72;
               }
             } else if (mName === 'rim_gold') {
-              if (options.isPlayer && custom.rims !== DEFAULT_CUSTOM.rims) {
+              if (options.isPlayer && rimOpt.color !== null) {
                 m.color.setHex(rimOpt.color);
               } else if (carDef.factoryRim) {
                 m.color.setHex(carDef.factoryRim);
               }
               m.envMapIntensity = 0.78;
             } else if (mName === 'caliper') {
-              if (options.isPlayer && custom.calipers !== DEFAULT_CUSTOM.calipers) {
+              if (options.isPlayer && caliperOpt.color !== null) {
                 m.color.setHex(caliperOpt.color);
               } else if (carDef.factoryCaliper) {
                 m.color.setHex(carDef.factoryCaliper);
+              }
+            } else if (mName === 'emit_white') {
+              if (options.isPlayer && headOpt.id !== DEFAULT_CUSTOM.headlights) {
+                m.color.setHex(headOpt.color);
+                if (m.emissive) m.emissive.setHex(headOpt.color);
               }
             } else if (mName === 'glass_clear' || mName === 'glass_tint') {
               m.envMapIntensity = 0.85;
@@ -1384,11 +1378,11 @@ export function buildCarModel3D(carDef, options = {}) {
             m.metalness = 0.14;
             m.envMapIntensity = 0.92;
           } else if (mName === 'CarRim') {
-            if (!keepFactoryRim) m.color.setHex(rimOpt.color);
+            if (options.isPlayer && rimOpt.color !== null) m.color.setHex(rimOpt.color);
             m.roughness = rimOpt.id === 'chrome' ? 0.16 : 0.24;
             m.envMapIntensity = 0.78;
           } else if (mName === 'CarCaliper') {
-            if (!keepFactoryCaliper) m.color.setHex(caliperOpt.color);
+            if (options.isPlayer && caliperOpt.color !== null) m.color.setHex(caliperOpt.color);
           } else if (mName === 'CarTaillight') {
             carObj.tailMat = m;
           } else if (mName === 'CarHeadlight') {
