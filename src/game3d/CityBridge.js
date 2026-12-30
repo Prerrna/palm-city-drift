@@ -295,13 +295,34 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
     roughness: 0.68,
     metalness: 0.58
   });
-  const amberLedMat = new THREE.MeshBasicMaterial({ color: 0xe6b262 });
+  const amberLedMat = new THREE.MeshBasicMaterial({ color: 0xe6c88a });
   const lampMat = new THREE.MeshStandardMaterial({
-    color: 0xffe0a8,
-    emissive: 0xffb85c,
+    color: 0xfff2dc,
+    emissive: 0xffd79e,
     emissiveIntensity: preset.lampGlow
   });
   lampBulbMaterials.push(lampMat);
+
+  // Soft warm-white ground pools beneath Sea Link streetlights (night mode only!)
+  const poolCanvas = document.createElement('canvas');
+  poolCanvas.width = 64;
+  poolCanvas.height = 64;
+  const pCtx = poolCanvas.getContext('2d');
+  const pg = pCtx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  pg.addColorStop(0.0, 'rgba(255,232,196,0.92)');
+  pg.addColorStop(0.45, 'rgba(220,208,186,0.34)');
+  pg.addColorStop(1.0, 'rgba(0,0,0,0)');
+  pCtx.fillStyle = pg;
+  pCtx.fillRect(0, 0, 64, 64);
+  const poolTex = new THREE.CanvasTexture(poolCanvas);
+  const lampPoolMat = new THREE.MeshBasicMaterial({
+    map: poolTex,
+    transparent: true,
+    opacity: preset.id === 'night' ? 0.22 : 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const lampPoolMats = [];
 
   const curve = getBridgeCurve();
   const segs = 240;
@@ -481,6 +502,12 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
         dummy.scale.set(0.85, 0.18, 0.42);
         dummy.updateMatrix();
         lampBulbMats.push(dummy.matrix.clone());
+
+        dummy.position.set(lx - nx * side * 3.8, my + 0.07, lz - nz * side * 3.8);
+        dummy.rotation.set(-Math.PI / 2, 0, 0);
+        dummy.scale.set(11.0, 11.0, 1.0);
+        dummy.updateMatrix();
+        lampPoolMats.push(dummy.matrix.clone());
       }
     }
   }
@@ -506,6 +533,9 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
   addInstanced(new THREE.CylinderGeometry(0.9, 1.1, 1, 6), steelMat, lampPoleMats, false, true);
   addInstanced(unitBox, steelMat, lampArmMats);
   addInstanced(unitBox, lampMat, lampBulbMats);
+  if (lampPoolMats.length) {
+    addInstanced(new THREE.PlaneGeometry(1, 1), lampPoolMat, lampPoolMats);
+  }
 
   // Subtle sunlit coastal dust particles near road edges (zero haze/fog!)
   const dustGeo = new THREE.BufferGeometry();
@@ -523,6 +553,8 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
   const stations = getBridgeStations();
   const pylonUs = [0.048, 0.43, 0.71, 0.9];
   const pylonAnchors = [];
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff2828 });
+  const beaconGeo = new THREE.SphereGeometry(0.45, 8, 8);
   for (const u of pylonUs) {
     const pIdx = Math.floor(u * stations.length) % stations.length;
     const s = stations[pIdx];
@@ -530,6 +562,12 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
     pGrp.position.set(s.x, s.y, s.z);
     pGrp.rotation.y = s.yaw;
     addDenseSeaLinkCableWeb(group, s, pIdx, cableMat);
+    // Authentic red aviation warning lights atop each Sea Link tower peak!
+    for (const bx of [-1.8, 1.8]) {
+      const beacon = new THREE.Mesh(beaconGeo, beaconMat);
+      beacon.position.set(bx, 60.8, 0);
+      pGrp.add(beacon);
+    }
     group.add(pGrp);
     pylonAnchors.push(pGrp);
   }
@@ -556,5 +594,5 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
     gantryAnchor.add(gltf.scene);
   }, undefined, () => {});
 
-  return { group };
+  return { group, deckMat, lampPoolMat };
 }
