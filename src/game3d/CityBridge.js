@@ -164,32 +164,48 @@ function makeSeaLinkSignTexture() {
 }
 
 /**
- * Exact Bandra-Worli Sea Link DENSE white semi-harp stay-cable web (Photo #3!):
- * 14 crisp diagonal steel stay cables per face × 4 sides = 56 cables per pylon!
+ * Exact Bandra-Worli Sea Link DENSE white semi-harp stay-cable web:
+ * Anchors every cable cleanly from the pylon leg onto the OUTER concrete barrier
+ * curb along the actual curved bridge stations — zero cables ever cross the road!
  */
-function addDenseSeaLinkCableWeb(parent, cableMat) {
+function addDenseSeaLinkCableWeb(group, pStation, pIdx, cableMat) {
   const nCables = 14;
   const legXAtY = (y) => {
     const u = Math.max(0, Math.min(1, y / 60));
     return 14.2 * (1 - Math.pow(u, 1.18) * 0.88);
   };
+  const upVec = new THREE.Vector3(0, 1, 0);
+  const topPt = new THREE.Vector3();
+  const botPt = new THREE.Vector3();
+  const dirVec = new THREE.Vector3();
   for (const dir of [-1, 1]) {
     for (const side of [-1, 1]) {
       for (let i = 0; i < nCables; i++) {
         const t = i / (nCables - 1);
         const topY = 30.0 + t * 28.0;
-        const topX = side * legXAtY(topY);
-        const deckZ = dir * (10.5 + t * 88.0);
-        const deckX = side * (DECK_HALF_W - 0.52);
-        const dx = deckX - topX;
-        const dy = 0.85 - topY;
-        const dz = deckZ;
-        const len = Math.hypot(dx, dy, dz);
+        const topLat = side * legXAtY(topY);
+        topPt.set(
+          pStation.x + pStation.nx * topLat,
+          pStation.y + topY,
+          pStation.z + pStation.nz * topLat
+        );
+
+        // Anchor directly on the OUTER edge of the concrete barrier curb at the real station!
+        const step = Math.round(2 + t * 11); // ~12m .. ~64m fan along straight span
+        const aSt = sampleBridgeStation(pIdx + dir * step);
+        const curbLat = side * (DECK_HALF_W + 0.12);
+        botPt.set(
+          aSt.x + aSt.nx * curbLat,
+          aSt.y + 1.18,
+          aSt.z + aSt.nz * curbLat
+        );
+
+        dirVec.subVectors(botPt, topPt);
+        const len = dirVec.length();
         const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, len, 4), cableMat);
-        cable.position.set((topX + deckX) * 0.5, (topY + 0.85) * 0.5, dz * 0.5);
-        const dirVec = new THREE.Vector3(dx, dy, dz).normalize();
-        cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirVec);
-        parent.add(cable);
+        cable.position.addVectors(topPt, botPt).multiplyScalar(0.5);
+        cable.quaternion.setFromUnitVectors(upVec, dirVec.normalize());
+        group.add(cable);
       }
     }
   }
@@ -433,16 +449,17 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
   addInstanced(unitBox, steelMat, lampArmMats);
   addInstanced(unitBox, lampMat, lampBulbMats);
 
-  // 2. Twin Bandra-Worli Sea Link Cable-Stayed Towers + Dense 14-Cable White Fans!
+  // 2. Twin Bandra-Worli Sea Link Cable-Stayed Towers placed on the 4 dead-straight spans!
   const stations = getBridgeStations();
-  const pylonUs = [0.22, 0.34, 0.72, 0.9];
+  const pylonUs = [0.048, 0.43, 0.71, 0.9];
   const pylonAnchors = [];
   for (const u of pylonUs) {
-    const s = stations[Math.floor(u * stations.length) % stations.length];
+    const pIdx = Math.floor(u * stations.length) % stations.length;
+    const s = stations[pIdx];
     const pGrp = new THREE.Group();
     pGrp.position.set(s.x, s.y, s.z);
     pGrp.rotation.y = s.yaw;
-    addDenseSeaLinkCableWeb(pGrp, cableMat);
+    addDenseSeaLinkCableWeb(group, s, pIdx, cableMat);
     group.add(pGrp);
     pylonAnchors.push(pGrp);
   }
