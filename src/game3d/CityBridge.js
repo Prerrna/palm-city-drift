@@ -220,22 +220,54 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
   const group = new THREE.Group();
   cityGroup.add(group);
 
+  const texLoader = new THREE.TextureLoader();
+  const loadPBR = (url, isColor, repX = 1, repY = 1) => {
+    const tex = texLoader.load(url);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repX, repY);
+    tex.anisotropy = 16;
+    tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    return tex;
+  };
+
+  // 1. Ultra-detailed 2K PBR Mumbai Sea Link Asphalt (gravel stones, cracks, patches, tire wear, curb dust!)
   const deckMat = new THREE.MeshStandardMaterial({
-    color: 0x25282e,
-    roughness: 0.9,
+    color: 0xffffff,
+    map: loadPBR('./textures/sealink_asphalt_albedo.jpg', true, 1, 1),
+    normalMap: loadPBR('./textures/sealink_asphalt_normal.jpg', false, 1, 1),
+    normalScale: new THREE.Vector2(1.45, 1.45),
+    roughnessMap: loadPBR('./textures/sealink_asphalt_roughness.jpg', false, 1, 1),
+    roughness: 1.0,
+    aoMap: loadPBR('./textures/sealink_asphalt_ao.jpg', false, 1, 1),
+    aoMapIntensity: 0.72,
     metalness: 0.04,
-    envMapIntensity: 0.12
+    envMapIntensity: 0.36
   });
+
+  // 2. Weathered Cream-Beige Coastal Concrete (panel seams, tie-rod holes, salt-air streaks, base grime!)
+  const concreteAlbedo = loadPBR('./textures/sealink_concrete_albedo.jpg', true, 1, 1);
+  const concreteNormal = loadPBR('./textures/sealink_concrete_normal.jpg', false, 1, 1);
+  const concreteRough = loadPBR('./textures/sealink_concrete_roughness.jpg', false, 1, 1);
   const concreteMat = new THREE.MeshStandardMaterial({
-    color: 0xcfc4a5, // warm cream-beige Sea Link concrete (matches Photo #3!)
-    roughness: 0.91,
+    color: 0xf4eee0,
+    map: concreteAlbedo,
+    normalMap: concreteNormal,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: concreteRough,
+    roughness: 1.0,
     metalness: 0.02,
-    envMapIntensity: 0.12
+    envMapIntensity: 0.16
   });
   const barrierMat = new THREE.MeshStandardMaterial({
-    color: 0xc6bba0,
-    roughness: 0.9,
-    metalness: 0.03
+    color: 0xeee6d4,
+    map: concreteAlbedo,
+    normalMap: concreteNormal,
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    roughnessMap: concreteRough,
+    roughness: 1.0,
+    metalness: 0.02,
+    envMapIntensity: 0.14
   });
   const steelMat = new THREE.MeshStandardMaterial({
     color: 0x282f38,
@@ -243,13 +275,26 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
     metalness: 0.52
   });
   const cableMat = new THREE.MeshStandardMaterial({
-    color: 0xedf0f4, // crisp sunlit white stay cables (matches Photo #3!)
+    color: 0xedf0f4, // crisp sunlit white stay cables
     roughness: 0.42,
     metalness: 0.35
   });
-  const yellowMat = new THREE.MeshBasicMaterial({ color: 0xe0b548 });
-  const whiteMat = new THREE.MeshBasicMaterial({ color: 0xe2e6ec });
-  const jointMat = new THREE.MeshBasicMaterial({ color: 0x171a20 });
+  // 3. Modular Steel Finger Expansion Joints
+  const jointMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: loadPBR('./textures/sealink_joint_albedo.jpg', true, 4, 1),
+    normalMap: loadPBR('./textures/sealink_joint_normal.jpg', false, 4, 1),
+    normalScale: new THREE.Vector2(1.1, 1.1),
+    roughnessMap: loadPBR('./textures/sealink_joint_roughness.jpg', false, 4, 1),
+    roughness: 1.0,
+    metalness: 0.62,
+    envMapIntensity: 0.45
+  });
+  const drainMat = new THREE.MeshStandardMaterial({
+    color: 0x1e2228,
+    roughness: 0.68,
+    metalness: 0.58
+  });
   const amberLedMat = new THREE.MeshBasicMaterial({ color: 0xe6b262 });
   const lampMat = new THREE.MeshStandardMaterial({
     color: 0xffe0a8,
@@ -262,12 +307,17 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
   const segs = 240;
 
   const deckPos = [];
+  const deckUV = [];
   const deckIdx = [];
   const apronPos = [];
+  const apronUV = [];
   const apronIdx = [];
+  const totalLen = curve.getLength();
+  const tileMeters = 32.0; // exact physical length per 2048px tile!
 
   for (let i = 0; i <= segs; i++) {
     const u = (i % segs) / segs;
+    const vCoord = (i / segs) * (totalLen / tileMeters);
     const p = curve.getPointAt(u);
     const t = curve.getTangentAt(u).normalize();
     const hLen = Math.hypot(t.x, t.z) || 1;
@@ -280,7 +330,9 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
     const rz = p.z + nz * hw;
 
     deckPos.push(lx, p.y, lz, rx, p.y, rz);
+    deckUV.push(0, vCoord, 1, vCoord);
     apronPos.push(lx - nx * 0.5, p.y - 1.75, lz - nz * 0.5, rx + nx * 0.5, p.y - 1.75, rz + nz * 0.5);
+    apronUV.push(0, vCoord * 0.5, 2, vCoord * 0.5);
     if (i < segs) {
       const a = i * 2;
       deckIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
@@ -290,6 +342,8 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
 
   const deckGeo = new THREE.BufferGeometry();
   deckGeo.setAttribute('position', new THREE.Float32BufferAttribute(deckPos, 3));
+  deckGeo.setAttribute('uv', new THREE.Float32BufferAttribute(deckUV, 2));
+  deckGeo.setAttribute('uv1', new THREE.Float32BufferAttribute(deckUV, 2));
   deckGeo.setIndex(deckIdx);
   deckGeo.computeVertexNormals();
   const deckMesh = new THREE.Mesh(deckGeo, deckMat);
@@ -298,6 +352,7 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
 
   const girderGeo = new THREE.BufferGeometry();
   girderGeo.setAttribute('position', new THREE.Float32BufferAttribute(apronPos, 3));
+  girderGeo.setAttribute('uv', new THREE.Float32BufferAttribute(apronUV, 2));
   girderGeo.setIndex(apronIdx);
   girderGeo.computeVertexNormals();
   group.add(new THREE.Mesh(girderGeo, concreteMat));
@@ -307,14 +362,14 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
   const railMats = [];
   const fasciaMats = [];
   const medianMats = [];
-  const cLineMats = [];
-  const dashMats = [];
   const jointMats = [];
+  const drainMats = [];
   const amberMats = [];
   const pierMats = [];
   const lampPoleMats = [];
   const lampArmMats = [];
   const lampBulbMats = [];
+  const dustPts = [];
 
   for (let i = 0; i < segs; i++) {
     const u0 = i / segs;
@@ -342,27 +397,29 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
     dummy.updateMatrix();
     medianMats.push(dummy.matrix.clone());
 
-    for (const off of [-0.55, 0.55]) {
-      dummy.position.set(mx + nx * off, my + 0.05, mz + nz * off);
-      dummy.scale.set(0.22, 0.06, segLen);
+    if (i % 4 === 0) {
+      // Realistic modular steel finger expansion joints between bridge deck spans
+      dummy.position.set(mx, my + 0.025, mz);
+      dummy.scale.set(DECK_HALF_W * 2 - 1.4, 0.03, 0.58);
       dummy.updateMatrix();
-      cLineMats.push(dummy.matrix.clone());
+      jointMats.push(dummy.matrix.clone());
     }
 
     if (i % 2 === 0) {
-      for (const off of [-6.4, 6.4]) {
-        dummy.position.set(mx + nx * off, my + 0.05, mz + nz * off);
-        dummy.scale.set(0.2, 0.06, segLen * 0.62);
+      // Subtle coastal roadside drainage grates flush along outer concrete curbs
+      for (const side of [-1, 1]) {
+        dummy.position.set(mx + nx * side * (DECK_HALF_W - 0.92), my + 0.022, mz + nz * side * (DECK_HALF_W - 0.92));
+        dummy.scale.set(0.46, 0.024, 1.05);
         dummy.updateMatrix();
-        dashMats.push(dummy.matrix.clone());
+        drainMats.push(dummy.matrix.clone());
       }
-    }
-
-    if (i % 5 === 0) {
-      dummy.position.set(mx, my + 0.04, mz);
-      dummy.scale.set(DECK_HALF_W * 2 - 1.2, 0.04, 0.34);
-      dummy.updateMatrix();
-      jointMats.push(dummy.matrix.clone());
+      // Subtle airborne coastal dust motes hovering low near barrier edges (no fog!)
+      const dSide = (i % 4 === 0) ? -1 : 1;
+      dustPts.push(
+        mx + nx * dSide * (DECK_HALF_W - 1.6 - Math.random() * 2.5),
+        my + 0.25 + Math.random() * 1.4,
+        mz + nz * dSide * (DECK_HALF_W - 1.6 - Math.random() * 2.5)
+      );
     }
 
     for (const side of [-1, 1]) {
@@ -428,26 +485,39 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
     }
   }
 
-  const addInstanced = (geo, mat, mats) => {
+  const addInstanced = (geo, mat, mats, castS = false, recvS = false) => {
     const im = new THREE.InstancedMesh(geo, mat, mats.length);
     mats.forEach((m, idx) => im.setMatrixAt(idx, m));
     im.instanceMatrix.needsUpdate = true;
+    im.castShadow = castS;
+    im.receiveShadow = recvS;
     group.add(im);
   };
 
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
-  addInstanced(unitBox, barrierMat, wallMats);
-  addInstanced(unitBox, steelMat, railMats);
-  addInstanced(unitBox, concreteMat, fasciaMats);
-  addInstanced(unitBox, concreteMat, medianMats);
-  addInstanced(unitBox, yellowMat, cLineMats);
-  addInstanced(unitBox, whiteMat, dashMats);
-  addInstanced(unitBox, jointMat, jointMats);
+  addInstanced(unitBox, barrierMat, wallMats, true, true);
+  addInstanced(unitBox, steelMat, railMats, false, true);
+  addInstanced(unitBox, concreteMat, fasciaMats, false, true);
+  addInstanced(unitBox, concreteMat, medianMats, true, true);
+  addInstanced(unitBox, jointMat, jointMats, false, true);
+  addInstanced(unitBox, drainMat, drainMats, false, true);
   addInstanced(unitBox, amberLedMat, amberMats);
-  addInstanced(new THREE.CylinderGeometry(1, 1.15, 1, 8), concreteMat, pierMats);
-  addInstanced(new THREE.CylinderGeometry(0.9, 1.1, 1, 6), steelMat, lampPoleMats);
+  addInstanced(new THREE.CylinderGeometry(1, 1.15, 1, 8), concreteMat, pierMats, true, true);
+  addInstanced(new THREE.CylinderGeometry(0.9, 1.1, 1, 6), steelMat, lampPoleMats, false, true);
   addInstanced(unitBox, steelMat, lampArmMats);
   addInstanced(unitBox, lampMat, lampBulbMats);
+
+  // Subtle sunlit coastal dust particles near road edges (zero haze/fog!)
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.Float32BufferAttribute(dustPts, 3));
+  const dustMat = new THREE.PointsMaterial({
+    color: 0xd8c8a8,
+    size: 0.28,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false
+  });
+  group.add(new THREE.Points(dustGeo, dustMat));
 
   // 2. Twin Bandra-Worli Sea Link Cable-Stayed Towers placed on the 4 dead-straight spans!
   const stations = getBridgeStations();
