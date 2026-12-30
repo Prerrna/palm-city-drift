@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getBridgeWaypoints, sampleBridgeStation } from './CityBridge.js';
 
 function makeSoftDotTex() {
   const c = document.createElement('canvas');
@@ -105,7 +106,7 @@ export class RaceFXPlus {
     }
   }
 
-  emitWaterSpray(x, z, yaw, speed) {
+  emitWaterSpray(x, z, yaw, speed, y = 0) {
     const fwdX = Math.sin(yaw);
     const fwdZ = Math.cos(yaw);
     const rightX = Math.cos(yaw);
@@ -117,13 +118,14 @@ export class RaceFXPlus {
         if (s.active) continue;
         s.active = true;
         s.x = x - fwdX * 1.9 + rightX * side * 0.95;
-        s.y = 0.25 + Math.random() * 0.25;
+        s.y = y + 0.25 + Math.random() * 0.25;
         s.z = z - fwdZ * 1.9 + rightZ * side * 0.95;
         s.vx = -fwdX * (6 + speed * 0.14) + (Math.random() - 0.5) * 2.5;
         s.vy = 2.0 + Math.random() * 3.0;
         s.vz = -fwdZ * (6 + speed * 0.14) + (Math.random() - 0.5) * 2.5;
         s.maxLife = 0.34 + Math.random() * 0.22;
         s.life = s.maxLife;
+        s.floorY = y + 0.1;
         spawned++;
       }
       spawned = 0;
@@ -176,7 +178,8 @@ export class RaceFXPlus {
       s.vy -= 5.5 * dt;
       const a = s.life / s.maxLife;
       this.sprayPos[i * 3] = s.x;
-      this.sprayPos[i * 3 + 1] = Math.max(0.1, s.y);
+      const fy = s.floorY !== undefined ? s.floorY : 0.1;
+      this.sprayPos[i * 3 + 1] = Math.max(fy, s.y);
       this.sprayPos[i * 3 + 2] = s.z;
       this.sprayCol[i * 3] = 0.72 * a;
       this.sprayCol[i * 3 + 1] = 0.88 * a;
@@ -207,32 +210,20 @@ export const FLAT_CITY_WAYPOINTS = [
   [-208, 0], [-208, -312], [0, -312], [208, -312]
 ];
 
-export const BRIDGE_CITY_WAYPOINTS = [
-  [208, -280],
-  [208, -42],
-  [322, -5.8],
-  [520, 0],
-  [412, 5.8],
-  [208, 46],
-  [208, 312],
-  [0, 312],
-  [-208, 312],
-  [-208, 0],
-  [-208, -312],
-  [0, -312],
-  [208, -312]
-];
+const sBridge0 = sampleBridgeStation(0);
+export const BRIDGE_CITY_WAYPOINTS = getBridgeWaypoints(12);
 
 export const CIRCUITS = [
   {
     id: 'ocean',
-    label: 'BAY BRIDGE',
+    label: 'BAY SKYBRIDGE',
     timeKey: 'sunset',
     rain: false,
-    useBridge: true,
-    startX: 208,
-    startZ: -298,
-    startYaw: 0,
+    fullBridge: true,
+    startX: sBridge0.x,
+    startZ: sBridge0.z,
+    startY: sBridge0.y,
+    startYaw: sBridge0.yaw,
     waypoints: BRIDGE_CITY_WAYPOINTS
   },
   {
