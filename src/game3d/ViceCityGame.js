@@ -21,7 +21,7 @@ import { getCarEnvMap } from './EnvMap.js';
 import { IntroCutscene } from './IntroCutscene.js';
 import { buildShowroomBay, SHOWROOM_POS } from './ShowroomBay.js';
 import { DriftSparksFX } from './DriftSparksFX.js';
-import { RaceFXPlus, CIRCUITS } from './RaceFXPlus.js';
+import { RaceFXPlus, CIRCUITS, BRIDGE_CITY_WAYPOINTS, FLAT_CITY_WAYPOINTS } from './RaceFXPlus.js';
 import { buildNFSRaceTrackFX } from './RaceTrackFX.js';
 import {
   buildHeadlightCones,
@@ -2292,13 +2292,26 @@ export class ViceCityGame {
     for (const r of this.rivals) {
       if (this.phase !== 'playing') continue;
       const target = wps[r.nextGate];
-      const dx = target.x - r.x;
-      const dz = target.z - r.z;
-      const dist = Math.hypot(dx, dz);
+      const curB = BIOMES[this.biomeIndex] || BIOMES[0];
+      // Smart bridge lane-mouth guidance so AI rivals never clip the bridge approach jersey walls!
+      let tx = target.x;
+      let tz = target.z;
+      if (curB.id === 'city' && this.circuitIndex === 0) {
+        if (r.nextGate === 2 && r.x < 228 && r.z < -12) {
+          tx = 208;
+          tz = -5.8;
+        } else if (r.nextGate === 5 && r.x > 218) {
+          tx = 208;
+          tz = 5.8;
+        }
+      }
+      const dx = tx - r.x;
+      const dz = tz - r.z;
+      const dist = Math.hypot(target.x - r.x, target.z - r.z);
       const desiredYaw = Math.atan2(dx, dz);
       const err = normalizeAngle(desiredYaw - r.yaw);
-      r.yaw = normalizeAngle(r.yaw + Math.max(-2.2, Math.min(2.2, err * 2.8)) * dt);
-      const targetSpd = r.maxSpeed * (Math.abs(err) > 0.45 ? 0.62 : 1.0);
+      r.yaw = normalizeAngle(r.yaw + Math.max(-2.6, Math.min(2.6, err * 3.1)) * dt);
+      const targetSpd = r.maxSpeed * (Math.abs(err) > 0.45 ? 0.56 : 1.0);
       r.speed += (targetSpd - r.speed) * Math.min(1, dt * 1.8);
       r.x += Math.sin(r.yaw) * r.speed * dt;
       r.z += Math.cos(r.yaw) * r.speed * dt;
@@ -2313,8 +2326,13 @@ export class ViceCityGame {
         r.speed *= 0.65;
       }
       r.wheelSpin += (r.speed / 0.37) * dt;
-      r.model.root.position.set(r.x, 0, r.z);
+      const curBR = BIOMES[this.biomeIndex] || BIOMES[0];
+      const rBridge = curBR.id === 'city' ? sampleBridgeHeight(r.x, r.z) : { onBridge: false, y: 0, slope: 0 };
+      r.y = rBridge.onBridge ? rBridge.y : 0;
+      const rPitch = rBridge.onBridge ? -Math.sin(r.yaw) * Math.atan(rBridge.slope) : 0;
+      r.model.root.position.set(r.x, r.y, r.z);
       r.model.root.rotation.y = r.yaw;
+      if (r.model.bodyTilt) r.model.bodyTilt.rotation.x = rPitch;
       r.model.wheels.fl.spin.rotation.x = r.wheelSpin;
       r.model.wheels.fr.spin.rotation.x = r.wheelSpin;
       r.model.wheels.rl.spin.rotation.x = r.wheelSpin;
@@ -2382,10 +2400,12 @@ export class ViceCityGame {
     const target = wps[p.nextGate];
     const dist = Math.hypot(target.x - p.x, target.z - p.z);
 
-    // Move tall golden 3D sky beacon straight onto the active checkpoint!
+    // Move tall golden 3D sky beacon straight onto the active checkpoint (elevated on bridge)!
     if (this.checkpointBeacon) {
+      const curB = BIOMES[this.biomeIndex] || BIOMES[0];
+      const bY = curB.id === 'city' ? sampleBridgeHeight(target.x, target.z).y : 0;
       this.checkpointBeacon.visible = true;
-      this.checkpointBeacon.position.set(target.x, 60, target.z);
+      this.checkpointBeacon.position.set(target.x, 60 + bY, target.z);
     }
 
     // Active gate highlighting is handled smoothly by updateNFSRaceTrackFX
@@ -2511,6 +2531,21 @@ export class ViceCityGame {
       });
     }
 
+    // Swap track layout seamlessly: CITY gets the Bay Bridge Crossing Loop; other biomes stay flat!
+    const useBridge = isCity && this.circuitIndex === 0;
+    const rawWps = isCity
+      ? (CIRCUITS[this.circuitIndex]?.waypoints || BRIDGE_CITY_WAYPOINTS)
+      : FLAT_CITY_WAYPOINTS;
+    if (this.world.raceTrackFX?.group) {
+      this.scene.remove(this.world.raceTrackFX.group);
+    }
+    this.world.raceWaypoints = rawWps.map(([x, z]) => new THREE.Vector3(x, 0, z));
+    this.world.raceTrackFX = buildNFSRaceTrackFX(this.scene, this.world.raceWaypoints, { useBridge });
+    this.world.gateGroup = this.world.raceTrackFX.group;
+    this.world.gateMeshes = this.world.raceTrackFX.gates;
+    this.world.gateGroup.visible = this.mode === 'race';
+    this.world.trackColliders = [...(this.world.raceTrackFX.pillarColliders || [])];
+
     // Rebuild active solid colliders EXACTLY 1:1 to what is visible (zero ghost hits!)
     const activeColliders = [...(this.world.trackColliders || [])];
     if (isCoastal) activeColliders.push(...(this.world.beachColliders || []));
@@ -2588,7 +2623,7 @@ export class ViceCityGame {
       this.scene.remove(this.world.raceTrackFX.group);
     }
     this.world.raceWaypoints = c.waypoints.map(([x, z]) => new THREE.Vector3(x, 0, z));
-    this.world.raceTrackFX = buildNFSRaceTrackFX(this.scene, this.world.raceWaypoints);
+    this.world.raceTrackFX = buildNFSRaceTrackFX(this.scene, this.world.raceWaypoints, { useBridge: Boolean(c.useBridge) });
     this.world.gateGroup = this.world.raceTrackFX.group;
     this.world.gateMeshes = this.world.raceTrackFX.gates;
     this.world.gateGroup.visible = true;
@@ -2640,7 +2675,7 @@ export class ViceCityGame {
         badge.classList.add('hidden');
         return;
       }
-      this._projVec.set(r.x, 2.75, r.z).project(this.camera);
+      this._projVec.set(r.x, (r.y || 0) + 2.75, r.z).project(this.camera);
       if (this._projVec.z > 1 || this._projVec.z < -1 || Math.abs(this._projVec.x) > 0.98 || Math.abs(this._projVec.y) > 0.95) {
         badge.classList.add('hidden');
         return;
@@ -3945,7 +3980,7 @@ export class ViceCityGame {
     // Glowing GPS route ribbon & pulsing active checkpoint ring
     if (this.mode === 'race') {
       if (this.world.raceTrackFX && this.world.raceTrackFX.curve) {
-        const pts = this.world.raceTrackFX.curve.getPoints(90);
+        const pts = this.world.raceTrackFX.curve.getPoints(120);
         ctx.save();
         ctx.strokeStyle = biome.mapAccent;
         ctx.shadowColor = biome.mapAccent;
