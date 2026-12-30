@@ -6,6 +6,8 @@ import {
   buildStreetLevelProps
 } from './RealCityBuildings.js';
 import { makePBRAsphaltMaps, getFeatheredPalmTexture } from './PostFX2026.js';
+import { buildCityBridge } from './CityBridge.js';
+import { buildInstancedStreetLife, buildWetRoadReflector } from './StreetCinemaFX.js';
 
 let cachedFrondGeo = null;
 let cachedFrondMat = null;
@@ -34,37 +36,37 @@ export const TIME_PRESETS = {
     hemiGround: 0x15223b,
     hemiIntensity: 0.64,
     dirColor: 0xffa666,
-    dirIntensity: 2.35,
-    lampGlow: 0.95,
-    windowGlow: 0.72,
+    dirIntensity: 1.65,
+    lampGlow: 0.65,
+    windowGlow: 0.44,
     waterColor: 0x0a4468,
     waterDeep: 0x111534,
-    roadRoughness: 0.78,
-    roadMetalness: 0.06
+    roadRoughness: 0.86,
+    roadMetalness: 0.04
   },
   night: {
     id: 'night',
     label: 'HEAT NIGHT',
-    skyTop: 0x03050e,
-    skyMid: 0x0b102e,
-    skyHorizon: 0x3b1852,
-    sunColor: 0xcce4ff,
-    sunDir: new THREE.Vector3(-0.6, 0.35, -0.5).normalize(),
-    fogColor: 0x110c24,
-    fogDensity: 0.00165,
-    ambientColor: 0x2c4080,
-    ambientIntensity: 0.34,
-    hemiSky: 0x2455a6,
-    hemiGround: 0x1e0b29,
-    hemiIntensity: 0.45,
-    dirColor: 0x8ec4ff,
-    dirIntensity: 1.1,
-    lampGlow: 1.25,
-    windowGlow: 0.98,
-    waterColor: 0x06152c,
-    waterDeep: 0x02060f,
-    roadRoughness: 0.56,
-    roadMetalness: 0.14
+    skyTop: 0x030816,
+    skyMid: 0x0b1838,
+    skyHorizon: 0x1a305c,
+    sunColor: 0xb8d4ff,
+    sunDir: new THREE.Vector3(-0.55, 0.38, -0.5).normalize(),
+    fogColor: 0x0c1830,
+    fogDensity: 0.00145,
+    ambientColor: 0x35538f,
+    ambientIntensity: 0.38,
+    hemiSky: 0x3a6cc4,
+    hemiGround: 0x111a2e,
+    hemiIntensity: 0.52,
+    dirColor: 0x8bbaff,
+    dirIntensity: 1.05,
+    lampGlow: 0.85,
+    windowGlow: 0.68,
+    waterColor: 0x071b38,
+    waterDeep: 0x030916,
+    roadRoughness: 0.66,
+    roadMetalness: 0.09
   },
   day: {
     id: 'day',
@@ -82,13 +84,13 @@ export const TIME_PRESETS = {
     hemiGround: 0x4f4b44,
     hemiIntensity: 0.78,
     dirColor: 0xfff4de,
-    dirIntensity: 2.45,
-    lampGlow: 0.05,
-    windowGlow: 0.04,
+    dirIntensity: 1.85,
+    lampGlow: 0.04,
+    windowGlow: 0.03,
     waterColor: 0x009dc4,
     waterDeep: 0x004c73,
-    roadRoughness: 0.92,
-    roadMetalness: 0.03
+    roadRoughness: 0.94,
+    roadMetalness: 0.02
   }
 };
 
@@ -235,10 +237,10 @@ export class CityBuilder {
           vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.24, h));
           col = mix(col, topColor, smoothstep(0.22, 0.82, h));
 
-          // Soft atmospheric Mie scattering & crisp solar disc
+          // Soft atmospheric Mie scattering & crisp solar / FULL MOON disc!
           float sunDot = max(dot(dir, normalize(sunDir)), 0.0);
-          float halo = pow(sunDot, 10.0) * 0.42 + pow(sunDot, 64.0) * 0.35;
-          float disc = smoothstep(0.9968, 0.9988, sunDot) * (1.0 - isNight * 0.65) * 1.45;
+          float halo = pow(sunDot, 10.0) * (isNight > 0.5 ? 0.34 : 0.42) + pow(sunDot, 64.0) * 0.32;
+          float disc = smoothstep(0.9968, 0.9988, sunDot) * (isNight > 0.5 ? 1.15 : 1.45);
           col += sunColor * (halo + disc);
 
           // Procedural drifting volumetric cloud deck above horizon
@@ -547,6 +549,8 @@ export class CityBuilder {
     const neonPools = [];
 
     for (let z = -420; z <= 420; z += 32) {
+      // Keep the z=0 Ocean Drive bridge entrance completely clear of trees & lamps!
+      if (Math.abs(z) < 22) continue;
       palmCrowns.push(this.addPalmTree(beachGroup, OCEAN_X - 9.5, z, 11.5 + Math.random() * 3.5, beachColliders));
       palmCrowns.push(this.addPalmTree(beachGroup, OCEAN_X + 6, z + 14, 12.5 + Math.random() * 3.5, beachColliders));
 
@@ -564,15 +568,22 @@ export class CityBuilder {
       }
     }
 
-    // Subtle LED curb strips along Ocean Drive (inside cityGroup!)
+    // Subtle LED curb strips along Ocean Drive (split cleanly for the z=0 bay bridge!)
     const pinkStripMat = new THREE.MeshBasicMaterial({ color: 0xcc2b85 });
     const cyanStripMat = new THREE.MeshBasicMaterial({ color: 0x00a8ba });
-    const eastCurb = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 920), pinkStripMat);
-    eastCurb.position.set(OCEAN_X - 18.2, 0.14, 0);
-    cityGroup.add(eastCurb);
+    for (const segZ of [-238, 238]) {
+      const eastCurb = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 444), pinkStripMat);
+      eastCurb.position.set(OCEAN_X - 18.2, 0.14, segZ);
+      cityGroup.add(eastCurb);
+    }
     const westCurb = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 920), cyanStripMat);
     westCurb.position.set(OCEAN_X - 45.8, 0.14, 0);
     cityGroup.add(westCurb);
+
+    // Iconic drivable Miami Cable-Stayed Bay Bridge + GPU-instanced stalls, string lights & wet-road planar reflection!
+    buildCityBridge(cityGroup, cityColliders, lampBulbMaterials, preset);
+    buildInstancedStreetLife(cityGroup, OCEAN_X);
+    const wetReflector = buildWetRoadReflector(cityGroup);
 
     // Overhead avenue billboards (inside cityGroup!)
     const billboardSpecs = [
@@ -618,6 +629,7 @@ export class CityBuilder {
     // Colorful Miami beach umbrellas & lifeguard tower (inside beachGroup!)
     const umbrellaColors = [0xd6538d, 0x20a4bd, 0xd4aa3a, 0xc96949, 0xdedede];
     for (let z = -360; z <= 360; z += 44) {
+      if (Math.abs(z) < 22) continue; // keep beach clear under the z=0 bridge span!
       const ux = OCEAN_X + 44 + (Math.random() - 0.5) * 32;
       const pole = new THREE.Mesh(
         new THREE.CylinderGeometry(0.18, 0.22, 4.4, 8),
@@ -689,6 +701,7 @@ export class CityBuilder {
       groundMat: ground.material,
       beachGroup,
       cityGroup,
+      wetReflector,
       neonPools,
       palmCrowns,
       beacons: beaconList,
