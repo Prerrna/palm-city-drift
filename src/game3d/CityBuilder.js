@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildNFSRaceTrackFX, updateNFSRaceTrackFX } from './RaceTrackFX.js';
+import { BRIDGE_CITY_WAYPOINTS } from './RaceFXPlus.js';
 import {
   createCityMaterialLibrary,
   addRealBuilding,
@@ -581,7 +582,7 @@ export class CityBuilder {
     cityGroup.add(westCurb);
 
     // Iconic drivable Miami Cable-Stayed Bay Bridge + GPU-instanced stalls, string lights & wet-road planar reflection!
-    buildCityBridge(cityGroup, cityColliders, lampBulbMaterials, preset);
+    const bridgeFX = buildCityBridge(cityGroup, cityColliders, lampBulbMaterials, preset);
     buildInstancedStreetLife(cityGroup, OCEAN_X);
     const wetReflector = buildWetRoadReflector(cityGroup);
 
@@ -663,22 +664,12 @@ export class CityBuilder {
     beachGroup.add(towerRoof);
     beachColliders.push({ minX: OCEAN_X + 72.5, maxX: OCEAN_X + 79.5, minZ: 16.5, maxZ: 23.5 });
 
-    // Scenic Street Race Loop (clockwise around Ocean Drive -> South -> Downtown -> North!)
-    const raceWaypoints = [
-      new THREE.Vector3(208, 0, -280),
-      new THREE.Vector3(208, 0, 0),
-      new THREE.Vector3(208, 0, 312),
-      new THREE.Vector3(0, 0, 312),
-      new THREE.Vector3(-208, 0, 312),
-      new THREE.Vector3(-208, 0, 0),
-      new THREE.Vector3(-208, 0, -312),
-      new THREE.Vector3(0, 0, -312),
-      new THREE.Vector3(208, 0, -312)
-    ];
+    // Scenic Bay Bridge Crossing City Circuit (Ocean Drive -> Bay Bridge -> Harbor Island Lighthouse -> Downtown!)
+    const raceWaypoints = BRIDGE_CITY_WAYPOINTS.map(([x, z]) => new THREE.Vector3(x, 0, z));
 
     // Full Need for Speed Heat × Unbound street-race circuit:
     // animated scrolling neon chevron ribbon + braking zones + portal gantries + corner flares!
-    const raceTrackFX = buildNFSRaceTrackFX(scene, raceWaypoints);
+    const raceTrackFX = buildNFSRaceTrackFX(scene, raceWaypoints, { useBridge: true });
     const gateGroup = raceTrackFX.group;
     const gateMeshes = raceTrackFX.gates;
     // Solid colliders for every Race Portal Gantry steel pillar!
@@ -701,6 +692,7 @@ export class CityBuilder {
       groundMat: ground.material,
       beachGroup,
       cityGroup,
+      bridgeFX,
       wetReflector,
       neonPools,
       palmCrowns,
@@ -877,6 +869,19 @@ export class CityBuilder {
     if (world.beaconMat) {
       const pulseOn = Math.sin(timeSec * 3.1) > 0.2;
       world.beaconMat.color.setHex(pulseOn ? 0xff1e3c : 0x3b0812);
+    }
+
+    // Rotate Harbor Lookout Lighthouse golden sweep & gently bob Atlantic channel buoys!
+    if (world.bridgeFX) {
+      if (world.bridgeFX.lighthouseBeam) {
+        world.bridgeFX.lighthouseBeam.rotation.y = timeSec * 0.85;
+      }
+      if (world.bridgeFX.buoys) {
+        for (const b of world.bridgeFX.buoys) {
+          b.position.y = 0.05 + Math.sin(timeSec * 1.9 + b.userData.phase) * 0.22;
+          b.rotation.z = Math.sin(timeSec * 1.4 + b.userData.phase) * 0.09;
+        }
+      }
     }
   }
 }
