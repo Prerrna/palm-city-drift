@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { getBridgeStations } from './CityBridge.js';
 
 /**
  * Generates a subtle procedural window-lit urban block texture for dense mid-rise Mumbai fill.
@@ -182,25 +183,83 @@ export function buildBridgeWorld(scene, preset) {
   const group = new THREE.Group();
   scene.add(group);
 
-  // 1. Rich Arabian Sea Water Shader (teal-green shallows -> deep indigo bay, Photo #3!)
+  // 1. Ultra-Realistic Physically Based Arabian Sea Ocean (6-layer Gerstner swells,
+  //    3-scale normal maps, subsurface turquoise scatter, sky/cloud Fresnel reflections,
+  //    dual-lobe sparkling sun-path & lacy breaking coastal + pillar foam!)
+  const texLoader = new THREE.TextureLoader();
+  const oceanNormalTex = texLoader.load('./textures/ocean_normal.jpg');
+  oceanNormalTex.wrapS = oceanNormalTex.wrapT = THREE.RepeatWrapping;
+  oceanNormalTex.anisotropy = 8;
+  oceanNormalTex.colorSpace = THREE.NoColorSpace;
+
+  const oceanFoamTex = texLoader.load('./textures/ocean_foam.jpg');
+  oceanFoamTex.wrapS = oceanFoamTex.wrapT = THREE.RepeatWrapping;
+  oceanFoamTex.anisotropy = 8;
+  oceanFoamTex.colorSpace = THREE.SRGBColorSpace;
+
   const bayWaterUniforms = {
     time: { value: 0 },
     waterColor: { value: new THREE.Color(preset.waterColor) },
     deepColor: { value: new THREE.Color(preset.waterDeep) },
     sunColor: { value: new THREE.Color(preset.sunColor) },
-    sunDir: { value: preset.sunDir.clone() }
+    sunDir: { value: preset.sunDir.clone().normalize() },
+    skyTop: { value: new THREE.Color(preset.skyTop ?? 0x2e6ba8) },
+    skyHorizon: { value: new THREE.Color(preset.skyHorizon ?? 0xe8c49e) },
+    fogColor: { value: new THREE.Color(preset.fogColor ?? 0xd8c8b6) },
+    normalMap: { value: oceanNormalTex },
+    foamMap: { value: oceanFoamTex }
   };
   const bayWaterMat = new THREE.ShaderMaterial({
     uniforms: bayWaterUniforms,
     vertexShader: `
       uniform float time;
       varying vec3 vPos;
+      varying vec3 vWaveN;
+      varying float vWaveH;
+      varying float vCrest;
+
+      void gerstner(vec2 p, vec2 dir, float amp, float freq, float speed, float steep,
+                    inout vec3 disp, inout vec3 dT, inout vec3 dB) {
+        vec2 d = normalize(dir);
+        float ph = dot(d, p) * freq + time * speed;
+        float s = sin(ph);
+        float c = cos(ph);
+        float q = steep / max(0.001, freq * amp * 6.0);
+        disp.x += q * amp * d.x * c;
+        disp.z += q * amp * d.y * c;
+        disp.y += amp * s;
+        float wa = freq * amp;
+        dT.x -= q * d.x * d.x * wa * s;
+        dT.y += d.x * wa * c;
+        dT.z -= q * d.x * d.y * wa * s;
+        dB.x -= q * d.x * d.y * wa * s;
+        dB.y += d.y * wa * c;
+        dB.z -= q * d.y * d.y * wa * s;
+      }
+
       void main() {
-        vec3 p = position;
-        float w = sin(p.x * 0.015 + time * 1.1) * 0.55 + cos(p.y * 0.013 + time * 0.85) * 0.42;
-        p.z += w;
-        vPos = (modelMatrix * vec4(p, 1.0)).xyz;
-        gl_Position = projectionMatrix * viewMatrix * vec4(vPos, 1.0);
+        vec4 worldBase = modelMatrix * vec4(position, 1.0);
+        vec2 xz = worldBase.xz;
+        vec3 disp = vec3(0.0);
+        vec3 dT = vec3(1.0, 0.0, 0.0);
+        vec3 dB = vec3(0.0, 0.0, 1.0);
+
+        // 6 non-aligned directional Arabian Sea monsoon swells & cross-chop
+        gerstner(xz, vec2( 0.88,  0.47), 0.62, 0.024, 1.05, 0.52, disp, dT, dB);
+        gerstner(xz, vec2(-0.56,  0.83), 0.44, 0.037, 1.28, 0.48, disp, dT, dB);
+        gerstner(xz, vec2( 0.31, -0.95), 0.30, 0.056, 1.55, 0.42, disp, dT, dB);
+        gerstner(xz, vec2( 0.96, -0.28), 0.21, 0.089, 1.88, 0.38, disp, dT, dB);
+        gerstner(xz, vec2(-0.82, -0.57), 0.14, 0.132, 2.25, 0.32, disp, dT, dB);
+        gerstner(xz, vec2( 0.15,  0.98), 0.09, 0.185, 2.60, 0.26, disp, dT, dB);
+
+        // Attenuate swell amplitude slightly far near horizon for zero shimmer
+        float distFade = 1.0 - smoothstep(900.0, 1800.0, length(xz));
+        vec3 displaced = worldBase.xyz + disp * (0.35 + 0.65 * distFade);
+        vPos = displaced;
+        vWaveH = disp.y;
+        vCrest = smoothstep(0.32, 1.18, disp.y);
+        vWaveN = normalize(cross(dB, dT));
+        gl_Position = projectionMatrix * viewMatrix * vec4(displaced, 1.0);
       }
     `,
     fragmentShader: `
@@ -209,38 +268,196 @@ export function buildBridgeWorld(scene, preset) {
       uniform vec3 deepColor;
       uniform vec3 sunColor;
       uniform vec3 sunDir;
+      uniform vec3 skyTop;
+      uniform vec3 skyHorizon;
+      uniform vec3 fogColor;
+      uniform sampler2D normalMap;
+      uniform sampler2D foamMap;
       varying vec3 vPos;
+      varying vec3 vWaveN;
+      varying float vWaveH;
+      varying float vCrest;
+
+      // Subtle drifting sky cloud reflection layer (matches Mumbai afternoon/sunset!)
+      float cloudHash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+      float cloudNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = cloudHash(i);
+        float b = cloudHash(i + vec2(1.0, 0.0));
+        float c = cloudHash(i + vec2(0.0, 1.0));
+        float d = cloudHash(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+      float cloudFbm(vec2 p) {
+        float v = 0.0;
+        v += 0.55 * cloudNoise(p);
+        v += 0.30 * cloudNoise(p * 2.13 + 3.1);
+        v += 0.15 * cloudNoise(p * 4.37 - 1.7);
+        return v;
+      }
+
       void main() {
-        float bayDist = clamp(length(vPos.xz) / 1450.0, 0.0, 1.0);
-        // Coastal teal-green shimmer near Mumbai shore, deeper Arabian Sea offshore!
-        float coastal = smoothstep(-520.0, -280.0, vPos.x);
-        vec3 shallowTeal = vec3(0.08, 0.34, 0.39);
-        vec3 col = mix(shallowTeal, mix(waterColor, deepColor, bayDist), coastal * 0.72 + 0.25);
+        vec3 toCam = cameraPosition - vPos;
+        float camDist = length(toCam);
+        vec3 viewDir = toCam / max(camDist, 0.001);
+        vec3 L = normalize(sunDir);
 
-        // Soft animated coastal surf foam along West/North Mumbai bay embankments
-        float surfW = smoothstep(-490.0, -455.0, vPos.x + sin(vPos.z * 0.04 + time * 1.4) * 6.0);
-        float foam = (1.0 - surfW) * smoothstep(-525.0, -490.0, vPos.x);
-        col = mix(col, vec3(0.88, 0.90, 0.88), foam * 0.42);
+        // 3 rotated non-repeating scrolling normal map octaves (close-up capillary crispness!)
+        mat2 rot1 = mat2(0.84, -0.54, 0.54, 0.84);
+        mat2 rot2 = mat2(-0.62, -0.78, 0.78, -0.62);
+        vec2 uvA = vPos.xz * 0.011 + vec2(time * 0.014, time * 0.009);
+        vec2 uvB = (rot1 * vPos.xz) * 0.027 + vec2(-time * 0.019, time * 0.013);
+        vec2 uvC = (rot2 * vPos.xz) * 0.072 + vec2(time * 0.026, -time * 0.021);
+        vec3 nA = texture2D(normalMap, uvA).rgb * 2.0 - 1.0;
+        vec3 nB = texture2D(normalMap, uvB).rgb * 2.0 - 1.0;
+        vec3 nC = texture2D(normalMap, uvC).rgb * 2.0 - 1.0;
 
-        vec3 viewDir = normalize(cameraPosition - vPos);
-        vec3 n = normalize(vec3(
-          sin(vPos.z * 0.09 + time * 1.55) * 0.07 + sin(vPos.x * 0.16 + time * 1.1) * 0.035,
-          1.0,
-          cos(vPos.x * 0.08 + time * 1.35) * 0.07 + cos(vPos.z * 0.14 - time * 0.9) * 0.035
+        // Fade ultra-fine ripples gracefully at long range to prevent aliasing
+        float closeFade = 1.0 - smoothstep(140.0, 560.0, camDist);
+        vec3 det = nA * 0.52 + nB * 0.42 + nC * (0.48 * closeFade);
+        vec3 N = normalize(vec3(
+          vWaveN.x + det.x * 0.34,
+          max(0.28, vWaveN.y),
+          vWaveN.z + det.y * 0.34
         ));
-        float fres = pow(1.0 - max(dot(viewDir, n), 0.0), 3.0);
-        col = mix(col, sunColor * 0.34 + waterColor * 0.66, fres * 0.42);
-        vec3 refl = reflect(-normalize(sunDir), n);
-        float spec = pow(max(dot(viewDir, refl), 0.0), 52.0);
-        col += sunColor * spec * 0.38;
+
+        // Realistic Arabian Sea depth & coastal color variation (deep navy -> teal-green -> olive shallows!)
+        float bayDist = clamp(length(vPos.xz) / 1380.0, 0.0, 1.0);
+        float westDist = smoothstep(-510.0, -240.0, vPos.x);
+        float northDist = smoothstep(-600.0, -350.0, vPos.z);
+        float southDist = smoothstep(580.0, 340.0, vPos.z);
+        float islandDist = smoothstep(55.0, 140.0, length(vPos.xz - vec2(520.0, 125.0)));
+        float shoreProx = 1.0 - min(min(westDist, northDist), min(southDist, islandDist));
+
+        vec3 shallowOlive = vec3(0.09, 0.27, 0.26); // authentic Mumbai coastal silt-teal
+        vec3 midTeal = mix(waterColor, vec3(0.04, 0.23, 0.33), 0.45);
+        vec3 bodyCol = mix(mix(midTeal, deepColor, bayDist * 0.85), shallowOlive, shoreProx * 0.72);
+
+        // Subsurface emerald-turquoise glow backlit through thin pinched wave crests (Photo #1!)
+        float backLight = pow(clamp(dot(viewDir, -L + N * 0.45), 0.0, 1.0), 3.2);
+        float sss = (0.35 + 0.65 * vCrest) * (0.28 + 0.72 * backLight);
+        vec3 sssCol = vec3(0.05, 0.46, 0.48) * (0.5 + 0.5 * dot(sunColor, vec3(0.33)));
+        bodyCol += sssCol * sss * 0.58;
+
+        // Schlick Fresnel + Dynamic Sky & Soft Drifting Cloud Reflections (Photo #3!)
+        float ndv = max(dot(N, viewDir), 0.0);
+        float fresnel = 0.02 + 0.98 * pow(1.0 - ndv, 4.2);
+        vec3 R = reflect(-viewDir, N);
+        float rUp = clamp(R.y, 0.0, 1.0);
+        vec3 skyRefl = mix(skyHorizon, skyTop, pow(rUp, 0.52));
+        vec2 cloudUV = (R.xz / max(R.y + 0.22, 0.22)) * 0.72 + vec2(time * 0.008, -time * 0.004);
+        float cVal = smoothstep(0.46, 0.78, cloudFbm(cloudUV));
+        vec3 cloudCol = mix(skyHorizon * 1.15, vec3(0.98, 0.95, 0.92), 0.55) * (0.55 + 0.45 * clamp(L.y * 2.0, 0.15, 1.0));
+        skyRefl = mix(skyRefl, cloudCol, cVal * 0.42 * (1.0 - smoothstep(0.0, 0.85, 1.0 - rUp) * 0.4));
+
+        vec3 col = mix(bodyCol, skyRefl, clamp(fresnel * 0.88 + 0.08, 0.08, 0.92));
+
+        // Dual-lobe Sunlight Specular: broad satin sun-path + sharp sparkling glint highlights!
+        vec3 H = normalize(L + viewDir);
+        float ndh = max(dot(N, H), 0.0);
+        float broadSpec = pow(ndh, 38.0) * 0.28;
+        float crispGlint = pow(ndh, 320.0) * 2.45;
+        float sunVis = smoothstep(-0.08, 0.12, L.y);
+        col += sunColor * (broadSpec + crispGlint) * sunVis;
+
+        // Lacy organic breaking whitecap & shoreline foam web (Photo #2!)
+        vec2 fUvA = vPos.xz * 0.036 + vec2(time * 0.016, time * 0.011);
+        vec2 fUvB = (rot1 * vPos.xz) * 0.074 + vec2(-time * 0.022, time * 0.015);
+        float foamWeb = texture2D(foamMap, fUvA).r * 0.62 + texture2D(foamMap, fUvB).r * 0.58;
+        // Rolling shoreline surf bands along all 4 landmasses
+        float surfWave = 0.5 + 0.5 * sin(shoreProx * 28.0 - time * 1.7 + nA.x * 2.4);
+        float shoreFoam = smoothstep(0.28, 0.86, shoreProx) * smoothstep(0.32, 0.78, foamWeb + surfWave * 0.28);
+        // Subtle lacy whitecaps on steepest ocean crests
+        float crestFoam = smoothstep(0.42, 0.95, vCrest) * smoothstep(0.46, 0.88, foamWeb) * 0.68;
+        float foamAmt = clamp(shoreFoam * 0.82 + crestFoam, 0.0, 0.92);
+        vec3 foamTint = mix(vec3(0.86, 0.90, 0.92), sunColor, 0.22);
+        col = mix(col, foamTint, foamAmt);
+
+        // Smooth distance atmospheric horizon fade (seamless melt into coastal sky!)
+        float fogAmt = smoothstep(680.0, 1780.0, camDist);
+        col = mix(col, fogColor, fogAmt * 0.90);
+
         gl_FragColor = vec4(col, 1.0);
       }
     `
   });
-  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(3800, 3800, 72, 72), bayWaterMat);
+  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(3800, 3800, 180, 180), bayWaterMat);
   ocean.rotation.x = -Math.PI / 2;
   ocean.position.y = -0.35;
   group.add(ocean);
+
+  // 1b. Animated Lacy Foam & Turbulence Wake Rings Around Every Bridge Pillar & Pylon Base!
+  const foamRingUniforms = {
+    time: { value: 0 },
+    foamMap: { value: oceanFoamTex },
+    tint: { value: new THREE.Color(0xeef4f6) }
+  };
+  const foamRingMat = new THREE.ShaderMaterial({
+    uniforms: foamRingUniforms,
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float time;
+      uniform sampler2D foamMap;
+      uniform vec3 tint;
+      varying vec2 vUv;
+      void main() {
+        vec2 c = vUv * 2.0 - 1.0;
+        float r = length(c);
+        float ring = smoothstep(0.26, 0.44, r) * (1.0 - smoothstep(0.62, 0.98, r));
+        float ang = atan(c.y, c.x);
+        float ripple = 0.72 + 0.28 * sin(r * 18.0 - time * 2.4 + ang * 2.0);
+        vec2 fUv = c * 1.4 + vec2(time * 0.04, -time * 0.03);
+        float lace = texture2D(foamMap, fUv).r;
+        float a = ring * smoothstep(0.24, 0.76, lace * ripple) * 0.78;
+        if (a < 0.02) discard;
+        gl_FragColor = vec4(tint, a);
+      }
+    `
+  });
+  const bStations = getBridgeStations();
+  const wakeMats = [];
+  const wDummy = new THREE.Object3D();
+  // Match bridge concrete piers (segs=240, i % 7 === 0, ±7.8m lateral)
+  const pierSegs = 240;
+  for (let i = 0; i < pierSegs; i += 7) {
+    const s = bStations[Math.floor((i / pierSegs) * bStations.length) % bStations.length];
+    for (const side of [-1, 1]) {
+      wDummy.position.set(s.x + s.nx * side * 7.8, 0.06, s.z + s.nz * side * 7.8);
+      wDummy.rotation.set(-Math.PI / 2, 0, i * 0.7 + side);
+      wDummy.scale.set(9.2, 9.2, 1);
+      wDummy.updateMatrix();
+      wakeMats.push(wDummy.matrix.clone());
+    }
+  }
+  // Larger turbulent wake collars around the 4 massive twin V-base pylon towers!
+  for (const u of [0.048, 0.43, 0.71, 0.9]) {
+    const s = bStations[Math.floor(u * bStations.length) % bStations.length];
+    for (const side of [-1, 1]) {
+      wDummy.position.set(s.x + s.nx * side * 14.2, 0.08, s.z + s.nz * side * 14.2);
+      wDummy.rotation.set(-Math.PI / 2, 0, u * 12.0);
+      wDummy.scale.set(17.5, 17.5, 1);
+      wDummy.updateMatrix();
+      wakeMats.push(wDummy.matrix.clone());
+    }
+  }
+  const wakeGeo = new THREE.PlaneGeometry(1, 1);
+  const wakeMesh = new THREE.InstancedMesh(wakeGeo, foamRingMat, wakeMats.length);
+  wakeMats.forEach((m, idx) => wakeMesh.setMatrixAt(idx, m));
+  wakeMesh.instanceMatrix.needsUpdate = true;
+  group.add(wakeMesh);
 
   // 2. Lush Coastal Mumbai Landmasses (West Worli Sea Face, North Bandra Reclamation, South Point, East Island)
   const westShore = buildSculptedIsland(380, 680, 22, 0x3b4248, 0x335432);
@@ -530,12 +747,13 @@ export function buildBridgeWorld(scene, preset) {
     group.add(bg); buoys.push(bg);
   }
 
-  return { group, bayWaterUniforms, lighthouseBeam, boats, barges, ferries, buoys, pedestrians, coastalTraffic };
+  return { group, bayWaterUniforms, foamRingUniforms, lighthouseBeam, boats, barges, ferries, buoys, pedestrians, coastalTraffic };
 }
 
 export function updateBridgeWorld(bw, timeSec, dt) {
   if (!bw) return;
   if (bw.bayWaterUniforms) bw.bayWaterUniforms.time.value = timeSec;
+  if (bw.foamRingUniforms) bw.foamRingUniforms.time.value = timeSec;
   if (bw.lighthouseBeam) bw.lighthouseBeam.rotation.y = timeSec * 0.75;
 
   for (const b of bw.boats) {
