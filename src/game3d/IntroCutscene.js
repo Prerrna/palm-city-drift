@@ -51,9 +51,10 @@ export class IntroCutscene {
     const leftX = Math.cos(yaw);
     const leftZ = -Math.sin(yaw);
 
+    const baseY = p.y || 0;
     const toWorld = (lx, ly, lz) => new THREE.Vector3(
       p.x + leftX * lx + fwdX * lz,
-      ly,
+      baseY + ly,
       p.z + leftZ * lx + fwdZ * lz
     );
 
