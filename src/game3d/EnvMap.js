@@ -24,15 +24,15 @@ export function getCarEnvMap(renderer, presetKey = 'sunset') {
       softboxPink: '#ff52b8'
     },
     night: {
-      top: '#02040e',
-      midHigh: '#10143c',
-      horizonHi: '#7b2288',
-      horizonGlow: '#d8efff',
-      darkBand: '#06050e',
-      ground: '#090612',
-      softboxMain: '#e8f4ff',
-      softboxCyan: '#29f0ff',
-      softboxPink: '#ff2ea6'
+      top: '#040a1d',
+      midHigh: '#0e1d45',
+      horizonHi: '#1f3e78',
+      horizonGlow: '#a8cbff',
+      darkBand: '#060a14',
+      ground: '#0a1020',
+      softboxMain: '#cfe2ff',
+      softboxCyan: '#58b8ff',
+      softboxPink: '#7c9eff'
     },
     day: {
       top: '#0f5fd4',
@@ -87,10 +87,10 @@ export function getCarEnvMap(renderer, presetKey = 'sunset') {
     ctx.beginPath();
     ctx.roundRect(x, y, bw, bh, bh * 0.45);
     ctx.fill();
-    // Bright crisp core
+    // Subtle core
     ctx.shadowBlur = 0;
-    ctx.fillStyle = '#ffffff';
-    ctx.globalAlpha = alpha * 0.85;
+    ctx.fillStyle = '#e8eef5';
+    ctx.globalAlpha = alpha * 0.45;
     ctx.beginPath();
     ctx.roundRect(x + 8, y + bh * 0.28, Math.max(10, bw - 16), Math.max(4, bh * 0.44), bh * 0.22);
     ctx.fill();
@@ -98,24 +98,24 @@ export function getCarEnvMap(renderer, presetKey = 'sunset') {
   };
 
   // Soft realistic daylight/studio sky reflections (automotive clearcoat, NOT blinding chrome!)
-  drawSoftbox(28, 22, 180, 14, p.softboxMain, 18, 0.46);
-  drawSoftbox(280, 26, 195, 13, p.softboxMain, 18, 0.42);
+  drawSoftbox(28, 22, 180, 14, p.softboxMain, 18, 0.28);
+  drawSoftbox(280, 26, 195, 13, p.softboxMain, 18, 0.26);
 
   // Subtle colored horizon accent strips
-  drawSoftbox(48, 64, 155, 10, p.softboxCyan, 16, 0.28);
-  drawSoftbox(300, 68, 170, 10, p.softboxPink, 16, 0.26);
+  drawSoftbox(48, 64, 155, 10, p.softboxCyan, 16, 0.20);
+  drawSoftbox(300, 68, 170, 10, p.softboxPink, 16, 0.18);
 
   // Soft lower horizon bounce strip
-  drawSoftbox(12, 106, 225, 6, p.horizonGlow, 12, 0.36);
-  drawSoftbox(268, 104, 228, 6, p.softboxMain, 12, 0.32);
+  drawSoftbox(12, 106, 225, 6, p.horizonGlow, 12, 0.24);
+  drawSoftbox(268, 104, 228, 6, p.softboxMain, 12, 0.22);
 
   // Gentle natural solar highlight
   const sunX = w * 0.72;
   const sunY = h * 0.44;
   const sunGrad = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 64);
-  sunGrad.addColorStop(0.0, 'rgba(255,250,235,0.72)');
-  sunGrad.addColorStop(0.22, p.horizonGlow + '88');
-  sunGrad.addColorStop(0.5, p.horizonHi + '44');
+  sunGrad.addColorStop(0.0, 'rgba(255,246,225,0.42)');
+  sunGrad.addColorStop(0.22, p.horizonGlow + '55');
+  sunGrad.addColorStop(0.5, p.horizonHi + '28');
   sunGrad.addColorStop(1.0, 'rgba(255,255,255,0)');
   ctx.fillStyle = sunGrad;
   ctx.fillRect(sunX - 72, sunY - 72, 144, 144);
