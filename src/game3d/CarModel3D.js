@@ -1324,7 +1324,7 @@ export function buildCarModel3D(carDef, options = {}) {
           mats.forEach((m) => {
             const mName = (m.name || '').replace(/\.\d+$/, '');
             if (mName === 'paint_red') {
-              if (carDef.id !== 'red-wing-rs' || (options.isPlayer && carDef.paintId && carDef.paintId !== 'factory')) {
+              if (carDef.id !== 'red-wing-rs' || (carDef.paintId && carDef.paintId !== 'factory')) {
                 m.color.setHex(carDef.primaryColor);
               }
               if (options.isPlayer && finishOpt.id !== DEFAULT_CUSTOM.paintFinish) {
