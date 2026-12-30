@@ -859,15 +859,11 @@ export class ViceCityGame {
     this.menuEl.innerHTML = `
       <div class="vc-menu-top">
         <div class="vc-brand">
-          <div class="vc-brand-sub">SEASON 01 · MIAMI STREET SERIES</div>
+          <div class="vc-brand-sub">MUMBAI · BANDRA-WORLI SEA LINK</div>
           <div class="vc-brand-title">PALM CITY DRIFT</div>
           <div class="vc-brand-slash"></div>
           <div class="vc-biome-bar" id="menu-biome-bar">
-            <button class="vc-biome-btn active" data-biome="0">CITY</button>
-            <button class="vc-biome-btn" data-biome="1">SEA VIEW</button>
-            <button class="vc-biome-btn" data-biome="2">MOUNTAIN</button>
-            <button class="vc-biome-btn" data-biome="3">HILL</button>
-            <button class="vc-biome-btn" data-biome="4">ICE</button>
+            <button class="vc-biome-btn active" data-biome="0">CITY · SEA LINK</button>
           </div>
         </div>
         <div class="vc-top-hud">
