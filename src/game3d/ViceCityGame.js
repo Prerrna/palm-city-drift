@@ -3074,10 +3074,11 @@ export class ViceCityGame {
     // Balanced exposure & bloom per time-of-day (deep navy night, crisp day, warm afternoon!)
     const isNight = this.timeKey === 'night';
     const isDay = this.timeKey === 'day';
-    this.renderer.toneMappingExposure = isNight ? 0.96 : isDay ? 0.88 : 0.86;
+    this.renderer.toneMappingExposure = isNight ? 1.02 : isDay ? 0.88 : 0.86;
     if (this.postFX?.bloomPass) {
-      this.postFX.bloomPass.strength = isNight ? 0.09 : isDay ? 0.04 : 0.06;
-      this.postFX.bloomPass.threshold = isNight ? 1.28 : isDay ? 1.55 : 1.45;
+      this.postFX.bloomPass.strength = isNight ? 0.14 : isDay ? 0.04 : 0.06;
+      this.postFX.bloomPass.radius = isNight ? 0.24 : 0.18;
+      this.postFX.bloomPass.threshold = isNight ? 1.15 : isDay ? 1.55 : 1.45;
     }
     if (this.world?.bridge?.deckMat) {
       this.world.bridge.deckMat.roughness = this.rainEnabled ? 0.56 : (isNight ? 0.82 : 1.0);
