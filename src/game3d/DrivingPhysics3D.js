@@ -160,16 +160,20 @@ export const DrivingPhysics3D = {
       state.x += state.vx * subDt;
       state.z += state.vz * subDt;
 
-      // Solid outer city / beach / highway guardrail bounds
-      if (state.x > maxBeachX) { state.x = maxBeachX; if (state.vx > 0) state.vx *= -0.22; }
-      if (state.x < minWorldX) { state.x = minWorldX; if (state.vx < 0) state.vx *= -0.22; }
-      if (state.z > maxWorldZ) { state.z = maxWorldZ; if (state.vz > 0) state.vz *= -0.22; }
-      if (state.z < minWorldZ) { state.z = minWorldZ; if (state.vz < 0) state.vz *= -0.22; }
+      // Full-track Sky-Bridge curved guardrail containment OR ground world bounds + AABBs!
+      if (events.bridgeConstrain) {
+        events.bridgeConstrain(state, r, events);
+      } else {
+        if (state.x > maxBeachX) { state.x = maxBeachX; if (state.vx > 0) state.vx *= -0.22; }
+        if (state.x < minWorldX) { state.x = minWorldX; if (state.vx < 0) state.vx *= -0.22; }
+        if (state.z > maxWorldZ) { state.z = maxWorldZ; if (state.vz > 0) state.vz *= -0.22; }
+        if (state.z < minWorldZ) { state.z = minWorldZ; if (state.vz < 0) state.vz *= -0.22; }
 
-      // Multi-pass solid building / fountain / pillar AABB resolution
-      for (let pass = 0; pass < 2; pass++) {
-        for (const c of colliders) {
-          resolveCircleAABB(state, r, c, events);
+        // Multi-pass solid building / fountain / pillar AABB resolution
+        for (let pass = 0; pass < 2; pass++) {
+          for (const c of colliders) {
+            resolveCircleAABB(state, r, c, events);
+          }
         }
       }
     }
