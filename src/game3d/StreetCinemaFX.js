@@ -177,7 +177,7 @@ export function buildVolumetricHeadlightBeams(root, colorHex = 0xdbeeff) {
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uColor: { value: new THREE.Color(colorHex) },
-      uOpacity: { value: 0.16 }
+      uOpacity: { value: 0.11 }
     },
     transparent: true,
     blending: THREE.AdditiveBlending,
@@ -231,7 +231,7 @@ export function buildWetRoadReflector(cityGroup) {
     clipBias: 0.004,
     textureWidth: 320,
     textureHeight: 320,
-    color: 0x263248
+    color: 0x162030
   });
   reflector.rotation.x = -Math.PI / 2;
   reflector.position.set(208, 0.032, 0);
