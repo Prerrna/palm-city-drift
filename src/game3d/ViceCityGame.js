@@ -43,6 +43,8 @@ import {
   buildSoaringBirds,
   updateSoaringBirds
 } from './CockpitAndRealism.js';
+import { sampleBridgeHeight, BRIDGE_X0, BRIDGE_X1, ISLAND_X1 } from './CityBridge.js';
+import { buildVolumetricHeadlightBeams, getWispySmokeTexture } from './StreetCinemaFX.js';
 import { buildPoliceCar, buildSpeedTraps, buildRainSystem, updateRainSystem } from './NFSFeatures.js';
 import {
   buildBlueZone,
@@ -109,7 +111,7 @@ export class ViceCityGame {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.96;
+    this.renderer.toneMappingExposure = 0.86;
     this.renderer.domElement.className = 'three-canvas';
     container.appendChild(this.renderer.domElement);
 
@@ -118,6 +120,13 @@ export class ViceCityGame {
     this.camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.4, 2400);
     this.postFX = createPostFX2026(this.renderer, this.scene, this.camera);
     this.shiftKick = 0;
+    // Automatic Adaptive Quality Governor: turns off #7 (volumetric beams), #8 (planar reflection),
+    // and #10 (background motion blur) smoothly whenever FPS drops on phones/slow devices!
+    const isPhone = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || '') || window.innerWidth < 720;
+    this.heavyFXEnabled = !isPhone;
+    this.fpsAccum = 0;
+    this.fpsFrames = 0;
+    this.highFpsStreak = 0;
 
     // Build Miami / Vice City 3D world
     this.world = CityBuilder.build(this.scene, this.timeKey);
@@ -177,21 +186,20 @@ export class ViceCityGame {
     this.garageFocusY = 0.72;
     this.garageTargetY = 0.72;
 
-    // Dedicated glossy automotive showroom studio light rig (active in menu orbit)
+    // Subtle automotive showroom fill lights (active in menu orbit, zero roof glare!)
     this.showroomLights = new THREE.Group();
-    const srKey = new THREE.PointLight(0xfff1dc, 42, 22, 1.4);
-    srKey.position.set(4.5, 4.8, 5.2);
-    const srRim = new THREE.PointLight(0x45f2ff, 34, 22, 1.4);
-    srRim.position.set(-5.2, 3.6, -4.6);
-    const srFill = new THREE.PointLight(0xff42b8, 22, 20, 1.4);
-    srFill.position.set(5.4, 2.2, -4.2);
+    const srKey = new THREE.PointLight(0xfff1dc, 5.0, 22, 1.6);
+    srKey.position.set(5.6, 5.8, 6.2);
+    const srRim = new THREE.PointLight(0x45f2ff, 4.0, 22, 1.6);
+    srRim.position.set(-6.0, 4.2, -5.2);
+    const srFill = new THREE.PointLight(0xff42b8, 2.5, 20, 1.6);
+    srFill.position.set(6.0, 2.8, -4.8);
     this.showroomLights.add(srKey, srRim, srFill);
     this.scene.add(this.showroomLights);
 
-    // Build particle pool for tire smoke & nitro dust
+    // Build feathered billboard sprite pool for wispy tyre smoke & nitro dust
     this.smokeParticles = [];
-    this.smokeGeo = new THREE.SphereGeometry(0.45, 7, 7);
-    this.smokeMat = new THREE.MeshBasicMaterial({ color: 0xeaf0f7, transparent: true, opacity: 0.42 });
+    this.smokeTex = getWispySmokeTexture();
 
     // Player car state on Ocean Drive facing North (-Z -> yaw = Math.PI)
     this.playerState = {
@@ -336,6 +344,7 @@ export class ViceCityGame {
     this.playerModel = buildCarModel3D(base, { isPlayer: true, custom: this.custom });
     const headOpt = ACCESSORY_OPTIONS.headlights.find((h) => h.id === this.custom.headlights);
     this.headlightCones = buildHeadlightCones(this.playerModel.root, headOpt?.color ?? 0xeef8ff);
+    this.volumetricBeams = buildVolumetricHeadlightBeams(this.playerModel.root, headOpt?.color ?? 0xdbeeff);
     this.cockpit = buildCockpitRig(this.playerModel.root);
     this.playerModel.root.position.set(this.playerState.x, 0, this.playerState.z);
     this.playerModel.root.rotation.y = this.playerState.yaw;
@@ -663,12 +672,18 @@ export class ViceCityGame {
   }
 
   spawnSmoke(x, z, size = 1.0) {
-    const m = new THREE.Mesh(this.smokeGeo, this.smokeMat.clone());
-    m.position.set(x, 0.35, z);
-    m.scale.setScalar(size * 0.7);
+    const spMat = new THREE.SpriteMaterial({
+      map: this.smokeTex,
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false
+    });
+    const m = new THREE.Sprite(spMat);
+    m.position.set(x, 0.45, z);
+    m.scale.setScalar(size * 1.45);
     this.scene.add(m);
-    this.smokeParticles.push({ mesh: m, life: 0.65, maxLife: 0.65, vy: 1.5 });
-    if (this.smokeParticles.length > 55) {
+    this.smokeParticles.push({ mesh: m, life: 0.72, maxLife: 0.72, vy: 1.65 });
+    if (this.smokeParticles.length > 52) {
       const old = this.smokeParticles.shift();
       this.scene.remove(old.mesh);
       if (old.mesh.material) old.mesh.material.dispose();
@@ -2514,7 +2529,7 @@ export class ViceCityGame {
     this.rainEnabled = Boolean(b.rain);
     if (this.rainLines) this.rainLines.visible = this.rainEnabled;
     if (this.postFX?.bloomPass) {
-      this.postFX.bloomPass.strength = isCity ? 0.14 : 0.08;
+      this.postFX.bloomPass.strength = isCity ? 0.06 : 0.03;
     }
     this.menuEl.querySelectorAll('[data-biome]').forEach((el) => {
       el.classList.toggle('active', Number(el.dataset.biome) === this.biomeIndex);
@@ -3193,7 +3208,7 @@ export class ViceCityGame {
     // Update world shader time, swaying palms, NFS racing line & sun shadow center
     CityBuilder.update(this.world, tSec, carPos, dt, p.nextGate);
 
-    // Show player dynamic SpotLight & road beam cones in DUSK/NIGHT/Rain!
+    // Show player dynamic SpotLight, ground light cones & #7 volumetric headlight beams in DUSK/NIGHT/Rain!
     const conesOn = this.phase === 'playing' || this.phase === 'photo' || this.phase === 'menu';
     if (this.playerModel?.headLight) {
       this.playerModel.headLight.visible = this.phase === 'playing' && (this.timeKey === 'night' || this.rainEnabled);
@@ -3202,7 +3217,48 @@ export class ViceCityGame {
       const showCones = conesOn && this.timeKey !== 'day';
       this.headlightCones.group.visible = showCones;
       if (showCones) {
-        this.headlightCones.mat.opacity = this.timeKey === 'night' ? 0.62 : 0.34;
+        this.headlightCones.mat.opacity = this.timeKey === 'night' ? 0.52 : 0.28;
+      }
+    }
+    if (this.volumetricBeams?.group) {
+      const showVol = this.heavyFXEnabled && conesOn && this.timeKey !== 'day';
+      this.volumetricBeams.group.visible = showVol;
+      if (showVol) {
+        this.volumetricBeams.mat.uniforms.uOpacity.value = this.timeKey === 'night' ? 0.17 : 0.08;
+      }
+    }
+    // #8 Planar wet-road reflection: active in CITY dusk/night when FPS governor allows!
+    if (this.world.wetReflector) {
+      const curBiome = BIOMES[this.biomeIndex] || BIOMES[0];
+      this.world.wetReflector.visible = this.heavyFXEnabled && curBiome.id === 'city' && this.timeKey !== 'day';
+    }
+    // #10 Background-only radial motion blur: ramps gently above 145 KM/H when FPS governor allows!
+    if (this.postFX?.blurPass) {
+      const kmhBlur = p.speed * 3.6;
+      const targetBlur = (this.heavyFXEnabled && this.phase === 'playing' && kmhBlur > 145)
+        ? Math.min(0.011, ((kmhBlur - 145) / 160) * 0.008 + (p.boostActive ? 0.003 : 0))
+        : 0;
+      this.postFX.blurPass.uniforms.uBlurAmount.value = targetBlur;
+    }
+
+    // Automatic rolling-FPS governor (turns OFF #7, #8, #10 if FPS drops below 42!)
+    this.fpsAccum += dt;
+    this.fpsFrames++;
+    if (this.fpsAccum >= 1.2) {
+      const fps = this.fpsFrames / this.fpsAccum;
+      this.fpsAccum = 0;
+      this.fpsFrames = 0;
+      if (fps < 42 && this.heavyFXEnabled) {
+        this.heavyFXEnabled = false;
+        this.highFpsStreak = 0;
+      } else if (fps > 55 && !this.heavyFXEnabled) {
+        this.highFpsStreak++;
+        if (this.highFpsStreak >= 3) {
+          this.heavyFXEnabled = true;
+          this.highFpsStreak = 0;
+        }
+      } else {
+        this.highFpsStreak = 0;
       }
     }
 
@@ -3407,6 +3463,7 @@ export class ViceCityGame {
       DrivingPhysics3D.step(dt, p, input, this.playerDef.stats, this.world.colliders, {
         gripMult: curBiome.gripMult || 1.0,
         openCoast: curBiome.id === 'city' || curBiome.id === 'sea',
+        bridgeOpen: curBiome.id === 'city',
         onBoost: () => {
           if (MISSION_DEFS[this.missionIdx % MISSION_DEFS.length].id === 'nitro_3') this.missionProg++;
           if (this.hasPerk('twin_nos')) p.boostTimer *= 1.45;
@@ -3449,12 +3506,15 @@ export class ViceCityGame {
         }
       }
 
-      // Sync 3D car model animations
+      // Sync 3D car model position + smooth arched Miami Bridge elevation & pitch!
+      const bridgeH = curBiome.id === 'city' ? sampleBridgeHeight(p.x, p.z) : { onBridge: false, y: 0, slope: 0 };
+      p.y = bridgeH.onBridge ? bridgeH.y : 0;
+      const bridgePitch = bridgeH.onBridge ? -Math.sin(p.yaw) * Math.atan(bridgeH.slope) : 0;
       const m = this.playerModel;
-      m.root.position.set(p.x, 0, p.z);
+      m.root.position.set(p.x, p.y, p.z);
       m.root.rotation.y = p.yaw;
       m.bodyTilt.rotation.z = -p.roll; // realistic outward lean in corners
-      m.bodyTilt.rotation.x = p.pitch;
+      m.bodyTilt.rotation.x = p.pitch + bridgePitch;
       m.wheels.fl.pivot.rotation.y = -p.steerAngle;
       m.wheels.fr.pivot.rotation.y = -p.steerAngle;
       m.wheels.fl.spin.rotation.x = p.wheelSpin;
@@ -3614,8 +3674,8 @@ export class ViceCityGame {
       } else {
         sp.mesh.position.y += sp.vy * dt;
         const a = sp.life / sp.maxLife;
-        sp.mesh.scale.setScalar(0.8 + (1 - a) * 2.1);
-        sp.mesh.material.opacity = a * 0.36;
+        sp.mesh.scale.setScalar(1.4 + (1 - a) * 3.6);
+        sp.mesh.material.opacity = a * 0.44;
       }
     }
 
@@ -3635,8 +3695,8 @@ export class ViceCityGame {
       const my = window.innerHeight - 14 - mh;
       const bx = -Math.sin(p.yaw);
       const bz = -Math.cos(p.yaw);
-      this.mirrorCam.position.set(p.x + bx * 1.4, 2.05, p.z + bz * 1.4);
-      this.mirrorCam.lookAt(p.x + bx * 40, 1.45, p.z + bz * 40);
+      this.mirrorCam.position.set(p.x + bx * 1.4, p.y + 2.05, p.z + bz * 1.4);
+      this.mirrorCam.lookAt(p.x + bx * 40, p.y + 1.45, p.z + bz * 40);
       this.renderer.setScissorTest(true);
       this.renderer.setViewport(mx, my, mw, mh);
       this.renderer.setScissor(mx, my, mw, mh);
@@ -3681,16 +3741,16 @@ export class ViceCityGame {
       const headPitch = p.pitch * 0.65 + this.shiftKick;
       const eyeX = p.x - rightX * 0.34 + fwdX * 0.18;
       const eyeZ = p.z - rightZ * 0.34 + fwdZ * 0.18;
-      const eyeY = 1.15 + vib;
+      const eyeY = p.y + 1.15 + vib;
       this.camera.position.set(eyeX, eyeY, eyeZ);
       this.camera.lookAt(eyeX + fwdX * 42, eyeY - 0.08 - headPitch * 4.5, eyeZ + fwdZ * 42);
       this.camera.rotateZ((p.steerAngle || 0) * Math.min(1, p.speed / 50) * 0.085);
     } else if (mode === 'HOOD') {
-      this.camera.position.set(p.x + fwdX * 0.65, 1.48, p.z + fwdZ * 0.65);
-      this.camera.lookAt(p.x + fwdX * 40, 1.35, p.z + fwdZ * 40);
+      this.camera.position.set(p.x + fwdX * 0.65, p.y + 1.48, p.z + fwdZ * 0.65);
+      this.camera.lookAt(p.x + fwdX * 40, p.y + 1.35, p.z + fwdZ * 40);
     } else {
       const backDist = mode === 'WIDE' ? 12.2 : 8.6;
-      const height = mode === 'WIDE' ? 5.2 : 3.2;
+      const height = p.y + (mode === 'WIDE' ? 5.2 : 3.2);
       const rightX = Math.cos(p.yaw);
       const rightZ = -Math.sin(p.yaw);
       // Dynamic G-force drift camera swing (frames car's 3/4 rear angle mid-slide!)
@@ -3714,7 +3774,7 @@ export class ViceCityGame {
       const lz = p.z + fwdZ * 14;
       this.camLook.x += (lx - this.camLook.x) * Math.min(1, dt * 10);
       this.camLook.z += (lz - this.camLook.z) * Math.min(1, dt * 10);
-      this.camera.lookAt(this.camLook.x, 1.35, this.camLook.z);
+      this.camera.lookAt(this.camLook.x, p.y + 1.35, this.camLook.z);
 
       // Subtle G-force horizon bank in high-speed corners!
       const bankTarget = Math.max(-0.052, Math.min(0.052, (p.steerAngle || 0) * Math.min(1, p.speed / 55) * 0.14));
@@ -3872,6 +3932,14 @@ export class ViceCityGame {
       ctx.moveTo(-320 * scale, rz * scale);
       ctx.lineTo(222 * scale, rz * scale);
       ctx.stroke();
+    }
+
+    // Draw Miami Cable-Stayed Bay Bridge & Harbor Lookout Island right on GPS radar in CITY view!
+    if (biome.id === 'city') {
+      ctx.fillStyle = 'rgba(205,216,232,0.72)';
+      ctx.fillRect(BRIDGE_X0 * scale, -12 * scale, (BRIDGE_X1 - BRIDGE_X0) * scale, 24 * scale);
+      ctx.fillStyle = 'rgba(180,205,220,0.8)';
+      ctx.fillRect(BRIDGE_X1 * scale, -24 * scale, (ISLAND_X1 - BRIDGE_X1) * scale, 48 * scale);
     }
 
     // Glowing GPS route ribbon & pulsing active checkpoint ring
