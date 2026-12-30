@@ -118,6 +118,7 @@ export const CARS = [
     glowColor: '#ff2b3a',
     pitchMult: 1.24,
     style: 'redwing',
+    supportsPaint: true,
     stats: { maxSpeed: 615, accel: 628, handling: 3.50, drift: 62, grip: 78, boostPower: 1.68 },
     ratings: { speed: 98, accel: 99, drift: 84, grip: 100 }
   },
@@ -137,6 +138,7 @@ export const CARS = [
     glowColor: '#00f0ff',
     pitchMult: 1.38,
     style: 'cyber',
+    supportsPaint: false,
     stats: { maxSpeed: 605, accel: 625, handling: 3.34, drift: 66, grip: 72, boostPower: 1.66 },
     ratings: { speed: 96, accel: 99, drift: 86, grip: 92 }
   }
