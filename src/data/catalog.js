@@ -13,10 +13,10 @@ export const PAINT_SWATCHES = [
 
 export const ACCESSORY_OPTIONS = {
   paintFinish: [
-    { id: 'metallic', label: 'METALLIC', metalness: 0.84, roughness: 0.16, clearcoat: 1.0, ccRough: 0.03, env: 1.75, price: 0 },
-    { id: 'matte', label: 'MATTE', metalness: 0.22, roughness: 0.68, clearcoat: 0.08, ccRough: 0.72, env: 0.65, price: 900 },
-    { id: 'chrome', label: 'CHROME', metalness: 1.0, roughness: 0.04, clearcoat: 1.0, ccRough: 0.01, env: 2.35, price: 1800 },
-    { id: 'pearl', label: 'PEARL', metalness: 0.65, roughness: 0.12, clearcoat: 1.0, ccRough: 0.02, env: 2.05, price: 1400 }
+    { id: 'metallic', label: 'METALLIC', metalness: 0.58, roughness: 0.30, clearcoat: 0.55, ccRough: 0.18, env: 0.65, price: 0 },
+    { id: 'matte', label: 'MATTE', metalness: 0.14, roughness: 0.72, clearcoat: 0.0, ccRough: 0.78, env: 0.32, price: 900 },
+    { id: 'chrome', label: 'CHROME', metalness: 0.92, roughness: 0.14, clearcoat: 0.45, ccRough: 0.10, env: 0.95, price: 1800 },
+    { id: 'pearl', label: 'PEARL', metalness: 0.45, roughness: 0.24, clearcoat: 0.65, ccRough: 0.14, env: 0.75, price: 1400 }
   ],
   calipers: [
     { id: 'red', label: 'RED', color: 0xff2238, price: 0 },
