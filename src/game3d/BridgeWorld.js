@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { getBridgeStations } from './CityBridge.js';
+import { buildWesternGhats, updateWesternGhats } from './WesternGhats.js';
 
 /**
  * Generates a subtle procedural window-lit urban block texture for dense mid-rise Mumbai fill.
@@ -459,7 +460,10 @@ export function buildBridgeWorld(scene, preset) {
   wakeMesh.instanceMatrix.needsUpdate = true;
   group.add(wakeMesh);
 
-  // 2. Lush Coastal Mumbai Landmasses (West Worli Sea Face, North Bandra Reclamation, South Point, East Island)
+  // 2. Concentric Maharashtra Western Ghats / Sahyadri Mountain Ranges + Peak Clouds!
+  const westernGhats = buildWesternGhats(group, preset);
+
+  // 3. Lush Coastal Mumbai Landmasses (West Worli Sea Face, North Bandra Reclamation, South Point, East Island)
   const westShore = buildSculptedIsland(380, 680, 22, 0x3b4248, 0x335432);
   westShore.position.set(-720, -0.4, -20);
   group.add(westShore);
@@ -747,13 +751,14 @@ export function buildBridgeWorld(scene, preset) {
     group.add(bg); buoys.push(bg);
   }
 
-  return { group, bayWaterUniforms, foamRingUniforms, lighthouseBeam, boats, barges, ferries, buoys, pedestrians, coastalTraffic };
+  return { group, bayWaterUniforms, foamRingUniforms, westernGhats, lighthouseBeam, boats, barges, ferries, buoys, pedestrians, coastalTraffic };
 }
 
 export function updateBridgeWorld(bw, timeSec, dt) {
   if (!bw) return;
   if (bw.bayWaterUniforms) bw.bayWaterUniforms.time.value = timeSec;
   if (bw.foamRingUniforms) bw.foamRingUniforms.time.value = timeSec;
+  if (bw.westernGhats) updateWesternGhats(bw.westernGhats, timeSec);
   if (bw.lighthouseBeam) bw.lighthouseBeam.rotation.y = timeSec * 0.75;
 
   for (const b of bw.boats) {
