@@ -8,7 +8,8 @@ const STYLE_TO_GLB = {
   f40: './models/car_488gtb.glb',
   mclaren: './models/car_720s.glb',
   gtr: './models/car_gtr35.glb',
-  amg: './models/car_amggt.glb'
+  amg: './models/car_amggt.glb',
+  cyber: './models/car_cyber.glb'
 };
 
 const glbCache = new Map();
@@ -1354,6 +1355,10 @@ export function buildCarModel3D(carDef, options = {}) {
             }
           } else if (mName === 'CarRotor') {
             carObj.rotors.push(m);
+          } else if (mName === 'CyberPaint') {
+            m.envMapIntensity = 0.72;
+          } else if (mName === 'CarRimAccent') {
+            m.envMapIntensity = 0.90;
           } else if (mName === 'CarTire') {
             m.roughness = 0.86;
             m.envMapIntensity = 0.22;
