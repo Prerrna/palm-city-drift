@@ -53,7 +53,7 @@ import {
   spawnEmpWave
 } from './CrossGameFX.js';
 
-const CAMERA_MODES = ['CHASE', 'WIDE', 'COCKPIT', 'HOOD'];
+const CAMERA_MODES = ['CHASE', 'WIDE', 'COCKPIT', 'HOOD', 'AERIAL'];
 const TIME_KEYS = ['sunset', 'night', 'day'];
 const BOSS_DEFS = [
   { name: 'VIPER', speedMult: 1.04 },
@@ -3847,6 +3847,17 @@ export class ViceCityGame {
     } else if (mode === 'HOOD') {
       this.camera.position.set(p.x + fwdX * 0.65, p.y + 1.48, p.z + fwdZ * 0.65);
       this.camera.lookAt(p.x + fwdX * 40, p.y + 1.35, p.z + fwdZ * 40);
+    } else if (mode === 'AERIAL') {
+      // Impressive wide-angle aerial showcase framing Bandra-Worli Sea Link, Arabian Sea & Mumbai skyline!
+      const desiredX = p.x - fwdX * 72 + 46;
+      const desiredY = p.y + 48;
+      const desiredZ = p.z - fwdZ * 72;
+      const follow = Math.min(1, dt * 3.5);
+      this.camPos.x += (desiredX - this.camPos.x) * follow;
+      this.camPos.y += (desiredY - this.camPos.y) * follow;
+      this.camPos.z += (desiredZ - this.camPos.z) * follow;
+      this.camera.position.copy(this.camPos);
+      this.camera.lookAt(p.x * 0.65 - 120, p.y + 10, p.z * 0.75);
     } else {
       const backDist = mode === 'WIDE' ? 12.2 : 8.6;
       const height = p.y + (mode === 'WIDE' ? 5.2 : 3.2);
