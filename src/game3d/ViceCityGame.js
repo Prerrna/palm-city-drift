@@ -1718,44 +1718,36 @@ export class ViceCityGame {
     }
 
     if (cat === 'paint') {
-      addSectionLabel('FINISH');
-      ACCESSORY_OPTIONS.paintFinish.forEach((opt) => {
-        const owned = !opt.price || this.owned.items.includes(`paintFinish:${opt.id}`);
-        addPartCard(opt.label, 'PBR Coat', this.custom.paintFinish === opt.id, owned, opt.price, undefined, () => buyOrEquip('paintFinish', opt));
-      });
-      addSectionLabel('COLOR');
       const raw = CARS[this.carIndex];
-      PAINT_SWATCHES.forEach((sw, idx) => {
-        const hex = `#${(sw.primary === null ? raw.primaryColor : sw.primary).toString(16).padStart(6, '0')}`;
-        addPartCard(sw.name, 'Body Paint', this.paintIndex === idx, true, 0, hex, () => {
-          SoundManager.unlock();
-          SoundManager.playClick();
-          this.paintIndex = idx;
-          this.prefs.paintIndex = idx;
-          savePrefs(this.prefs);
-          this.spawnPlayerCar();
-          this.placeCarOnTurntable();
-          this.refreshGarageHeader();
-          this.renderGarageStrip();
-          this.refreshMenuUI();
+      const canPaint = raw.supportsPaint !== false;
+      if (canPaint) {
+        addSectionLabel('FINISH');
+        ACCESSORY_OPTIONS.paintFinish.forEach((opt) => {
+          const owned = !opt.price || this.owned.items.includes(`paintFinish:${opt.id}`);
+          addPartCard(opt.label, 'PBR Coat', this.custom.paintFinish === opt.id, owned, opt.price, undefined, () => buyOrEquip('paintFinish', opt));
         });
-      });
-      addSectionLabel('BODY KIT');
-      const hasWb = this.owned.items.includes('kit:widebody');
-      addPartCard('WIDEBODY', 'Flared Arches', this.custom.widebody, hasWb, WIDEBODY_PRICE, undefined, () => {
-        if (hasWb) this.setCustom('widebody', !this.custom.widebody);
-        else this.tryPurchase(WIDEBODY_PRICE, 'WIDEBODY KIT', () => { this.owned.items.push('kit:widebody'); this.setCustom('widebody', true); });
-      });
-      const hasSc = this.owned.items.includes('kit:scoop');
-      addPartCard('ROOF SCOOP', 'Carbon Intake', this.custom.roofScoop, hasSc, SCOOP_PRICE, undefined, () => {
-        if (hasSc) this.setCustom('roofScoop', !this.custom.roofScoop);
-        else this.tryPurchase(SCOOP_PRICE, 'ROOF SCOOP', () => { this.owned.items.push('kit:scoop'); this.setCustom('roofScoop', true); });
-      });
-      addSectionLabel('TINT');
-      ACCESSORY_OPTIONS.tint.forEach((opt) => {
-        const owned = !opt.price || this.owned.items.includes(`tint:${opt.id}`);
-        addPartCard(opt.label, 'Glass Shade', this.custom.tint === opt.id, owned, opt.price, undefined, () => buyOrEquip('tint', opt));
-      });
+        addSectionLabel('COLOR');
+        PAINT_SWATCHES.forEach((sw, idx) => {
+          const hex = `#${(sw.primary === null ? raw.primaryColor : sw.primary).toString(16).padStart(6, '0')}`;
+          addPartCard(sw.name, 'Body Paint', this.paintIndex === idx, true, 0, hex, () => {
+            SoundManager.unlock();
+            SoundManager.playClick();
+            this.paintIndex = idx;
+            this.prefs.paintIndex = idx;
+            savePrefs(this.prefs);
+            this.spawnPlayerCar();
+            this.placeCarOnTurntable();
+            this.refreshGarageHeader();
+            this.renderGarageStrip();
+            this.refreshMenuUI();
+          });
+        });
+      } else {
+        const note = document.createElement('div');
+        note.style.cssText = 'padding:12px 16px;color:rgba(255,255,255,0.72);font-size:12px;letter-spacing:0.06em;';
+        note.textContent = 'ORIGINAL TEXTURED FINISH · RIMS, CALIPERS & SPOILER CUSTOMIZABLE';
+        strip.appendChild(note);
+      }
       return;
     }
 
@@ -1980,6 +1972,12 @@ export class ViceCityGame {
     this.menuEl.querySelector('#st-drf').style.width = `${car.ratings.drift}%`;
     this.menuEl.querySelector('#st-grp').style.width = `${car.ratings.grip}%`;
 
+    const swWrap = this.menuEl.querySelector('#menu-swatches');
+    const canPaint = raw.supportsPaint !== false;
+    if (swWrap) {
+      swWrap.classList.toggle('hidden', !canPaint);
+      swWrap.style.display = canPaint ? '' : 'none';
+    }
     const swatches = this.menuEl.querySelectorAll('.vc-swatch');
     swatches.forEach((el, idx) => {
       const sw = PAINT_SWATCHES[idx];
