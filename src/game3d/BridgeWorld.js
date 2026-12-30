@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 /**
  * Generates a subtle procedural window-lit facade canvas for the distant
@@ -373,6 +374,35 @@ export function buildBridgeWorld(scene, preset, windowMaterials) {
     group.add(bg);
     buoys.push(bg);
   }
+
+  // 7. Real Blender-sculpted Mumbai concrete Tetrapod breakwater clusters lining the rocky coastal islands!
+  const tetraLoader = new GLTFLoader();
+  tetraLoader.load('./models/sealink_tetrapod.glb', (gltf) => {
+    const base = gltf.scene;
+    const clusters = [
+      { cx: 468, cz: 92, count: 14, spread: 24 },
+      { cx: 468, cz: 158, count: 14, spread: 24 },
+      { cx: -480, cz: -180, count: 10, spread: 42 },
+      { cx: -480, cz: 120, count: 10, spread: 42 },
+      { cx: 30, cz: -618, count: 12, spread: 50 }
+    ];
+    for (const cl of clusters) {
+      for (let i = 0; i < cl.count; i++) {
+        const inst = base.clone(true);
+        const s = 1.6 + Math.random() * 0.9;
+        inst.scale.setScalar(s);
+        inst.position.set(
+          cl.cx + (Math.random() - 0.5) * cl.spread,
+          0.35 + Math.random() * 1.4,
+          cl.cz + (Math.random() - 0.5) * cl.spread
+        );
+        inst.rotation.set(Math.random() * 2, Math.random() * 6, Math.random() * 2);
+        group.add(inst);
+      }
+    }
+  }, undefined, () => {
+    // Silent fallback if GLB fails to load
+  });
 
   return { group, bayWaterUniforms, lighthouseBeam, boats, ferries, buoys };
 }
