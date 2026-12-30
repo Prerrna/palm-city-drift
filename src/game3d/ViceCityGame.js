@@ -412,14 +412,13 @@ export class ViceCityGame {
       this.scene.remove(r.model.root);
     }
     this.rivals = [];
-    const featuredStyles = ['redwing', 'cyber', 'lambo', 'f40', 'mclaren', 'gtr', 'amg'];
-    const playerStyle = CARS[this.carIndex]?.style;
-    const distinctOthers = CARS.filter((d, i) => i !== this.carIndex && featuredStyles.includes(d.style) && d.style !== playerStyle);
-    const pool = distinctOthers.length >= 5
-      ? distinctOthers
-      : [...distinctOthers, ...CARS.filter((d, i) => i !== this.carIndex && !distinctOthers.includes(d))];
-    for (let i = 0; i < Math.min(5, pool.length); i++) {
-      const def = pool[i];
+    const otherIdx = (this.carIndex + 1) % CARS.length;
+    const rivalColors = [0xf2b705, 0x0f75d6, 0xe6e9ef, 0x1a1e26, 0x1d8a4b];
+    for (let i = 0; i < 5; i++) {
+      const base = CARS[(i % 2 === 0 ? otherIdx : this.carIndex) % CARS.length];
+      const def = base.style === 'redwing'
+        ? { ...base, primaryColor: rivalColors[i % rivalColors.length], paintId: 'rival' }
+        : base;
       const model = buildCarModel3D(def, { isPlayer: false });
       this.scene.add(model.root);
       this.rivals.push({
