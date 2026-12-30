@@ -9,7 +9,8 @@ const STYLE_TO_GLB = {
   mclaren: './models/car_720s.glb',
   gtr: './models/car_gtr35.glb',
   amg: './models/car_amggt.glb',
-  cyber: './models/car_cyber.glb'
+  cyber: './models/car_cyber.glb',
+  redwing: './models/car_redwing.glb'
 };
 
 const glbCache = new Map();
@@ -1311,12 +1312,40 @@ export function buildCarModel3D(carDef, options = {}) {
     const keepFactoryCaliper = isDedicated && (!options.isPlayer || custom.calipers === DEFAULT_CUSTOM.calipers);
 
     // Apply live Garage customizations (paint, finish, rim, caliper, tint, spoiler, lights!)
-    // while preserving authentic showcase liveries on the 6 dedicated sports car GLBs!
+    // while preserving authentic showcase liveries on dedicated sports car GLBs!
+    const isExactScan = style === 'redwing';
     inst.traverse((node) => {
-      if (node.name === 'SpoilerWing' && options.isPlayer && custom.spoiler === 'none') {
+      if (!isExactScan && node.name === 'SpoilerWing' && options.isPlayer && custom.spoiler === 'none') {
         node.visible = false;
       }
       if (node.isMesh && node.material) {
+        if (isExactScan) {
+          const mats = Array.isArray(node.material) ? node.material.map((m) => m.clone()) : [node.material.clone()];
+          mats.forEach((m) => {
+            const mName = (m.name || '').replace(/\.\d+$/, '');
+            if (mName === 'paint_red') {
+              if (options.isPlayer && carDef.paintId && carDef.paintId !== 'factory') {
+                m.color.setHex(carDef.primaryColor);
+              }
+              m.envMapIntensity = 0.72;
+            } else if (mName === 'rim_gold') {
+              if (options.isPlayer && custom.rims !== DEFAULT_CUSTOM.rims) m.color.setHex(rimOpt.color);
+              m.envMapIntensity = 0.78;
+            } else if (mName === 'caliper') {
+              if (options.isPlayer && custom.calipers !== DEFAULT_CUSTOM.calipers) m.color.setHex(caliperOpt.color);
+            } else if (mName === 'glass_clear' || mName === 'glass_tint') {
+              m.envMapIntensity = 0.85;
+            } else if (mName === 'emit_red') {
+              carObj.tailMat = m;
+            } else if (mName === 'brake_disc') {
+              carObj.rotors.push(m);
+            }
+          });
+          node.material = Array.isArray(node.material) ? mats : mats[0];
+          node.castShadow = true;
+          node.receiveShadow = true;
+          return;
+        }
         const mats = Array.isArray(node.material) ? node.material.map((m) => m.clone()) : [node.material.clone()];
         mats.forEach((m) => {
           const mName = (m.name || '').replace(/\.\d+$/, '');
@@ -1373,23 +1402,28 @@ export function buildCarModel3D(carDef, options = {}) {
       }
     });
 
-    // Attach exact Blender wheel nodes to live steering/spinning pivots!
-    const mapWheel = (nodeName, key) => {
-      const wNode = inst.getObjectByName(nodeName);
-      if (!wNode) return;
+    // Attach exact Blender wheel nodes to live steering/spinning pivots in their parent's local frame!
+    const mapWheel = (names, key) => {
+      const wNode = names.map((nm) => inst.getObjectByName(nm)).find(Boolean);
+      if (!wNode || !wNode.parent) return;
+      const parent = wNode.parent;
       const wp = new THREE.Group();
       wp.position.copy(wNode.position);
+      wp.quaternion.copy(wNode.quaternion);
+      wp.scale.copy(wNode.scale);
       const ws = new THREE.Group();
       wp.add(ws);
       wNode.position.set(0, 0, 0);
+      wNode.quaternion.identity();
+      wNode.scale.set(1, 1, 1);
       ws.add(wNode);
-      bodyTilt.add(wp);
+      parent.add(wp);
       carObj.wheels[key] = { pivot: wp, spin: ws, rotorMat: null };
     };
-    mapWheel('Wheel_FL', 'fl');
-    mapWheel('Wheel_FR', 'fr');
-    mapWheel('Wheel_RL', 'rl');
-    mapWheel('Wheel_RR', 'rr');
+    mapWheel(['Wheel_FL', 'wheel_FL'], 'fl');
+    mapWheel(['Wheel_FR', 'wheel_FR'], 'fr');
+    mapWheel(['Wheel_RL', 'wheel_RL'], 'rl');
+    mapWheel(['Wheel_RR', 'wheel_RR'], 'rr');
 
     // Keep Blender GT wing bolted cleanly to rear deck (hinge sits at car origin)
     carObj.wingBlade = null;
