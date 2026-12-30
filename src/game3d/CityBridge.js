@@ -177,6 +177,15 @@ export function buildCityBridge(cityGroup, cityColliders, lampBulbMaterials, pre
       mast.castShadow = true;
       group.add(mast);
 
+      // Subtle colored architectural LED vertical strips running up each pylon!
+      const ledCol = side < 0 ? 0x00b8cc : 0xcc2b80;
+      const pylonLed = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, mastH - 4, 0.28),
+        new THREE.MeshBasicMaterial({ color: ledCol })
+      );
+      pylonLed.position.set(px - 1.25, py + mastH * 0.48, pz);
+      group.add(pylonLed);
+
       // Subtle warm aviation beacon cap at pylon peak
       const peakCap = new THREE.Mesh(
         new THREE.SphereGeometry(0.48, 8, 8),
@@ -246,7 +255,139 @@ export function buildCityBridge(cityGroup, cityColliders, lampBulbMaterials, pre
     group.add(wing);
   }
 
-  // 5. Exact 1:1 solid jersey barrier colliders so cars NEVER fall into the bay!
+  // 5. Iconic "BAY BRIDGE" Overhead Entry Welcome Arch right at x = 225!
+  const makeArchBannerTex = (label, accent) => {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 80;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#0d1220';
+    ctx.fillRect(0, 0, 512, 80);
+    ctx.fillStyle = accent;
+    ctx.fillRect(0, 0, 512, 6);
+    ctx.fillRect(0, 74, 512, 6);
+    ctx.fillStyle = '#f2f6ff';
+    ctx.font = '900 32px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 256, 40);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+  const entryArch = new THREE.Group();
+  entryArch.position.set(BRIDGE_X0 + 3.5, sampleBridgeHeight(BRIDGE_X0 + 3.5, 0).y, 0);
+  for (const side of [-1, 1]) {
+    const ep = new THREE.Mesh(new THREE.BoxGeometry(0.95, 10.5, 0.95), steelMat);
+    ep.position.set(0, 5.25, side * (BRIDGE_HALF_W + 0.35));
+    entryArch.add(ep);
+  }
+  const eBeam = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.95, BRIDGE_HALF_W * 2 + 1.8), steelMat);
+  eBeam.position.set(0, 10.3, 0);
+  entryArch.add(eBeam);
+  const eSign = new THREE.Mesh(
+    new THREE.BoxGeometry(0.42, 1.9, 14.5),
+    new THREE.MeshBasicMaterial({ map: makeArchBannerTex('»  BAY BRIDGE  ·  HARBOR LOOP  »', '#00d2e6') })
+  );
+  eSign.position.set(0, 9.1, 0);
+  entryArch.add(eSign);
+  group.add(entryArch);
+
+  // 6. East Harbor Cliffside Lighthouse Tower + Rotating Golden Sweep Beam!
+  const lhGroup = new THREE.Group();
+  lhGroup.position.set(ISLAND_X1 - 0.8, 3.0, 0);
+  const lhBase = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.7, 5.0, 12), concreteMat);
+  lhBase.position.y = 2.5;
+  lhGroup.add(lhBase);
+  const lhStripe = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.82, 2.2, 4.4, 12),
+    new THREE.MeshStandardMaterial({ color: 0xcc3348, roughness: 0.72 })
+  );
+  lhStripe.position.y = 7.2;
+  lhGroup.add(lhStripe);
+  const lhTop = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.82, 4.2, 12), concreteMat);
+  lhTop.position.y = 11.5;
+  lhGroup.add(lhTop);
+  const lhCap = new THREE.Mesh(
+    new THREE.ConeGeometry(1.9, 2.2, 12),
+    new THREE.MeshStandardMaterial({ color: 0x1b2230, metalness: 0.6, roughness: 0.4 })
+  );
+  lhCap.position.y = 16.0;
+  lhGroup.add(lhCap);
+  const lhLantern = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.15, 1.15, 1.4, 10),
+    new THREE.MeshBasicMaterial({ color: 0xffe4a0 })
+  );
+  lhLantern.position.y = 14.3;
+  lhGroup.add(lhLantern);
+
+  const lighthouseBeam = new THREE.Group();
+  lighthouseBeam.position.y = 14.3;
+  const beamConeGeo = new THREE.ConeGeometry(5.5, 58, 12, 1, true);
+  beamConeGeo.translate(0, -29, 0);
+  beamConeGeo.rotateZ(Math.PI / 2);
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xffe6a3,
+    transparent: true,
+    opacity: 0.14,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+  lighthouseBeam.add(new THREE.Mesh(beamConeGeo, beamMat));
+  const oppCone = new THREE.Mesh(beamConeGeo, beamMat);
+  oppCone.rotation.y = Math.PI;
+  lighthouseBeam.add(oppCone);
+  lhGroup.add(lighthouseBeam);
+  group.add(lhGroup);
+
+  // Subtle Harbor Island outer turnaround apex rumble curb arc!
+  const kerbColors = [0xd6283e, 0xe8edf2];
+  for (let ki = 0; ki < 10; ki++) {
+    const a = -Math.PI * 0.42 + (ki / 9) * (Math.PI * 0.84);
+    const kx = 516 + Math.cos(a) * 19.5;
+    const kz = Math.sin(a) * 19.5;
+    const kerb = new THREE.Mesh(
+      new THREE.BoxGeometry(1.2, 0.28, 3.8),
+      new THREE.MeshBasicMaterial({ color: kerbColors[ki % 2] })
+    );
+    kerb.position.set(kx, 3.16, kz);
+    kerb.rotation.y = -a;
+    group.add(kerb);
+  }
+
+  // 7. Bobbing Atlantic Channel Marker Buoys flanking the bridge!
+  const buoys = [];
+  const buoySpots = [
+    [300, -28, 0xe03248],
+    [390, -28, 0x22c46c],
+    [460, -28, 0xe03248],
+    [300, 28, 0x22c46c],
+    [390, 28, 0xe03248],
+    [460, 28, 0x22c46c]
+  ];
+  for (let i = 0; i < buoySpots.length; i++) {
+    const [bx, bz, col] = buoySpots[i];
+    const bg = new THREE.Group();
+    bg.position.set(bx, 0.1, bz);
+    const hull = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.0, 1.35, 2.2, 8),
+      new THREE.MeshStandardMaterial({ color: col, roughness: 0.65 })
+    );
+    hull.position.y = 0.6;
+    bg.add(hull);
+    const topLight = new THREE.Mesh(
+      new THREE.SphereGeometry(0.32, 6, 6),
+      new THREE.MeshBasicMaterial({ color: col })
+    );
+    topLight.position.y = 2.05;
+    bg.add(topLight);
+    bg.userData.phase = i * 1.1;
+    group.add(bg);
+    buoys.push(bg);
+  }
+
+  // 8. Exact 1:1 solid jersey barrier colliders so cars NEVER fall into the bay!
   cityColliders.push(
     { minX: BRIDGE_X0, maxX: BRIDGE_X1, minZ: BRIDGE_HALF_W - 0.2, maxZ: BRIDGE_HALF_W + 1.4 },
     { minX: BRIDGE_X0, maxX: BRIDGE_X1, minZ: -BRIDGE_HALF_W - 1.4, maxZ: -BRIDGE_HALF_W + 0.2 },
@@ -258,5 +399,5 @@ export function buildCityBridge(cityGroup, cityColliders, lampBulbMaterials, pre
     { minX: BRIDGE_X1 - 0.9, maxX: BRIDGE_X1 + 0.9, minZ: -24.0, maxZ: -BRIDGE_HALF_W }
   );
 
-  return group;
+  return { group, lighthouseBeam, buoys };
 }
