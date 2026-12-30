@@ -664,12 +664,12 @@ export class CityBuilder {
     beachGroup.add(towerRoof);
     beachColliders.push({ minX: OCEAN_X + 72.5, maxX: OCEAN_X + 79.5, minZ: 16.5, maxZ: 23.5 });
 
-    // Scenic Bay Bridge Crossing City Circuit (Ocean Drive -> Bay Bridge -> Harbor Island Lighthouse -> Downtown!)
-    const raceWaypoints = BRIDGE_CITY_WAYPOINTS.map(([x, z]) => new THREE.Vector3(x, 0, z));
+    // Full-track Elevated Coastal Cable-Stayed Sky-Bridge Circuit!
+    const raceWaypoints = BRIDGE_CITY_WAYPOINTS.map(([x, z, y = 0]) => new THREE.Vector3(x, y, z));
 
     // Full Need for Speed Heat × Unbound street-race circuit:
     // animated scrolling neon chevron ribbon + braking zones + portal gantries + corner flares!
-    const raceTrackFX = buildNFSRaceTrackFX(scene, raceWaypoints, { useBridge: true });
+    const raceTrackFX = buildNFSRaceTrackFX(scene, raceWaypoints, { fullBridge: true });
     const gateGroup = raceTrackFX.group;
     const gateMeshes = raceTrackFX.gates;
     // Solid colliders for every Race Portal Gantry steel pillar!
