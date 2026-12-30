@@ -149,7 +149,8 @@ export const DrivingPhysics3D = {
     const travel = Math.hypot(state.vx, state.vz) * safeDt;
     const subSteps = Math.max(1, Math.min(6, Math.ceil(travel / 0.85)));
     const subDt = safeDt / subSteps;
-    const maxBeachX = events.openCoast ? OCEAN_X + 104 : 222.5;
+    const onBridgeCorridor = Boolean(events.bridgeOpen) && state.x >= 218 && Math.abs(state.z) <= 24;
+    const maxBeachX = onBridgeCorridor ? 537 : (events.openCoast ? OCEAN_X + 104 : 222.5);
     const minWorldX = events.openCoast ? -344 : -326.5;
     const maxWorldZ = events.openCoast ? 448 : 430.5;
     const minWorldZ = events.openCoast ? -448 : -430.5;
