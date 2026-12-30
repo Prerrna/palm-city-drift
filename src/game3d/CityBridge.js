@@ -168,7 +168,7 @@ function makeSeaLinkSignTexture() {
  * Anchors every cable cleanly from the pylon leg onto the OUTER concrete barrier
  * curb along the actual curved bridge stations — zero cables ever cross the road!
  */
-function addDenseSeaLinkCableWeb(group, pStation, pIdx, cableMat) {
+function addDenseSeaLinkCableWeb(group, pStation, pIdx, cableMat, beadPts) {
   const nCables = 14;
   const legXAtY = (y) => {
     const u = Math.max(0, Math.min(1, y / 60));
@@ -206,6 +206,18 @@ function addDenseSeaLinkCableWeb(group, pStation, pIdx, cableMat) {
         cable.position.addVectors(topPt, botPt).multiplyScalar(0.5);
         cable.quaternion.setFromUnitVectors(upVec, dirVec.normalize());
         group.add(cable);
+
+        // Delicate illuminated fairy-light beads along the outer lead cable (night Rainbow Bridge vibe!)
+        if (beadPts && i === nCables - 1) {
+          for (let b = 1; b <= 12; b++) {
+            const f = b / 13;
+            beadPts.push([
+              topPt.x + (botPt.x - topPt.x) * f,
+              topPt.y + (botPt.y - topPt.y) * f,
+              topPt.z + (botPt.z - topPt.z) * f
+            ]);
+          }
+        }
       }
     }
   }
@@ -295,22 +307,22 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
     roughness: 0.68,
     metalness: 0.58
   });
-  const amberLedMat = new THREE.MeshBasicMaterial({ color: 0xe6c88a });
+  const curbDotMat = new THREE.MeshBasicMaterial({ color: preset.id === 'night' ? 0xd2ecff : 0xe6c88a });
   const lampMat = new THREE.MeshStandardMaterial({
-    color: 0xfff2dc,
-    emissive: 0xffd79e,
+    color: preset.id === 'night' ? 0xeaf4ff : 0xfff2dc,
+    emissive: preset.id === 'night' ? 0x9ecaff : 0xffd79e,
     emissiveIntensity: preset.lampGlow
   });
   lampBulbMaterials.push(lampMat);
 
-  // Soft warm-white ground pools beneath Sea Link streetlights (night mode only!)
+  // Crisp cool white-blue LED streetlight pools beneath Sea Link lamps (Shuto / Rainbow Bridge night!)
   const poolCanvas = document.createElement('canvas');
   poolCanvas.width = 64;
   poolCanvas.height = 64;
   const pCtx = poolCanvas.getContext('2d');
   const pg = pCtx.createRadialGradient(32, 32, 2, 32, 32, 30);
-  pg.addColorStop(0.0, 'rgba(255,232,196,0.92)');
-  pg.addColorStop(0.45, 'rgba(220,208,186,0.34)');
+  pg.addColorStop(0.0, 'rgba(205,232,255,0.92)');
+  pg.addColorStop(0.42, 'rgba(130,185,255,0.34)');
   pg.addColorStop(1.0, 'rgba(0,0,0,0)');
   pCtx.fillStyle = pg;
   pCtx.fillRect(0, 0, 64, 64);
@@ -318,11 +330,12 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
   const lampPoolMat = new THREE.MeshBasicMaterial({
     map: poolTex,
     transparent: true,
-    opacity: preset.id === 'night' ? 0.22 : 0.0,
+    opacity: preset.id === 'night' ? 0.30 : 0.0,
     blending: THREE.AdditiveBlending,
     depthWrite: false
   });
   const lampPoolMats = [];
+  const cableBeadPts = [];
 
   const curve = getBridgeCurve();
   const segs = 240;
@@ -528,7 +541,7 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
   addInstanced(unitBox, concreteMat, medianMats, true, true);
   addInstanced(unitBox, jointMat, jointMats, false, true);
   addInstanced(unitBox, drainMat, drainMats, false, true);
-  addInstanced(unitBox, amberLedMat, amberMats);
+  addInstanced(unitBox, curbDotMat, amberMats);
   addInstanced(new THREE.CylinderGeometry(1, 1.15, 1, 8), concreteMat, pierMats, true, true);
   addInstanced(new THREE.CylinderGeometry(0.9, 1.1, 1, 6), steelMat, lampPoleMats, false, true);
   addInstanced(unitBox, steelMat, lampArmMats);
@@ -561,7 +574,7 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
     const pGrp = new THREE.Group();
     pGrp.position.set(s.x, s.y, s.z);
     pGrp.rotation.y = s.yaw;
-    addDenseSeaLinkCableWeb(group, s, pIdx, cableMat);
+    addDenseSeaLinkCableWeb(group, s, pIdx, cableMat, cableBeadPts);
     // Authentic red aviation warning lights atop each Sea Link tower peak!
     for (const bx of [-1.8, 1.8]) {
       const beacon = new THREE.Mesh(beaconGeo, beaconMat);
@@ -570,6 +583,25 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
     }
     group.add(pGrp);
     pylonAnchors.push(pGrp);
+  }
+
+  // Crisp glowing pearl-white cable illumination beads along lead stay cables (night mode!)
+  const cableBeadMat = new THREE.MeshBasicMaterial({
+    color: 0xeef5ff,
+    transparent: true,
+    opacity: preset.id === 'night' ? 0.95 : 0.0
+  });
+  if (cableBeadPts.length) {
+    const beadInst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.32, 6, 6), cableBeadMat, cableBeadPts.length);
+    const bDummy = new THREE.Object3D();
+    cableBeadPts.forEach(([x, y, z], idx) => {
+      bDummy.position.set(x, y, z);
+      bDummy.scale.setScalar(1);
+      bDummy.updateMatrix();
+      beadInst.setMatrixAt(idx, bDummy.matrix);
+    });
+    beadInst.instanceMatrix.needsUpdate = true;
+    group.add(beadInst);
   }
 
   // 3. Tubular Steel Overhead Highway Gantry + Green/White Mumbai Sea Link Sign!
@@ -594,5 +626,5 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
     gantryAnchor.add(gltf.scene);
   }, undefined, () => {});
 
-  return { group, deckMat, lampPoolMat };
+  return { group, deckMat, lampPoolMat, lampMat, curbDotMat, cableBeadMat };
 }
