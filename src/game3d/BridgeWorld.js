@@ -26,6 +26,35 @@ function makeUrbanBlockTex() {
 }
 
 /**
+ * Generates varied warm-amber & cool-white illuminated Mumbai apartment/office windows for night mode!
+ */
+function makeNightWindowEmissiveTex() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, 128, 128);
+  const palette = ['#ffd89b', '#fff0d4', '#cfe4ff', '#ffbe76', '#a8d0ff'];
+  for (let r = 0; r < 16; r++) {
+    for (let col = 0; col < 16; col++) {
+      const rnd = Math.random();
+      if (rnd > 0.62) {
+        const bright = 0.45 + Math.random() * 0.55;
+        ctx.globalAlpha = bright;
+        ctx.fillStyle = palette[Math.floor(Math.random() * palette.length)];
+        ctx.fillRect(col * 8 + 1.5, r * 8 + 2.0, 5.0, 4.0);
+      }
+    }
+  }
+  ctx.globalAlpha = 1.0;
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/**
  * Builds a naturally proportioned articulated 3D human pedestrian (varied Mumbai outfits,
  * skin tones, hair caps, opposing arm/leg walking animation & smooth turning!).
  */
@@ -357,13 +386,18 @@ export function buildBridgeWorld(scene, preset) {
 
         vec3 col = mix(bodyCol, skyRefl, clamp(fresnel * 0.88 + 0.08, 0.08, 0.92));
 
-        // Dual-lobe Sunlight Specular: broad satin sun-path + sharp sparkling glint highlights!
+        // Dual-lobe Sunlight / Moonlight Specular: broad satin path + sharp sparkling glints!
         vec3 H = normalize(L + viewDir);
         float ndh = max(dot(N, H), 0.0);
         float broadSpec = pow(ndh, 38.0) * 0.28;
         float crispGlint = pow(ndh, 320.0) * 2.45;
         float sunVis = smoothstep(-0.08, 0.12, L.y);
         col += sunColor * (broadSpec + crispGlint) * sunVis;
+
+        // Subtle Mumbai shoreline city-light shimmer reflected across coastal waves at night!
+        float isNightWater = 1.0 - smoothstep(0.18, 0.45, dot(skyHorizon, vec3(0.33)));
+        float cityGlint = isNightWater * shoreProx * pow(max(0.0, sin(vPos.z * 0.24 + nA.x * 5.0 + time * 1.1)), 14.0);
+        col += mix(vec3(0.95, 0.72, 0.42), vec3(0.65, 0.82, 1.0), nB.y * 0.5 + 0.5) * cityGlint * 0.24;
 
         // Lacy organic breaking whitecap & shoreline foam web (Photo #2!)
         vec2 fUvA = vPos.xz * 0.036 + vec2(time * 0.016, time * 0.011);
@@ -480,14 +514,19 @@ export function buildBridgeWorld(scene, preset) {
   eastIsland.position.set(520, -0.5, 125);
   group.add(eastIsland);
 
-  // 3. Dense Mid-Rise Metropolitan Background City Grid (1 InstancedMesh draw call = ultra-fast 60 FPS!)
+  // 3. Dense Mid-Rise Metropolitan Background City Grid with realistic warm/cool night window lights!
   const cityBlockTex = makeUrbanBlockTex();
+  const nightWinTex = makeNightWindowEmissiveTex();
   const blockMat = new THREE.MeshStandardMaterial({
     map: cityBlockTex,
+    emissive: 0xffffff,
+    emissiveMap: nightWinTex,
+    emissiveIntensity: preset.id === 'night' ? 0.92 : preset.id === 'sunset' ? 0.14 : 0.0,
     roughness: 0.9,
     metalness: 0.04,
     envMapIntensity: 0.14
   });
+  const cityFillMat = blockMat;
   const dummy = new THREE.Object3D();
   const blockMatrices = [];
   // Dense Worli / Lower Parel urban fabric
@@ -751,7 +790,7 @@ export function buildBridgeWorld(scene, preset) {
     group.add(bg); buoys.push(bg);
   }
 
-  return { group, bayWaterUniforms, foamRingUniforms, westernGhats, lighthouseBeam, boats, barges, ferries, buoys, pedestrians, coastalTraffic };
+  return { group, bayWaterUniforms, foamRingUniforms, westernGhats, cityFillMat, lighthouseBeam, boats, barges, ferries, buoys, pedestrians, coastalTraffic };
 }
 
 export function updateBridgeWorld(bw, timeSec, dt) {
