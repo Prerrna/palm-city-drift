@@ -2,51 +2,6 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 /**
- * Generates a subtle procedural window-lit facade canvas for the distant
- * bay-shore metropolitan skyline (clean, realistic, zero blinding glare!).
- */
-function makeDistantSkylineTexture() {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 256;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#182234';
-  ctx.fillRect(0, 0, 128, 256);
-
-  const em = document.createElement('canvas');
-  em.width = 128;
-  em.height = 256;
-  const ectx = em.getContext('2d');
-  ectx.fillStyle = '#000000';
-  ectx.fillRect(0, 0, 128, 256);
-
-  for (let r = 0; r < 30; r++) {
-    const litChance = 0.14 + Math.random() * 0.42;
-    for (let col = 0; col < 10; col++) {
-      const x = col * 12.8 + 2;
-      const y = r * 8.5 + 2;
-      if (Math.random() < litChance) {
-        const warm = Math.random() < 0.65;
-        ctx.fillStyle = warm ? '#ffdaa0' : '#b2dcff';
-        ctx.fillRect(x, y, 7.5, 4.5);
-        ectx.fillStyle = warm ? '#ffd18a' : '#9ad0ff';
-        ectx.fillRect(x, y, 7.5, 4.5);
-      } else {
-        ctx.fillStyle = '#111a2b';
-        ctx.fillRect(x, y, 7.5, 4.5);
-      }
-    }
-  }
-  const map = new THREE.CanvasTexture(c);
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.colorSpace = THREE.SRGBColorSpace;
-  const emissiveMap = new THREE.CanvasTexture(em);
-  emissiveMap.wrapS = emissiveMap.wrapT = THREE.RepeatWrapping;
-  emissiveMap.colorSpace = THREE.SRGBColorSpace;
-  return { map, emissiveMap };
-}
-
-/**
  * Generates a sculpted natural rocky coastal cliff island using smooth ridged height displacement.
  */
 function buildSculptedIsland(rx, rz, height, colorHex = 0x3b424c, grassHex = 0x3c5842) {
@@ -164,7 +119,7 @@ function buildHarborFerry() {
  *  - East rocky island topped with the rotating Harbor Lighthouse
  *  - Calm gliding sailboats, harbor ferries & bobbing Atlantic channel buoys!
  */
-export function buildBridgeWorld(scene, preset, windowMaterials) {
+export function buildBridgeWorld(scene, preset, _windowMaterials) {
   const group = new THREE.Group();
   scene.add(group);
 
@@ -237,43 +192,39 @@ export function buildBridgeWorld(scene, preset, windowMaterials) {
   southPoint.position.set(40, -0.5, 760);
   group.add(southPoint);
 
-  // 3. Sleek Distant Metropolitan Bay Skyline Silhouette on the West Shore (clean & un-cluttered!)
-  const skyTex = makeDistantSkylineTexture();
-  const towerMat = new THREE.MeshStandardMaterial({
-    map: skyTex.map,
-    emissive: new THREE.Color(0xffffff),
-    emissiveMap: skyTex.emissiveMap,
-    emissiveIntensity: preset.windowGlow * 0.45,
-    roughness: 0.56,
-    metalness: 0.25,
-    envMapIntensity: 0.2
-  });
-  windowMaterials.push(towerMat);
-  const darkCapMat = new THREE.MeshStandardMaterial({ color: 0x1e2636, roughness: 0.72 });
+  // 3. Sleek Worli Sea Face Mumbai Skyline Silhouette (Blender-sculpted curved glass towers!)
   const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff2b40 });
-
-  for (let i = 0; i < 20; i++) {
-    const z = -340 + i * 36 + (Math.random() - 0.5) * 14;
-    const x = -660 - Math.random() * 140;
-    const w = 22 + Math.random() * 24;
-    const d = 22 + Math.random() * 24;
-    const h = 48 + Math.random() * (i > 5 && i < 14 ? 145 : 75);
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), towerMat);
-    tower.position.set(x, h * 0.5 + 8, z);
-    group.add(tower);
-
-    if (h > 110) {
-      const crown = new THREE.Mesh(new THREE.BoxGeometry(w * 0.65, 16, d * 0.65), darkCapMat);
-      crown.position.set(x, h + 16, z);
-      group.add(crown);
-      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.9, 26, 5), darkCapMat);
-      spire.position.set(x, h + 34, z);
-      group.add(spire);
-      const b = new THREE.Mesh(new THREE.SphereGeometry(1.1, 6, 6), beaconMat);
-      b.position.set(x, h + 47, z);
-      group.add(b);
+  const gltfLoader = new GLTFLoader();
+  gltfLoader.load('./models/mumbai_tower.glb', (gltf) => {
+    const base = gltf.scene;
+    for (let i = 0; i < 16; i++) {
+      const z = -340 + i * 44 + (Math.random() - 0.5) * 14;
+      const x = -640 - Math.random() * 140;
+      const inst = base.clone(true);
+      const sx = 0.85 + Math.random() * 0.6;
+      const sy = 0.72 + Math.random() * (i > 4 && i < 12 ? 1.45 : 0.75);
+      inst.scale.set(sx, sy, sx);
+      inst.position.set(x, 6, z);
+      inst.rotation.y = Math.random() * Math.PI * 2;
+      group.add(inst);
+      if (sy > 1.35) {
+        const b = new THREE.Mesh(new THREE.SphereGeometry(1.1, 6, 6), beaconMat);
+        b.position.set(x, 6 + sy * 106, z);
+        group.add(b);
+      }
     }
-  }
+    // North Bandra Reclamation distant shoreline towers
+    for (let i = 0; i < 6; i++) {
+      const inst = base.clone(true);
+      const sy = 0.65 + Math.random() * 0.85;
+      inst.scale.set(0.95, sy, 0.95);
+      inst.position.set(-160 + i * 68, 8, -780 - Math.random() * 40);
+      inst.rotation.y = Math.random() * Math.PI;
+      group.add(inst);
+    }
+  }, undefined, () => {
+    // Silent fallback if GLB fails to load
+  });
 
   // 4. Coastal Harbor Lighthouse mounted atop East Lighthouse Island!
   const lhGroup = new THREE.Group();
@@ -375,7 +326,7 @@ export function buildBridgeWorld(scene, preset, windowMaterials) {
     buoys.push(bg);
   }
 
-  // 7. Real Blender-sculpted Mumbai concrete Tetrapod breakwater clusters lining the rocky coastal islands!
+  // 7. Real Blender-sculpted Mumbai concrete Tetrapod clusters & realistic coastal palm trees!
   const tetraLoader = new GLTFLoader();
   tetraLoader.load('./models/sealink_tetrapod.glb', (gltf) => {
     const base = gltf.scene;
@@ -400,9 +351,24 @@ export function buildBridgeWorld(scene, preset, windowMaterials) {
         group.add(inst);
       }
     }
-  }, undefined, () => {
-    // Silent fallback if GLB fails to load
-  });
+  }, undefined, () => {});
+
+  gltfLoader.load('./models/mumbai_palm.glb', (gltf) => {
+    const palmBase = gltf.scene;
+    const palmSpots = [
+      [498, 95, 10], [542, 108, 12], [534, 148, 11], [502, 154, 9],
+      [-512, -260, 14], [-508, -140, 16], [-515, -20, 14], [-505, 100, 15], [-514, 220, 14],
+      [-90, -640, 16], [-15, -634, 15], [55, -645, 17], [130, -638, 14]
+    ];
+    for (const [px, pz, py] of palmSpots) {
+      const pInst = palmBase.clone(true);
+      const s = 1.35 + Math.random() * 0.55;
+      pInst.scale.setScalar(s);
+      pInst.position.set(px, py, pz);
+      pInst.rotation.y = Math.random() * Math.PI * 2;
+      group.add(pInst);
+    }
+  }, undefined, () => {});
 
   return { group, bayWaterUniforms, lighthouseBeam, boats, ferries, buoys };
 }
