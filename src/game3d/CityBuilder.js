@@ -48,27 +48,27 @@ export const TIME_PRESETS = {
   },
   night: {
     id: 'night',
-    label: 'HEAT NIGHT',
-    skyTop: 0x030816,
-    skyMid: 0x0b1838,
-    skyHorizon: 0x1a305c,
-    sunColor: 0xb8d4ff,
-    sunDir: new THREE.Vector3(-0.55, 0.38, -0.5).normalize(),
-    fogColor: 0x0c1830,
-    fogDensity: 0.00145,
-    ambientColor: 0x35538f,
-    ambientIntensity: 0.38,
-    hemiSky: 0x3a6cc4,
-    hemiGround: 0x111a2e,
-    hemiIntensity: 0.52,
-    dirColor: 0x8bbaff,
-    dirIntensity: 1.05,
-    lampGlow: 0.85,
-    windowGlow: 0.68,
-    waterColor: 0x071b38,
-    waterDeep: 0x030916,
-    roadRoughness: 0.66,
-    roadMetalness: 0.09
+    label: 'NIGHT DRIVE',
+    skyTop: 0x020714,
+    skyMid: 0x071530,
+    skyHorizon: 0x162b52,
+    sunColor: 0xc8ddff,
+    sunDir: new THREE.Vector3(-0.55, 0.42, -0.48).normalize(),
+    fogColor: 0x0a162c,
+    fogDensity: 0.00095,
+    ambientColor: 0x2c4678,
+    ambientIntensity: 0.44,
+    hemiSky: 0x4570b8,
+    hemiGround: 0x141d30,
+    hemiIntensity: 0.56,
+    dirColor: 0x99bcff,
+    dirIntensity: 1.18,
+    lampGlow: 0.92,
+    windowGlow: 0.78,
+    waterColor: 0x092142,
+    waterDeep: 0x040d1e,
+    roadRoughness: 0.80,
+    roadMetalness: 0.06
   },
   day: {
     id: 'day',
@@ -710,6 +710,7 @@ export class CityBuilder {
       legacyGroundGroup,
       bridgeGroup,
       bridgeWorld,
+      bridge: bridgeFX,
       bridgeFX,
       wetReflector,
       neonPools,
@@ -863,6 +864,15 @@ export class CityBuilder {
         world.bridgeWorld.westernGhats.cloudMat.color.setHex(p.id === 'night' ? 0x3b4d6e : (p.skyHorizon ?? 0xece6dc));
         world.bridgeWorld.westernGhats.cloudMat.opacity = p.id === 'night' ? 0.22 : 0.36;
       }
+    }
+    if (world.bridgeWorld?.cityFillMat) {
+      world.bridgeWorld.cityFillMat.emissiveIntensity = p.id === 'night' ? 0.92 : p.id === 'sunset' ? 0.14 : 0.0;
+    }
+    if (world.bridge?.lampPoolMat) {
+      world.bridge.lampPoolMat.opacity = p.id === 'night' ? 0.22 : 0.0;
+    }
+    if (world.bridge?.deckMat) {
+      world.bridge.deckMat.envMapIntensity = p.id === 'night' ? 0.42 : 0.36;
     }
 
     world.ambientLight.color.setHex(p.ambientColor);
