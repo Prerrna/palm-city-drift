@@ -7,11 +7,7 @@ import {
 } from './RealTerrain2026.js';
 
 export const BIOMES = [
-  { id: 'city', label: 'SEA LINK', timeKey: 'sunset', rain: false, groundColor: 0x3a3b42, roadTint: 0xffffff, mapBg: '#0c2030', mapRoad: 'rgba(218,230,242,0.58)', mapAccent: '#f0b85a', snow: false, gripMult: 1.0 },
-  { id: 'sea', label: 'SEA VIEW', timeKey: 'day', rain: false, groundColor: 0xcab58f, roadTint: 0xd8dce2, mapBg: '#0c2640', mapRoad: 'rgba(245,240,228,0.6)', mapAccent: '#38d8f5', snow: false, gripMult: 1.0 },
-  { id: 'mountain', label: 'MOUNTAIN', timeKey: 'sunset', rain: false, groundColor: 0x4b4e54, roadTint: 0xc0c6d0, mapBg: '#181c24', mapRoad: 'rgba(218,224,234,0.58)', mapAccent: '#e6a860', snow: false, gripMult: 0.96 },
-  { id: 'hill', label: 'HILL', timeKey: 'day', rain: false, groundColor: 0x4b6e38, roadTint: 0xd4d8cf, mapBg: '#152418', mapRoad: 'rgba(232,240,224,0.58)', mapAccent: '#98db60', snow: false, gripMult: 1.0 },
-  { id: 'ice', label: 'ICE', timeKey: 'night', rain: true, groundColor: 0xc0d2e0, roadTint: 0xaec6d9, mapBg: '#0c1c2e', mapRoad: 'rgba(210,234,248,0.72)', mapAccent: '#70e2f5', snow: true, gripMult: 0.62 }
+  { id: 'city', label: 'SEA LINK', timeKey: 'sunset', rain: false, groundColor: 0x3a3b42, roadTint: 0xffffff, mapBg: '#0c2030', mapRoad: 'rgba(218,230,242,0.58)', mapAccent: '#f0b85a', snow: false, gripMult: 1.0 }
 ];
 
 /**
