@@ -308,6 +308,25 @@ export const CARS = [
     style: 'cyber',
     stats: { maxSpeed: 605, accel: 625, handling: 3.34, drift: 66, grip: 72, boostPower: 1.66 },
     ratings: { speed: 96, accel: 99, drift: 86, grip: 92 }
+  },
+  {
+    id: 'red-wing-rs',
+    price: 0,
+    name: 'RED WING RS',
+    shortName: 'RED WING RS',
+    tagline: 'Track Spec · Swan-Neck Aero',
+    origin: 'GERMANY',
+    engine: '4.0L FLAT-6 · 518 HP',
+    drivetrain: 'RWD',
+    zeroTo100: '3.0s',
+    primaryColor: 0xc92228,
+    secondaryColor: 0x16181e,
+    accentColor: 0xd9a841,
+    glowColor: '#ff2b3a',
+    pitchMult: 1.24,
+    style: 'redwing',
+    stats: { maxSpeed: 615, accel: 628, handling: 3.50, drift: 62, grip: 78, boostPower: 1.68 },
+    ratings: { speed: 98, accel: 99, drift: 84, grip: 100 }
   }
 ];
 
