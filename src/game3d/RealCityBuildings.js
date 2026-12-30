@@ -24,8 +24,8 @@ function makeFacadeTextures(kind, baseHex, trimHex, cols, rows) {
   rgh.width = w;
   rgh.height = h;
   const rctx = rgh.getContext('2d');
-  // Base wall roughness: stucco matte (#d0d0d0) vs curtain-wall glass (#303030)
-  rctx.fillStyle = kind === 'glass' ? '#3a3a3a' : '#c4c4c4';
+  // Base wall roughness: stucco matte (#e2e2e2) vs curtain-wall glass (#787878)
+  rctx.fillStyle = kind === 'glass' ? '#787878' : '#e2e2e2';
   rctx.fillRect(0, 0, w, h);
 
   // Subtle vertical sky/ambient weathering gradient
@@ -104,8 +104,8 @@ function makeFacadeTextures(kind, baseHex, trimHex, cols, rows) {
 
       const lit = Math.random() < fl.density;
 
-      // Mirror-smooth dark reflective window glass!
-      rctx.fillStyle = '#161616';
+      // Smooth tinted architectural window glass (no mirror glare!)
+      rctx.fillStyle = '#404040';
       rctx.fillRect(wx, wy, ww, wh);
 
       if (lit) {
@@ -269,10 +269,10 @@ export function createCityMaterialLibrary(preset, windowMaterials) {
       roughnessMap: tex.roughnessMap,
       emissive: new THREE.Color(0xffffff),
       emissiveMap: tex.emissiveMap,
-      emissiveIntensity: preset.windowGlow * (s.kind === 'glass' ? 0.65 : 0.58),
-      roughness: s.kind === 'glass' ? 0.42 : 0.88,
-      metalness: s.kind === 'glass' ? 0.38 : s.kind === 'condo' ? 0.08 : 0.02,
-      envMapIntensity: s.kind === 'glass' ? 0.58 : 0.22
+      emissiveIntensity: preset.windowGlow * (s.kind === 'glass' ? 0.42 : 0.36),
+      roughness: s.kind === 'glass' ? 0.48 : 0.9,
+      metalness: s.kind === 'glass' ? 0.32 : s.kind === 'condo' ? 0.06 : 0.02,
+      envMapIntensity: s.kind === 'glass' ? 0.36 : 0.18
     });
     const neonMat = new THREE.MeshBasicMaterial({ color: s.accent });
     windowMaterials.push(mat);
@@ -284,9 +284,9 @@ export function createCityMaterialLibrary(preset, windowMaterials) {
     map: shopTex.map,
     emissive: new THREE.Color(0xffffff),
     emissiveMap: shopTex.emissiveMap,
-    emissiveIntensity: preset.windowGlow * 0.9,
-    roughness: 0.42,
-    metalness: 0.25
+    emissiveIntensity: preset.windowGlow * 0.42,
+    roughness: 0.52,
+    metalness: 0.18
   });
   windowMaterials.push(storefrontMat);
 
