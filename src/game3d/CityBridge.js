@@ -1,74 +1,211 @@
 import * as THREE from 'three';
 
-export const BRIDGE_X0 = 222;
-export const BRIDGE_X1 = 490;
-export const ISLAND_X1 = 540;
-export const BRIDGE_HALF_W = 11.8;
+export const DECK_HALF_W = 12.6; // 25.2m wide 4-lane elevated highway!
+export const BRIDGE_X0 = 208;
+export const BRIDGE_X1 = 425;
+export const ISLAND_X1 = 450;
 
 /**
- * Returns the exact bridge deck elevation (and longitudinal slope!) at world (x, z).
- * Returns { onBridge: false, y: 0, slope: 0 } when off the bridge/island deck.
+ * Closed elevated Coastal Sky-Bridge Highway loop:
+ * Runs high above Ocean Drive, sweeps dramatically EAST over the Atlantic Ocean
+ * beneath cable-stayed pylons & past the Harbor Lighthouse, then glides back
+ * over South Marina, West Downtown Skyline & Palm Heights back to Start/Finish!
+ * Corner pairs hug the 28m road centerlines so ZERO city buildings ever pierce the deck.
  */
-export function sampleBridgeHeight(x, z) {
-  if (x < BRIDGE_X0 || x > ISLAND_X1) return { onBridge: false, y: 0, slope: 0 };
-  const inBridgeSpan = x <= BRIDGE_X1 && Math.abs(z) <= BRIDGE_HALF_W + 0.5;
-  const inIsland = x > BRIDGE_X1 && Math.abs(z) <= 23.5;
-  if (!inBridgeSpan && !inIsland) return { onBridge: false, y: 0, slope: 0 };
+const CONTROL_PTS = [
+  [208, -280, 9.6],  // 0: START/FINISH above Ocean Drive facing South (+Z)
+  [208, -110, 10.6], // Ocean Drive overpass straight
+  [222, -52, 12.0],  // Smooth east curve entry onto Bay Span
+  [305, -2, 14.2],   // Climbing over beach onto Atlantic Ocean!
+  [412, 34, 15.6],   // High Ocean Span Crest (twin cable-stayed pylons!)
+  [424, 125, 13.8],  // Ocean Viaduct beside Harbor Lighthouse!
+  [412, 224, 12.0],  // South Ocean Viaduct
+  [308, 296, 10.4],  // Sweeping re-entry toward South Marina
+  [218, 312, 9.6],   // South Marina straight
+  [0, 312, 9.5],     // South Expressway elevated deck
+  [-178, 312, 9.8],  // West Port curve entry
+  [-208, 280, 10.6], // West Port sweeping North
+  [-208, 0, 14.0],   // Downtown West Sky-Bridge (twin cable-stayed pylons!)
+  [-208, -280, 10.6],// Palm Heights climbing North-East
+  [-178, -312, 9.8], // North Skyway curve entry
+  [0, -312, 9.5],    // North Skyway elevated straight (cable-stayed pylons!)
+  [178, -312, 9.6]   // Final sweep back onto Ocean Drive Start!
+];
 
-  if (x > BRIDGE_X1) {
-    return { onBridge: true, y: 3.0, slope: 0 };
+let cachedCurve = null;
+let cachedStations = null;
+const STATION_COUNT = 420;
+
+export function getBridgeCurve() {
+  if (cachedCurve) return cachedCurve;
+  const pts = CONTROL_PTS.map(([x, z, y]) => new THREE.Vector3(x, y, z));
+  cachedCurve = new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.28);
+  return cachedCurve;
+}
+
+export function getBridgeStations() {
+  if (cachedStations) return cachedStations;
+  const curve = getBridgeCurve();
+  const list = [];
+  for (let i = 0; i < STATION_COUNT; i++) {
+    const u = i / STATION_COUNT;
+    const p = curve.getPointAt(u);
+    const t = curve.getTangentAt(u).normalize();
+    const hLen = Math.hypot(t.x, t.z) || 1;
+    const tx = t.x / hLen;
+    const tz = t.z / hLen;
+    // Right-hand horizontal perpendicular unit vector
+    const nx = -tz;
+    const nz = tx;
+    list.push({
+      i,
+      u,
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      tx,
+      ty: t.y,
+      tz,
+      nx,
+      nz,
+      yaw: Math.atan2(tx, tz)
+    });
   }
+  cachedStations = list;
+  return cachedStations;
+}
 
-  // Smooth cosine arch from 0m (Ocean Drive) up to +7.0m (center span) -> +3.0m (Harbor Island)
-  const len = BRIDGE_X1 - BRIDGE_X0;
-  const t = (x - BRIDGE_X0) / len;
-  const baseRamp = t * 3.0;
-  const arch = Math.sin(t * Math.PI) * 5.2;
-  const y = Math.max(0, baseRamp + arch);
-
-  const dBase = 3.0 / len;
-  const dArch = (Math.PI / len) * Math.cos(t * Math.PI) * 5.2;
-  return { onBridge: true, y, slope: dBase + dArch };
+export function sampleBridgeStation(idx) {
+  const list = getBridgeStations();
+  const n = list.length;
+  return list[((idx % n) + n) % n];
 }
 
 /**
- * Builds an iconic drivable Miami cable-stayed Suspension Bridge extending East
- * from Ocean Drive (x=222, z=0) across the beach & Atlantic bay to a Harbor Lookout Island!
- * Visible strictly in CITY view; includes 1:1 solid jersey barrier colliders.
+ * Returns evenly spaced checkpoint waypoints around the FULL Sky-Bridge loop,
+ * starting cleanly at the Ocean Drive Start/Finish straight (u = 0).
  */
-export function buildCityBridge(cityGroup, cityColliders, lampBulbMaterials, preset) {
+export function getBridgeWaypoints(count = 12) {
+  const curve = getBridgeCurve();
+  const wps = [];
+  for (let i = 0; i < count; i++) {
+    const p = curve.getPointAt(i / count);
+    wps.push([Number(p.x.toFixed(1)), Number(p.z.toFixed(1)), Number(p.y.toFixed(2))]);
+  }
+  return wps;
+}
+
+/**
+ * Finds the nearest Sky-Bridge station for any world (x, z) coordinate.
+ * Returns exact deck elevation, forward tangent, barrier normal, lateral offset, and slope!
+ */
+export function sampleBridgeHeight(x, z) {
+  const stations = getBridgeStations();
+  let best = stations[0];
+  let bestD2 = Infinity;
+  for (let i = 0; i < stations.length; i++) {
+    const s = stations[i];
+    const dx = x - s.x;
+    const dz = z - s.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      best = s;
+    }
+  }
+  const dx = x - best.x;
+  const dz = z - best.z;
+  const lat = dx * best.nx + dz * best.nz;
+  const onBridge = Math.abs(lat) <= DECK_HALF_W + 2.5;
+  return {
+    onBridge,
+    y: best.y,
+    slope: best.ty,
+    tx: best.tx,
+    tz: best.tz,
+    nx: best.nx,
+    nz: best.nz,
+    lat,
+    idx: best.i,
+    station: best
+  };
+}
+
+/**
+ * 1:1 exact mathematical guardrail collision along the entire curved Sky-Bridge!
+ * Cars can slide smoothly along both barriers at 350+ KM/H with sparks — ZERO falling off,
+ * ZERO corner snags, ZERO invisible ground-building collisions!
+ */
+export function constrainToBridge(state, radius = 1.85, events = {}) {
+  const info = sampleBridgeHeight(state.x, state.z);
+  const limit = DECK_HALF_W - radius - 0.72;
+  if (Math.abs(info.lat) > limit) {
+    const sign = info.lat >= 0 ? 1 : -1;
+    const push = Math.abs(info.lat) - limit;
+    // Inward wall normal pointing toward deck centerline
+    const inX = -sign * info.nx;
+    const inZ = -sign * info.nz;
+    state.x += inX * push;
+    state.z += inZ * push;
+
+    const vn = state.vx * inX + state.vz * inZ;
+    if (vn < 0) {
+      state.vx -= inX * vn * 1.12;
+      state.vz -= inZ * vn * 1.12;
+      state.vx *= 0.88;
+      state.vz *= 0.88;
+      if (events.onHit && Math.abs(vn) > 3.8) {
+        events.onHit(Math.min(1, Math.abs(vn) / 34));
+      }
+    }
+  }
+  return info;
+}
+
+/**
+ * Builds the ENTIRE closed elevated Coastal Cable-Stayed Sky-Bridge Expressway:
+ *  - Seamless 4-lane asphalt deck + concrete underside box girder
+ *  - Left & right jersey barriers + steel handrails + subtle LED guide strips
+ *  - 4 pairs of iconic towering Cable-Stayed Pylons + diagonal steel stay cables
+ *  - Support piers descending straight down into city avenues & ocean waves
+ *  - Overhead highway streetlamps, "BAY SKYBRIDGE" welcome arch,
+ *    Harbor Lighthouse with rotating golden sweep & bobbing bay channel buoys!
+ */
+export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, preset) {
   const group = new THREE.Group();
   cityGroup.add(group);
 
   const deckMat = new THREE.MeshStandardMaterial({
-    color: 0x262932,
-    roughness: 0.86,
-    metalness: 0.06,
-    envMapIntensity: 0.16
+    color: 0x22252e,
+    roughness: 0.88,
+    metalness: 0.05,
+    envMapIntensity: 0.14
   });
   const concreteMat = new THREE.MeshStandardMaterial({
-    color: 0xc8cdd4,
-    roughness: 0.9,
-    metalness: 0.04,
-    envMapIntensity: 0.18
+    color: 0xc2c8d2,
+    roughness: 0.92,
+    metalness: 0.03,
+    envMapIntensity: 0.14
   });
   const barrierMat = new THREE.MeshStandardMaterial({
-    color: 0xadb4be,
-    roughness: 0.88,
-    metalness: 0.05
+    color: 0xaab2be,
+    roughness: 0.9,
+    metalness: 0.04
   });
   const steelMat = new THREE.MeshStandardMaterial({
-    color: 0x2b3240,
-    roughness: 0.52,
-    metalness: 0.55
+    color: 0x28303e,
+    roughness: 0.56,
+    metalness: 0.52
   });
   const cableMat = new THREE.MeshStandardMaterial({
-    color: 0xe6ebf2,
-    roughness: 0.4,
-    metalness: 0.45
+    color: 0xdce3ec,
+    roughness: 0.45,
+    metalness: 0.42
   });
-  const yellowMat = new THREE.MeshBasicMaterial({ color: 0xe6be4c });
-  const whiteMat = new THREE.MeshBasicMaterial({ color: 0xe4e8ef });
+  const yellowMat = new THREE.MeshBasicMaterial({ color: 0xdfb84c });
+  const whiteMat = new THREE.MeshBasicMaterial({ color: 0xdde3ec });
+  const cyanLedMat = new THREE.MeshBasicMaterial({ color: 0x00b4c8 });
+  const pinkLedMat = new THREE.MeshBasicMaterial({ color: 0xc8327c });
   const lampMat = new THREE.MeshStandardMaterial({
     color: 0xffe4b0,
     emissive: 0xffc66d,
@@ -76,260 +213,323 @@ export function buildCityBridge(cityGroup, cityColliders, lampBulbMaterials, pre
   });
   lampBulbMaterials.push(lampMat);
 
-  // 1. Arched roadway deck segments matching sampleBridgeHeight() EXACTLY!
-  const segs = 36;
-  const segLen = (BRIDGE_X1 - BRIDGE_X0) / segs;
-  for (let i = 0; i < segs; i++) {
-    const xA = BRIDGE_X0 + i * segLen;
-    const xB = xA + segLen;
-    const xM = (xA + xB) * 0.5;
-    const yA = sampleBridgeHeight(xA, 0).y;
-    const yB = sampleBridgeHeight(xB, 0).y;
-    const yM = (yA + yB) * 0.5;
-    const dx = xB - xA;
-    const dy = yB - yA;
-    const pitch = Math.atan2(dy, dx);
-    const hyp = Math.hypot(dx, dy) + 0.18;
+  const curve = getBridgeCurve();
+  const segs = 240;
 
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(hyp, 1.35, BRIDGE_HALF_W * 2), deckMat);
-    slab.position.set(xM, yM - 0.67, 0);
-    slab.rotation.z = pitch;
-    slab.receiveShadow = true;
-    group.add(slab);
+  // 1. Continuous lofted 4-lane asphalt deck + concrete girder + jersey barriers + handrails!
+  const deckPos = [];
+  const deckIdx = [];
+  const apronPos = [];
+  const apronIdx = [];
 
-    // Concrete underside apron fascia beam
-    const apron = new THREE.Mesh(new THREE.BoxGeometry(hyp, 0.55, BRIDGE_HALF_W * 2 + 0.9), concreteMat);
-    apron.position.set(xM, yM - 0.85, 0);
-    apron.rotation.z = pitch;
-    group.add(apron);
+  for (let i = 0; i <= segs; i++) {
+    const u = (i % segs) / segs;
+    const p = curve.getPointAt(u);
+    const t = curve.getTangentAt(u).normalize();
+    const hLen = Math.hypot(t.x, t.z) || 1;
+    const nx = -t.z / hLen;
+    const nz = t.x / hLen;
 
-    // Double yellow centerline & dashed edge lane stripes following the arch
-    for (const oz of [-0.36, 0.36]) {
-      const cLine = new THREE.Mesh(new THREE.PlaneGeometry(hyp, 0.24), yellowMat);
-      cLine.rotation.x = -Math.PI / 2;
-      cLine.rotation.y = 0;
-      cLine.rotation.order = 'ZYX';
-      cLine.rotation.z = pitch;
-      cLine.position.set(xM, yM + 0.04, oz);
-      group.add(cLine);
+    const hw = DECK_HALF_W;
+    const lx = p.x - nx * hw;
+    const lz = p.z - nz * hw;
+    const rx = p.x + nx * hw;
+    const rz = p.z + nz * hw;
+
+    deckPos.push(lx, p.y, lz, rx, p.y, rz);
+    apronPos.push(lx - nx * 0.45, p.y - 1.55, lz - nz * 0.45, rx + nx * 0.45, p.y - 1.55, rz + nz * 0.45);
+    if (i < segs) {
+      const a = i * 2;
+      deckIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      apronIdx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
     }
+  }
+
+  const deckGeo = new THREE.BufferGeometry();
+  deckGeo.setAttribute('position', new THREE.Float32BufferAttribute(deckPos, 3));
+  deckGeo.setIndex(deckIdx);
+  deckGeo.computeVertexNormals();
+  const deckMesh = new THREE.Mesh(deckGeo, deckMat);
+  deckMesh.receiveShadow = true;
+  group.add(deckMesh);
+
+  // Side concrete fascia walls & bottom box girder along the entire elevated loop!
+  const girderGeo = new THREE.BufferGeometry();
+  girderGeo.setAttribute('position', new THREE.Float32BufferAttribute(apronPos, 3));
+  girderGeo.setIndex(apronIdx);
+  girderGeo.computeVertexNormals();
+  group.add(new THREE.Mesh(girderGeo, concreteMat));
+
+  // Build crisp side concrete wall strips + lane stripes + barrier blocks via InstancedMesh (ultra-fast 60 FPS!)
+  const dummy = new THREE.Object3D();
+  const wallMats = [];
+  const railMats = [];
+  const fasciaMats = [];
+  const cLineMats = [];
+  const dashMats = [];
+  const cyanMats = [];
+  const pinkMats = [];
+  const pierMats = [];
+  const lampPoleMats = [];
+  const lampBulbMats = [];
+
+  for (let i = 0; i < segs; i++) {
+    const u0 = i / segs;
+    const u1 = ((i + 1) % segs) / segs;
+    const p0 = curve.getPointAt(u0);
+    const p1 = curve.getPointAt(u1);
+    const mx = (p0.x + p1.x) * 0.5;
+    const my = (p0.y + p1.y) * 0.5;
+    const mz = (p0.z + p1.z) * 0.5;
+    const dx = p1.x - p0.x;
+    const dy = p1.y - p0.y;
+    const dz = p1.z - p0.z;
+    const segLen = Math.hypot(dx, dz) + 0.55;
+    const yaw = Math.atan2(dx, dz);
+    const pitch = -Math.atan2(dy, Math.hypot(dx, dz));
+    const hLen = Math.hypot(dx, dz) || 1;
+    const nx = -dz / hLen;
+    const nz = dx / hLen;
+
+    // Double yellow centerline
+    for (const off of [-0.34, 0.34]) {
+      dummy.position.set(mx + nx * off, my + 0.05, mz + nz * off);
+      dummy.rotation.order = 'YXZ';
+      dummy.rotation.set(pitch, yaw, 0);
+      dummy.scale.set(0.24, 0.06, segLen);
+      dummy.updateMatrix();
+      cLineMats.push(dummy.matrix.clone());
+    }
+
+    // Dashed white lane dividers (every other segment)
     if (i % 2 === 0) {
-      for (const lz of [-5.8, 5.8]) {
-        const dash = new THREE.Mesh(new THREE.PlaneGeometry(hyp * 0.72, 0.2), whiteMat);
-        dash.rotation.x = -Math.PI / 2;
-        dash.rotation.order = 'ZYX';
-        dash.rotation.z = pitch;
-        dash.position.set(xM, yM + 0.04, lz);
-        group.add(dash);
+      for (const off of [-6.2, 6.2]) {
+        dummy.position.set(mx + nx * off, my + 0.05, mz + nz * off);
+        dummy.rotation.order = 'YXZ';
+        dummy.rotation.set(pitch, yaw, 0);
+        dummy.scale.set(0.2, 0.06, segLen * 0.65);
+        dummy.updateMatrix();
+        dashMats.push(dummy.matrix.clone());
       }
     }
 
-    // Left & Right concrete jersey barriers + steel top handrails
+    // Left & right jersey barriers, steel handrails, concrete fascia & subtle LED guide rails
     for (const side of [-1, 1]) {
-      const bz = side * (BRIDGE_HALF_W - 0.35);
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(hyp, 1.05, 0.72), barrierMat);
-      wall.position.set(xM, yM + 0.52, bz);
-      wall.rotation.z = pitch;
-      group.add(wall);
+      const bx = mx + nx * side * (DECK_HALF_W - 0.35);
+      const bz = mz + nz * side * (DECK_HALF_W - 0.35);
 
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(hyp, 0.14, 0.16), steelMat);
-      rail.position.set(xM, yM + 1.28, bz);
-      rail.rotation.z = pitch;
-      group.add(rail);
+      dummy.position.set(bx, my + 0.56, bz);
+      dummy.rotation.order = 'YXZ';
+      dummy.rotation.set(pitch, yaw, 0);
+      dummy.scale.set(0.75, 1.12, segLen);
+      dummy.updateMatrix();
+      wallMats.push(dummy.matrix.clone());
+
+      dummy.position.set(bx, my + 1.38, bz);
+      dummy.scale.set(0.18, 0.14, segLen);
+      dummy.updateMatrix();
+      railMats.push(dummy.matrix.clone());
+
+      // Concrete side deck thickness girder
+      dummy.position.set(mx + nx * side * (DECK_HALF_W + 0.15), my - 0.78, mz + nz * side * (DECK_HALF_W + 0.15));
+      dummy.scale.set(0.65, 1.6, segLen);
+      dummy.updateMatrix();
+      fasciaMats.push(dummy.matrix.clone());
+
+      // Restrained colored outer LED edge strip (cool cyan inner / coral magenta outer)
+      dummy.position.set(mx + nx * side * (DECK_HALF_W - 0.78), my + 0.28, mz + nz * side * (DECK_HALF_W - 0.78));
+      dummy.scale.set(0.18, 0.18, segLen);
+      dummy.updateMatrix();
+      if (side < 0) cyanMats.push(dummy.matrix.clone());
+      else pinkMats.push(dummy.matrix.clone());
     }
 
-    // Overhead bridge streetlamps every 4 segments
-    if (i % 4 === 2) {
+    // Concrete cylindrical support piers every 7 segments descending straight into city/ocean!
+    if (i % 7 === 0) {
+      const pierH = my + 6.0;
       for (const side of [-1, 1]) {
-        const lz = side * (BRIDGE_HALF_W - 0.35);
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 7.6, 6), steelMat);
-        pole.position.set(xM, yM + 3.8, lz);
-        group.add(pole);
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 2.2), steelMat);
-        arm.position.set(xM, yM + 7.55, lz - side * 1.0);
-        group.add(arm);
-        const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.18, 1.1), lampMat);
-        bulb.position.set(xM, yM + 7.42, lz - side * 1.9);
-        group.add(bulb);
+        dummy.position.set(mx + nx * side * 7.8, (my - 6.0) * 0.5, mz + nz * side * 7.8);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1.2, pierH, 1.2);
+        dummy.updateMatrix();
+        pierMats.push(dummy.matrix.clone());
+      }
+    }
+
+    // Overhead highway streetlamps every 6 segments
+    if (i % 6 === 3) {
+      for (const side of [-1, 1]) {
+        const lx = mx + nx * side * (DECK_HALF_W - 0.35);
+        const lz = mz + nz * side * (DECK_HALF_W - 0.35);
+        dummy.position.set(lx, my + 4.0, lz);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(0.16, 7.6, 0.16);
+        dummy.updateMatrix();
+        lampPoleMats.push(dummy.matrix.clone());
+
+        dummy.position.set(lx - nx * side * 1.4, my + 7.75, lz - nz * side * 1.4);
+        dummy.scale.set(1.5, 0.22, 0.65);
+        dummy.updateMatrix();
+        lampBulbMats.push(dummy.matrix.clone());
       }
     }
   }
 
-  // 2. Twin Iconic Tapered Concrete Cable-Stayed Pylons + Diagonal Stay Cables!
-  const pylonXs = [322, 412];
-  for (const px of pylonXs) {
-    const py = sampleBridgeHeight(px, 0).y;
-    // Deep water concrete foundation piers plunging below bay surface
+  const addInstanced = (geo, mat, mats) => {
+    const im = new THREE.InstancedMesh(geo, mat, mats.length);
+    mats.forEach((m, idx) => im.setMatrixAt(idx, m));
+    im.instanceMatrix.needsUpdate = true;
+    group.add(im);
+  };
+
+  const unitBox = new THREE.BoxGeometry(1, 1, 1);
+  addInstanced(unitBox, barrierMat, wallMats);
+  addInstanced(unitBox, steelMat, railMats);
+  addInstanced(unitBox, concreteMat, fasciaMats);
+  addInstanced(unitBox, yellowMat, cLineMats);
+  addInstanced(unitBox, whiteMat, dashMats);
+  addInstanced(unitBox, cyanLedMat, cyanMats);
+  addInstanced(unitBox, pinkLedMat, pinkMats);
+  addInstanced(new THREE.CylinderGeometry(1, 1.12, 1, 8), concreteMat, pierMats);
+  addInstanced(new THREE.CylinderGeometry(0.9, 1.1, 1, 6), steelMat, lampPoleMats);
+  addInstanced(unitBox, lampMat, lampBulbMats);
+
+  // 2. Four Iconic Cable-Stayed Pylon Arch Landmarks around the Sky-Bridge loop!
+  const pylonUs = [0.22, 0.34, 0.72, 0.9];
+  const stations = getBridgeStations();
+  for (const u of pylonUs) {
+    const sIdx = Math.floor(u * stations.length) % stations.length;
+    const s = stations[sIdx];
+    const mastH = 44;
+
+    const pGrp = new THREE.Group();
+    pGrp.position.set(s.x, s.y, s.z);
+    pGrp.rotation.y = s.yaw;
+
     for (const side of [-1, 1]) {
-      const pz = side * (BRIDGE_HALF_W + 0.2);
-      const col = new THREE.Mesh(new THREE.BoxGeometry(4.4, py + 10, 2.8), concreteMat);
-      col.position.set(px, (py - 10) * 0.5, pz);
-      group.add(col);
-
-      // Tapered upward architectural pylon tower
-      const mastH = 40;
-      const mast = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.15, 2.2, mastH, 4),
-        concreteMat
-      );
+      const px = side * (DECK_HALF_W + 0.35);
+      // Tapered concrete pylon mast
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 2.15, mastH, 4), concreteMat);
       mast.rotation.y = Math.PI / 4;
-      mast.position.set(px, py + mastH * 0.5, pz);
-      mast.castShadow = true;
-      group.add(mast);
+      mast.position.set(px, mastH * 0.5, 0);
+      pGrp.add(mast);
 
-      // Subtle colored architectural LED vertical strips running up each pylon!
-      const ledCol = side < 0 ? 0x00b8cc : 0xcc2b80;
-      const pylonLed = new THREE.Mesh(
-        new THREE.BoxGeometry(0.28, mastH - 4, 0.28),
-        new THREE.MeshBasicMaterial({ color: ledCol })
-      );
-      pylonLed.position.set(px - 1.25, py + mastH * 0.48, pz);
-      group.add(pylonLed);
+      // Deep foundation pier extending beneath bridge down to ground/ocean
+      const subPier = new THREE.Mesh(new THREE.BoxGeometry(3.2, s.y + 8, 4.4), concreteMat);
+      subPier.position.set(px, -(s.y + 8) * 0.5, 0);
+      pGrp.add(subPier);
 
-      // Subtle warm aviation beacon cap at pylon peak
-      const peakCap = new THREE.Mesh(
-        new THREE.SphereGeometry(0.48, 8, 8),
-        new THREE.MeshBasicMaterial({ color: 0xff3a4c })
-      );
-      peakCap.position.set(px, py + mastH + 0.4, pz);
-      group.add(peakCap);
+      // Subtle vertical accent LED strip along each pylon
+      const pLed = new THREE.Mesh(new THREE.BoxGeometry(0.32, mastH - 4, 0.32), side < 0 ? cyanLedMat : pinkLedMat);
+      pLed.position.set(px - side * 1.1, mastH * 0.48, 0);
+      pGrp.add(pLed);
 
-      // Fan of 6 crisp steel stay cables descending left & right to the deck edge!
+      // Aviation beacon peak cap
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff3a4c }));
+      cap.position.set(px, mastH + 0.4, 0);
+      pGrp.add(cap);
+
+      // Fan of diagonal steel stay cables down to both front & back bridge deck!
       for (const dir of [-1, 1]) {
         for (let ci = 1; ci <= 5; ci++) {
-          const anchorX = px + dir * (ci * 11.5);
-          if (anchorX < BRIDGE_X0 + 8 || anchorX > BRIDGE_X1 - 8) continue;
-          const anchorY = sampleBridgeHeight(anchorX, 0).y + 0.8;
-          const topX = px;
-          const topY = py + mastH - 2.0 - (5 - ci) * 2.6;
-          const dx = anchorX - topX;
-          const dy = anchorY - topY;
-          const len = Math.hypot(dx, dy);
-          const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, len, 5), cableMat);
-          cable.position.set((topX + anchorX) * 0.5, (topY + anchorY) * 0.5, pz);
-          cable.rotation.z = -Math.atan2(dx, dy);
-          group.add(cable);
+          const zAnchor = dir * (ci * 11.5);
+          const topY = mastH - 2.0 - (5 - ci) * 2.8;
+          const dy = 0.8 - topY;
+          const dz = zAnchor;
+          const cLen = Math.hypot(dy, dz);
+          const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, cLen, 5), cableMat);
+          cable.position.set(px, (topY + 0.8) * 0.5, zAnchor * 0.5);
+          cable.rotation.x = Math.atan2(dz, -dy);
+          pGrp.add(cable);
         }
       }
     }
 
-    // Crossbeam portal connecting twin pylon masts high above the traffic lane
-    const cross = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.4, BRIDGE_HALF_W * 2 + 1.4), concreteMat);
-    cross.position.set(px, py + 24, 0);
-    group.add(cross);
+    // Overhead portal crossbeam connecting twin pylons high above traffic
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(DECK_HALF_W * 2 + 2.2, 2.4, 2.4), concreteMat);
+    cross.position.set(0, 26, 0);
+    pGrp.add(cross);
+    group.add(pGrp);
   }
 
-  // 3. Support concrete columns beneath approach & bay spans
-  for (let x = 258; x <= 478; x += 36) {
-    if (pylonXs.some((px) => Math.abs(px - x) < 16)) continue;
-    const y = sampleBridgeHeight(x, 0).y;
-    for (const side of [-1, 1]) {
-      const pier = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.35, y + 8, 8), concreteMat);
-      pier.position.set(x, (y - 8) * 0.5, side * 8.2);
-      group.add(pier);
-    }
-  }
+  // 3. "BAY SKYBRIDGE" Welcome Arch framing the Start/Finish straight!
+  const s0 = stations[12];
+  const archCanvas = document.createElement('canvas');
+  archCanvas.width = 512;
+  archCanvas.height = 80;
+  const actx = archCanvas.getContext('2d');
+  actx.fillStyle = '#0d1220';
+  actx.fillRect(0, 0, 512, 80);
+  actx.fillStyle = '#00d2e6';
+  actx.fillRect(0, 0, 512, 6);
+  actx.fillRect(0, 74, 512, 6);
+  actx.fillStyle = '#f2f6ff';
+  actx.font = '900 32px system-ui, sans-serif';
+  actx.textAlign = 'center';
+  actx.textBaseline = 'middle';
+  actx.fillText('»  BAY SKYBRIDGE  ·  PALM 305  »', 256, 40);
+  const archTex = new THREE.CanvasTexture(archCanvas);
+  archTex.colorSpace = THREE.SRGBColorSpace;
 
-  // 4. Scenic Harbor Lookout Turnaround Island at the East end (x=490..540, z=-24..24)!
-  const islandDeck = new THREE.Mesh(new THREE.BoxGeometry(ISLAND_X1 - BRIDGE_X1, 11, 48), concreteMat);
-  islandDeck.position.set((BRIDGE_X1 + ISLAND_X1) * 0.5, 3.0 - 5.5, 0);
-  islandDeck.receiveShadow = true;
-  group.add(islandDeck);
-
-  const islandTop = new THREE.Mesh(new THREE.BoxGeometry(ISLAND_X1 - BRIDGE_X1 - 2, 0.24, 46), deckMat);
-  islandTop.position.set((BRIDGE_X1 + ISLAND_X1) * 0.5, 3.0, 0);
-  islandTop.receiveShadow = true;
-  group.add(islandTop);
-
-  // Island perimeter jersey walls (east, north, south)
-  const eastWall = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.25, 48), barrierMat);
-  eastWall.position.set(ISLAND_X1 - 0.45, 3.62, 0);
-  group.add(eastWall);
-  for (const side of [-1, 1]) {
-    const sideWall = new THREE.Mesh(new THREE.BoxGeometry(ISLAND_X1 - BRIDGE_X1, 1.25, 0.9), barrierMat);
-    sideWall.position.set((BRIDGE_X1 + ISLAND_X1) * 0.5, 3.62, side * 23.55);
-    group.add(sideWall);
-    // Short wing walls closing gap between bridge edge & island side walls
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.25, 12.2), barrierMat);
-    wing.position.set(BRIDGE_X1, 3.62, side * 17.6);
-    group.add(wing);
-  }
-
-  // 5. Iconic "BAY BRIDGE" Overhead Entry Welcome Arch right at x = 225!
-  const makeArchBannerTex = (label, accent) => {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 80;
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = '#0d1220';
-    ctx.fillRect(0, 0, 512, 80);
-    ctx.fillStyle = accent;
-    ctx.fillRect(0, 0, 512, 6);
-    ctx.fillRect(0, 74, 512, 6);
-    ctx.fillStyle = '#f2f6ff';
-    ctx.font = '900 32px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, 256, 40);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  };
   const entryArch = new THREE.Group();
-  entryArch.position.set(BRIDGE_X0 + 3.5, sampleBridgeHeight(BRIDGE_X0 + 3.5, 0).y, 0);
+  entryArch.position.set(s0.x, s0.y, s0.z);
+  entryArch.rotation.y = s0.yaw;
   for (const side of [-1, 1]) {
-    const ep = new THREE.Mesh(new THREE.BoxGeometry(0.95, 10.5, 0.95), steelMat);
-    ep.position.set(0, 5.25, side * (BRIDGE_HALF_W + 0.35));
+    const ep = new THREE.Mesh(new THREE.BoxGeometry(1.0, 10.6, 1.0), steelMat);
+    ep.position.set(side * (DECK_HALF_W + 0.35), 5.3, 0);
     entryArch.add(ep);
   }
-  const eBeam = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.95, BRIDGE_HALF_W * 2 + 1.8), steelMat);
-  eBeam.position.set(0, 10.3, 0);
+  const eBeam = new THREE.Mesh(new THREE.BoxGeometry(DECK_HALF_W * 2 + 1.8, 1.0, 1.0), steelMat);
+  eBeam.position.set(0, 10.4, 0);
   entryArch.add(eBeam);
   const eSign = new THREE.Mesh(
-    new THREE.BoxGeometry(0.42, 1.9, 14.5),
-    new THREE.MeshBasicMaterial({ map: makeArchBannerTex('»  BAY BRIDGE  ·  HARBOR LOOP  »', '#00d2e6') })
+    new THREE.BoxGeometry(16, 2.0, 0.45),
+    new THREE.MeshBasicMaterial({ map: archTex })
   );
   eSign.position.set(0, 9.1, 0);
   entryArch.add(eSign);
   group.add(entryArch);
 
-  // 6. East Harbor Cliffside Lighthouse Tower + Rotating Golden Sweep Beam!
+  // 4. Offshore Harbor Lighthouse Tower overlooking the East Ocean Viaduct!
   const lhGroup = new THREE.Group();
-  lhGroup.position.set(ISLAND_X1 - 0.8, 3.0, 0);
-  const lhBase = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.7, 5.0, 12), concreteMat);
-  lhBase.position.y = 2.5;
+  lhGroup.position.set(464, 0, 125);
+  const lhRock = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 11.5, 7.0, 12), concreteMat);
+  lhRock.position.y = 2.0;
+  lhGroup.add(lhRock);
+  const lhBase = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.2, 10.0, 12), concreteMat);
+  lhBase.position.y = 10.0;
   lhGroup.add(lhBase);
   const lhStripe = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.82, 2.2, 4.4, 12),
+    new THREE.CylinderGeometry(2.15, 2.6, 6.5, 12),
     new THREE.MeshStandardMaterial({ color: 0xcc3348, roughness: 0.72 })
   );
-  lhStripe.position.y = 7.2;
+  lhStripe.position.y = 18.2;
   lhGroup.add(lhStripe);
-  const lhTop = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.82, 4.2, 12), concreteMat);
-  lhTop.position.y = 11.5;
+  const lhTop = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.15, 6.0, 12), concreteMat);
+  lhTop.position.y = 24.4;
   lhGroup.add(lhTop);
   const lhCap = new THREE.Mesh(
-    new THREE.ConeGeometry(1.9, 2.2, 12),
+    new THREE.ConeGeometry(2.3, 2.8, 12),
     new THREE.MeshStandardMaterial({ color: 0x1b2230, metalness: 0.6, roughness: 0.4 })
   );
-  lhCap.position.y = 16.0;
+  lhCap.position.y = 30.2;
   lhGroup.add(lhCap);
   const lhLantern = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.15, 1.15, 1.4, 10),
+    new THREE.CylinderGeometry(1.35, 1.35, 1.8, 10),
     new THREE.MeshBasicMaterial({ color: 0xffe4a0 })
   );
-  lhLantern.position.y = 14.3;
+  lhLantern.position.y = 28.0;
   lhGroup.add(lhLantern);
 
   const lighthouseBeam = new THREE.Group();
-  lighthouseBeam.position.y = 14.3;
-  const beamConeGeo = new THREE.ConeGeometry(5.5, 58, 12, 1, true);
-  beamConeGeo.translate(0, -29, 0);
+  lighthouseBeam.position.y = 28.0;
+  const beamConeGeo = new THREE.ConeGeometry(7.0, 72, 12, 1, true);
+  beamConeGeo.translate(0, -36, 0);
   beamConeGeo.rotateZ(Math.PI / 2);
   const beamMat = new THREE.MeshBasicMaterial({
     color: 0xffe6a3,
     transparent: true,
-    opacity: 0.14,
+    opacity: 0.13,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide
@@ -341,63 +541,36 @@ export function buildCityBridge(cityGroup, cityColliders, lampBulbMaterials, pre
   lhGroup.add(lighthouseBeam);
   group.add(lhGroup);
 
-  // Subtle Harbor Island outer turnaround apex rumble curb arc!
-  const kerbColors = [0xd6283e, 0xe8edf2];
-  for (let ki = 0; ki < 10; ki++) {
-    const a = -Math.PI * 0.42 + (ki / 9) * (Math.PI * 0.84);
-    const kx = 516 + Math.cos(a) * 19.5;
-    const kz = Math.sin(a) * 19.5;
-    const kerb = new THREE.Mesh(
-      new THREE.BoxGeometry(1.2, 0.28, 3.8),
-      new THREE.MeshBasicMaterial({ color: kerbColors[ki % 2] })
-    );
-    kerb.position.set(kx, 3.16, kz);
-    kerb.rotation.y = -a;
-    group.add(kerb);
-  }
-
-  // 7. Bobbing Atlantic Channel Marker Buoys flanking the bridge!
+  // 5. Bobbing Atlantic Channel Marker Buoys flanking the East Ocean Viaduct!
   const buoys = [];
   const buoySpots = [
-    [300, -28, 0xe03248],
-    [390, -28, 0x22c46c],
-    [460, -28, 0xe03248],
-    [300, 28, 0x22c46c],
-    [390, 28, 0xe03248],
-    [460, 28, 0x22c46c]
+    [452, 20, 0xe03248],
+    [456, 75, 0x22c46c],
+    [456, 175, 0xe03248],
+    [450, 232, 0x22c46c],
+    [365, -24, 0x22c46c],
+    [365, 290, 0xe03248]
   ];
   for (let i = 0; i < buoySpots.length; i++) {
     const [bx, bz, col] = buoySpots[i];
     const bg = new THREE.Group();
     bg.position.set(bx, 0.1, bz);
     const hull = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.0, 1.35, 2.2, 8),
+      new THREE.CylinderGeometry(1.1, 1.45, 2.5, 8),
       new THREE.MeshStandardMaterial({ color: col, roughness: 0.65 })
     );
-    hull.position.y = 0.6;
+    hull.position.y = 0.7;
     bg.add(hull);
     const topLight = new THREE.Mesh(
-      new THREE.SphereGeometry(0.32, 6, 6),
+      new THREE.SphereGeometry(0.35, 6, 6),
       new THREE.MeshBasicMaterial({ color: col })
     );
-    topLight.position.y = 2.05;
+    topLight.position.y = 2.25;
     bg.add(topLight);
-    bg.userData.phase = i * 1.1;
+    bg.userData.phase = i * 1.15;
     group.add(bg);
     buoys.push(bg);
   }
-
-  // 8. Exact 1:1 solid jersey barrier colliders so cars NEVER fall into the bay!
-  cityColliders.push(
-    { minX: BRIDGE_X0, maxX: BRIDGE_X1, minZ: BRIDGE_HALF_W - 0.2, maxZ: BRIDGE_HALF_W + 1.4 },
-    { minX: BRIDGE_X0, maxX: BRIDGE_X1, minZ: -BRIDGE_HALF_W - 1.4, maxZ: -BRIDGE_HALF_W + 0.2 },
-    // Island outer walls
-    { minX: ISLAND_X1 - 1.2, maxX: ISLAND_X1 + 1.2, minZ: -24.5, maxZ: 24.5 },
-    { minX: BRIDGE_X1, maxX: ISLAND_X1, minZ: 23.0, maxZ: 24.8 },
-    { minX: BRIDGE_X1, maxX: ISLAND_X1, minZ: -24.8, maxZ: -23.0 },
-    { minX: BRIDGE_X1 - 0.9, maxX: BRIDGE_X1 + 0.9, minZ: BRIDGE_HALF_W, maxZ: 24.0 },
-    { minX: BRIDGE_X1 - 0.9, maxX: BRIDGE_X1 + 0.9, minZ: -24.0, maxZ: -BRIDGE_HALF_W }
-  );
 
   return { group, lighthouseBeam, buoys };
 }
