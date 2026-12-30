@@ -289,6 +289,25 @@ export const CARS = [
     style: 'jesko',
     stats: { maxSpeed: 645, accel: 635, handling: 3.36, drift: 64, grip: 76, boostPower: 1.72 },
     ratings: { speed: 100, accel: 100, drift: 88, grip: 96 }
+  },
+  {
+    id: 'cyber-wedge',
+    price: 0,
+    name: 'CYBER WEDGE',
+    shortName: 'CYBER WEDGE',
+    tagline: 'Neon Prototype · Custom Aero',
+    origin: 'CUSTOM',
+    engine: 'ELECTRIC AWD · 1,100 HP',
+    drivetrain: 'AWD',
+    zeroTo100: '2.3s',
+    primaryColor: 0x1e222b,
+    secondaryColor: 0x0a0d14,
+    accentColor: 0xff2ea6,
+    glowColor: '#00f0ff',
+    pitchMult: 1.38,
+    style: 'cyber',
+    stats: { maxSpeed: 605, accel: 625, handling: 3.34, drift: 66, grip: 72, boostPower: 1.66 },
+    ratings: { speed: 96, accel: 99, drift: 86, grip: 92 }
   }
 ];
 
