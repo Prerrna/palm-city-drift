@@ -178,12 +178,13 @@ function getMetallicFlakeRoughness() {
   c.width = 128;
   c.height = 128;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#181818';
+  // Base near 0.85 so roughnessMap adds subtle flake texture without collapsing roughness to 0!
+  ctx.fillStyle = '#d4d4d4';
   ctx.fillRect(0, 0, 128, 128);
   for (let i = 0; i < 900; i++) {
     const x = (i * 53) % 128;
     const y = (i * 97) % 128;
-    const v = 14 + ((i * 29) % 24);
+    const v = 192 + ((i * 29) % 44);
     ctx.fillStyle = `rgb(${v},${v},${v})`;
     ctx.fillRect(x, y, 2, 2);
   }
@@ -312,9 +313,9 @@ function createWheel(radius, width, rimColor = 0xe2e9f2, side = 1, caliperColor 
   // Deep-dish stepped forged alloy barrel via LatheGeometry
   const barrelMat = new THREE.MeshStandardMaterial({
     color: rimColor,
-    metalness: 0.94,
-    roughness: rimColor === 0xffffff ? 0.06 : 0.16,
-    envMapIntensity: 1.6,
+    metalness: 0.88,
+    roughness: rimColor === 0xffffff ? 0.16 : 0.24,
+    envMapIntensity: 0.72,
     side: THREE.DoubleSide
   });
   const barrelPts = [
@@ -375,10 +376,10 @@ function createWheel(radius, width, rimColor = 0xe2e9f2, side = 1, caliperColor 
   // 10 crisp RADIAL forged split Y-spokes (rotation.x = a points outward from hub!)
   const spokeMat = new THREE.MeshPhysicalMaterial({
     color: rimColor,
-    metalness: 0.95,
-    roughness: 0.13,
-    clearcoat: 1.0,
-    envMapIntensity: 1.7
+    metalness: 0.88,
+    roughness: 0.22,
+    clearcoat: 0.45,
+    envMapIntensity: 0.72
   });
   const spokeLen = rRim * 0.8;
   const spokeMidR = radius * 0.4;
@@ -781,42 +782,42 @@ export function buildCarModel3D(carDef, options = {}) {
   const paintMat = options.isPlayer
     ? new THREE.MeshPhysicalMaterial({
       color: carDef.primaryColor,
-      metalness: isLight && finishOpt.id === 'metallic' ? 0.34 : finishOpt.metalness,
+      metalness: isLight && finishOpt.id === 'metallic' ? 0.28 : finishOpt.metalness,
       roughness: finishOpt.roughness,
       roughnessMap: isMatte ? null : getMetallicFlakeRoughness(),
       clearcoat: finishOpt.clearcoat,
       clearcoatRoughness: finishOpt.ccRough,
-      reflectivity: isMatte ? 0.2 : 1.0,
+      reflectivity: isMatte ? 0.15 : 0.55,
       envMapIntensity: finishOpt.env,
       side: THREE.DoubleSide
     })
     : new THREE.MeshStandardMaterial({
       color: carDef.primaryColor,
-      metalness: isLight ? 0.34 : 0.72,
-      roughness: 0.18,
-      envMapIntensity: 1.5,
+      metalness: isLight ? 0.28 : 0.55,
+      roughness: 0.30,
+      envMapIntensity: 0.62,
       side: THREE.DoubleSide
     });
   const secMat = new THREE.MeshStandardMaterial({
     color: carDef.secondaryColor,
-    metalness: 0.72,
-    roughness: 0.2,
-    envMapIntensity: 1.35
+    metalness: 0.58,
+    roughness: 0.32,
+    envMapIntensity: 0.60
   });
   const carbonMat = new THREE.MeshStandardMaterial({
     map: getCarbonTexture(),
     color: 0x677287,
-    roughness: 0.24,
-    metalness: 0.65,
-    envMapIntensity: 1.4
+    roughness: 0.36,
+    metalness: 0.52,
+    envMapIntensity: 0.62
   });
   const glassMat = new THREE.MeshStandardMaterial({
     color: tintOpt.color,
-    metalness: 0.92,
-    roughness: 0.05,
+    metalness: 0.72,
+    roughness: 0.14,
     transparent: true,
     opacity: Math.max(0.62, Math.min(0.84, tintOpt.opacity)),
-    envMapIntensity: 1.75
+    envMapIntensity: 0.68
   });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x0b0d12, roughness: 0.85, metalness: 0.25 });
 
@@ -899,7 +900,20 @@ export function buildCarModel3D(carDef, options = {}) {
     bodyTilt.add(inlet);
   }
 
-  // 5. Aggressive track-weapon carbon aero: splitter winglets, side skirts, 5-fin diffuser & F1 rain light!
+  // 5. Aggressive track-weapon carbon aero + gleaming PBR chrome front & rear bumper trim!
+  const chromeMat = new THREE.MeshStandardMaterial({
+    color: 0xd8e0ea,
+    metalness: 0.90,
+    roughness: 0.20,
+    envMapIntensity: 0.68
+  });
+  const frontChrome = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.68, 0.045, 0.08), chromeMat);
+  frontChrome.position.set(0, 0.25, halfLen + 0.01);
+  bodyTilt.add(frontChrome);
+  const rearChrome = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.7, 0.042, 0.07), chromeMat);
+  rearChrome.position.set(0, 0.39, -halfLen - 0.02);
+  bodyTilt.add(rearChrome);
+
   const splitter = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.78, 0.055, 0.46), carbonMat);
   splitter.position.set(0, 0.19, halfLen - 0.18);
   bodyTilt.add(splitter);
