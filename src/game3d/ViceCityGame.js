@@ -574,7 +574,7 @@ export class ViceCityGame {
       this.blueZone.rim.visible = false;
       this.setRivalsVisible(false);
     }
-    this.playerState.y = 0;
+    this.playerState.y = this.isFullBridgeActive() ? sampleBridgeHeight(this.playerState.x, this.playerState.z).y : 0;
     this.playerState.vy = 0;
     this.playerState.airTime = 0;
     this.playerState.vx = 0;
