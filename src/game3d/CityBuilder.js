@@ -8,6 +8,7 @@ import {
 } from './RealCityBuildings.js';
 import { makePBRAsphaltMaps, getFeatheredPalmTexture } from './PostFX2026.js';
 import { buildCityBridge } from './CityBridge.js';
+import { buildBridgeWorld, updateBridgeWorld } from './BridgeWorld.js';
 import { buildInstancedStreetLife, buildWetRoadReflector } from './StreetCinemaFX.js';
 
 let cachedFrondGeo = null;
@@ -268,7 +269,9 @@ export class CityBuilder {
     const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 20), skyMat);
     scene.add(skyDome);
 
-    // 3. Base city concrete ground & sandy Ocean Beach
+    // 3. Flat Biome Ground & Sandy Ocean Beach (hidden in pure Open-Ocean Bridge View!)
+    const legacyGroundGroup = new THREE.Group();
+    scene.add(legacyGroundGroup);
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(1600, 1600),
       new THREE.MeshStandardMaterial({ color: 0x3a3b42, roughness: 0.95 })
@@ -276,7 +279,7 @@ export class CityBuilder {
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(-200, -0.08, 0);
     ground.receiveShadow = true;
-    scene.add(ground);
+    legacyGroundGroup.add(ground);
 
     const beachGroup = new THREE.Group();
     scene.add(beachGroup);
@@ -369,14 +372,14 @@ export class CityBuilder {
       road.rotation.x = -Math.PI / 2;
       road.position.set(rx, 0.01, 0);
       road.receiveShadow = true;
-      scene.add(road);
+      legacyGroundGroup.add(road);
 
       // Double yellow centerline
       for (const ox of [-0.45, 0.45]) {
         const line = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 920), yellowLineMat);
         line.rotation.x = -Math.PI / 2;
         line.position.set(rx + ox, 0.03, 0);
-        scene.add(line);
+        legacyGroundGroup.add(line);
       }
 
       // Dashed white lane dividers
@@ -385,7 +388,7 @@ export class CityBuilder {
           const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 6.5), whiteLineMat);
           dash.rotation.x = -Math.PI / 2;
           dash.position.set(rx + lx, 0.03, z);
-          scene.add(dash);
+          legacyGroundGroup.add(dash);
         }
       }
     }
@@ -398,13 +401,13 @@ export class CityBuilder {
       road.rotation.x = -Math.PI / 2;
       road.position.set(cx, 0.02, rz);
       road.receiveShadow = true;
-      scene.add(road);
+      legacyGroundGroup.add(road);
 
       for (const oz of [-0.45, 0.45]) {
         const line = new THREE.Mesh(new THREE.PlaneGeometry(span, 0.28), yellowLineMat);
         line.rotation.x = -Math.PI / 2;
         line.position.set(cx, 0.04, rz + oz);
-        scene.add(line);
+        legacyGroundGroup.add(line);
       }
 
       for (let x = -300; x <= 200; x += 18) {
@@ -412,7 +415,7 @@ export class CityBuilder {
           const dash = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 0.22), whiteLineMat);
           dash.rotation.x = -Math.PI / 2;
           dash.position.set(x, 0.04, rz + lz);
-          scene.add(dash);
+          legacyGroundGroup.add(dash);
         }
       }
     }
@@ -581,10 +584,22 @@ export class CityBuilder {
     westCurb.position.set(OCEAN_X - 45.8, 0.14, 0);
     cityGroup.add(westCurb);
 
-    // Iconic drivable Miami Cable-Stayed Bay Bridge + GPU-instanced stalls, string lights & wet-road planar reflection!
-    const bridgeFX = buildCityBridge(cityGroup, cityColliders, lampBulbMaterials, preset);
+    // Dedicated clean Open-Ocean Coastal Bridge World + Elevated Cable-Stayed Sky-Bridge!
+    const bridgeGroup = new THREE.Group();
+    scene.add(bridgeGroup);
+    const bridgeFX = buildCityBridge(bridgeGroup, cityColliders, lampBulbMaterials, preset);
+    const bridgeWorld = buildBridgeWorld(scene, preset, windowMaterials);
+
+    // Legacy ground-level props stay inside cityGroup (hidden in clean Bridge View!)
     buildInstancedStreetLife(cityGroup, OCEAN_X);
     const wetReflector = buildWetRoadReflector(cityGroup);
+
+    // Default startup view = pure clean Open-Ocean Bridge View (zero cluttered city boxes underneath!)
+    legacyGroundGroup.visible = false;
+    cityGroup.visible = false;
+    beachGroup.visible = false;
+    bridgeGroup.visible = true;
+    bridgeWorld.group.visible = true;
 
     // Overhead avenue billboards (inside cityGroup!)
     const billboardSpecs = [
@@ -692,6 +707,9 @@ export class CityBuilder {
       groundMat: ground.material,
       beachGroup,
       cityGroup,
+      legacyGroundGroup,
+      bridgeGroup,
+      bridgeWorld,
       bridgeFX,
       wetReflector,
       neonPools,
@@ -824,6 +842,12 @@ export class CityBuilder {
     world.waterUniforms.deepColor.value.setHex(p.waterDeep);
     world.waterUniforms.sunColor.value.setHex(p.sunColor);
     world.waterUniforms.sunDir.value.copy(p.sunDir);
+    if (world.bridgeWorld?.bayWaterUniforms) {
+      world.bridgeWorld.bayWaterUniforms.waterColor.value.setHex(p.waterColor);
+      world.bridgeWorld.bayWaterUniforms.deepColor.value.setHex(p.waterDeep);
+      world.bridgeWorld.bayWaterUniforms.sunColor.value.setHex(p.sunColor);
+      world.bridgeWorld.bayWaterUniforms.sunDir.value.copy(p.sunDir);
+    }
 
     world.ambientLight.color.setHex(p.ambientColor);
     world.ambientLight.intensity = p.ambientIntensity;
@@ -871,17 +895,9 @@ export class CityBuilder {
       world.beaconMat.color.setHex(pulseOn ? 0xff1e3c : 0x3b0812);
     }
 
-    // Rotate Harbor Lookout Lighthouse golden sweep & gently bob Atlantic channel buoys!
-    if (world.bridgeFX) {
-      if (world.bridgeFX.lighthouseBeam) {
-        world.bridgeFX.lighthouseBeam.rotation.y = timeSec * 0.85;
-      }
-      if (world.bridgeFX.buoys) {
-        for (const b of world.bridgeFX.buoys) {
-          b.position.y = 0.05 + Math.sin(timeSec * 1.9 + b.userData.phase) * 0.22;
-          b.rotation.z = Math.sin(timeSec * 1.4 + b.userData.phase) * 0.09;
-        }
-      }
+    // Animate clean Open-Ocean Bridge World (bay waves, lighthouse sweep, sailboats, ferries & buoys!)
+    if (world.bridgeWorld) {
+      updateBridgeWorld(world.bridgeWorld, timeSec, dt);
     }
   }
 }
