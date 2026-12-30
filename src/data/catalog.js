@@ -19,6 +19,7 @@ export const ACCESSORY_OPTIONS = {
     { id: 'pearl', label: 'PEARL', metalness: 0.45, roughness: 0.24, clearcoat: 0.65, ccRough: 0.14, env: 0.75, price: 1400 }
   ],
   calipers: [
+    { id: 'factory', label: 'FACTORY', color: null, price: 0 },
     { id: 'red', label: 'RED', color: 0xff2238, price: 0 },
     { id: 'yellow', label: 'YELLOW', color: 0xffcf00, price: 400 },
     { id: 'cyan', label: 'CYAN', color: 0x00e5ff, price: 500 },
@@ -28,12 +29,10 @@ export const ACCESSORY_OPTIONS = {
   ],
   spoilers: [
     { id: 'stock', label: 'STOCK', price: 0 },
-    { id: 'none', label: 'NONE', price: 0 },
-    { id: 'ducktail', label: 'DUCKTAIL', price: 600 },
-    { id: 'gt', label: 'GT CARBON', price: 1200 },
-    { id: 'swan', label: 'SWAN-NECK', price: 2000 }
+    { id: 'none', label: 'NONE', price: 0 }
   ],
   rims: [
+    { id: 'factory', label: 'FACTORY', color: null, price: 0 },
     { id: 'silver', label: 'SILVER', color: 0xd4dbe6, price: 0 },
     { id: 'black', label: 'BLACK', color: 0x181b22, price: 400 },
     { id: 'gold', label: 'GOLD BBS', color: 0xd9a841, price: 900 },
@@ -48,12 +47,6 @@ export const ACCESSORY_OPTIONS = {
     { id: 'lime', label: 'LIME', color: 0x39ff14, price: 800 },
     { id: 'red', label: 'RED', color: 0xff1e42, price: 800 },
     { id: 'purple', label: 'PURPLE', color: 0x9b5de5, price: 800 }
-  ],
-  tint: [
-    { id: 'clear', label: 'CLEAR', opacity: 0.42, color: 0x2a4564, price: 0 },
-    { id: 'light', label: 'LIGHT', opacity: 0.68, color: 0x152538, price: 300 },
-    { id: 'dark', label: 'DARK', opacity: 0.88, color: 0x0a111c, price: 600 },
-    { id: 'limo', label: 'LIMO', opacity: 0.98, color: 0x04060b, price: 900 }
   ],
   headlights: [
     { id: 'white', label: 'LED WHITE', color: 0xffffff, price: 0 },
@@ -77,25 +70,18 @@ export const ACCESSORY_OPTIONS = {
 export const SPECIAL_PERKS = [
   { id: 'twin_nos', name: 'TWIN NOS TANK', desc: '+45% Nitro duration & faster charge', price: 1800, icon: '⚡' },
   { id: 'drift_pro', name: 'DRIFT PRO TIRES', desc: '+35% Drift score & cash payout', price: 1500, icon: '💨' },
-  { id: 'jammer', name: 'POLICE JAMMER', desc: 'Escape police pursuits 2× faster', price: 3000, icon: '📡' },
   { id: 'armor', name: 'ARMOR CHASSIS', desc: 'Minimal slowdown on crashes/bumps', price: 2200, icon: '🛡' },
   { id: 'cash_magnet', name: 'BOUNTY BOOST', desc: '+50% Cash & REP from everything', price: 2800, icon: '💰' }
 ];
 
-export const WIDEBODY_PRICE = 2400;
-export const SCOOP_PRICE = 900;
-
 export const DEFAULT_CUSTOM = {
   paintFinish: 'metallic',
-  calipers: 'red',
+  calipers: 'factory',
   spoiler: 'stock',
-  rims: 'silver',
+  rims: 'factory',
   underglow: 'off',
-  tint: 'clear',
   headlights: 'white',
   flames: 'blue',
-  widebody: false,
-  roofScoop: false,
   tune: 'stock'
 };
 
@@ -119,6 +105,7 @@ export const CARS = [
     pitchMult: 1.24,
     style: 'redwing',
     supportsPaint: true,
+    supportsSpoilerToggle: false,
     stats: { maxSpeed: 615, accel: 628, handling: 3.50, drift: 62, grip: 78, boostPower: 1.68 },
     ratings: { speed: 98, accel: 99, drift: 84, grip: 100 }
   },
@@ -139,6 +126,7 @@ export const CARS = [
     pitchMult: 1.38,
     style: 'cyber',
     supportsPaint: false,
+    supportsSpoilerToggle: true,
     stats: { maxSpeed: 605, accel: 625, handling: 3.34, drift: 66, grip: 72, boostPower: 1.66 },
     ratings: { speed: 96, accel: 99, drift: 86, grip: 92 }
   }
