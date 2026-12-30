@@ -68,11 +68,11 @@ function normalizeAngle(a) {
 }
 
 function getDistrict(x, z) {
-  if (x > OCEAN_X - 18) return 'OCEAN BEACH';
-  if (x > 130) return 'OCEAN DRIVE';
-  if (z < -210) return 'PALM HEIGHTS';
-  if (z > 210) return 'MARINA BAY';
-  return 'DOWNTOWN PALM';
+  if (x > 260) return 'ARABIAN SEA SPAN';
+  if (x > 130) return 'BANDRA APPROACH';
+  if (z < -210) return 'BANDRA RECLAMATION';
+  if (z > 210) return 'WORLI SEA FACE';
+  return 'WEST CABLE SPAN';
 }
 
 export class ViceCityGame {
