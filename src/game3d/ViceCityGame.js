@@ -46,7 +46,6 @@ import { buildVolumetricHeadlightBeams, getWispySmokeTexture } from './StreetCin
 import { buildPoliceCar, buildSpeedTraps, buildRainSystem, updateRainSystem } from './NFSFeatures.js';
 import {
   buildBlueZone,
-  spawnAirdropMesh,
   buildPowerUps,
   spawnEmpWave
 } from './CrossGameFX.js';
@@ -296,11 +295,9 @@ export class ViceCityGame {
     this.checkpointBeacon.visible = false;
     this.scene.add(this.checkpointBeacon);
 
-    // ─── Cross-Game Fusion: PUBG Blue Zone, Airdrops, Power-Ups, EMP & Combo ───
+    // ─── Cross-Game Fusion: PUBG Blue Zone, Power-Ups, EMP & Combo ───
     this.blueZone = buildBlueZone(this.scene);
     this.powerUps = buildPowerUps(this.scene);
-    this.airdrops = [];
-    this.airdropTimer = 10;
     this.empWaves = [];
     this.stuntCombo = 1;
     this.stuntComboTimer = 0;
@@ -557,7 +554,6 @@ export class ViceCityGame {
       this.blueZone.targetRadius = 90;
       this.blueZone.mesh.visible = true;
       this.blueZone.rim.visible = true;
-      this.spawnAirdrop();
     } else {
       this.playerState.x = 208 + (gridSlot % 2 === 0 ? -4 : 4);
       this.playerState.z = 80 + Math.floor(gridSlot / 2) * 10;
@@ -2718,19 +2714,6 @@ export class ViceCityGame {
     }
   }
 
-  spawnAirdrop() {
-    const angle = Math.random() * Math.PI * 2;
-    const rad = Math.random() * Math.min(180, this.blueZone.active ? this.blueZone.radius * 0.65 : 220);
-    const cx = this.blueZone.active ? this.blueZone.cx : 0;
-    const cz = this.blueZone.active ? this.blueZone.cz : 0;
-    const x = Math.max(-280, Math.min(210, cx + Math.cos(angle) * rad));
-    const z = Math.max(-360, Math.min(360, cz + Math.sin(angle) * rad));
-    this.airdrops.push(spawnAirdropMesh(this.scene, x, z));
-    if (this.phase === 'playing') {
-      this.showCallout('AIRDROP INCOMING! FOLLOW RED SMOKE', 2.2);
-    }
-  }
-
   triggerStuntCombo(label, cash, rep) {
     this.stuntCombo = Math.min(5, this.stuntCombo + (this.stuntComboTimer > 0 ? 1 : 0));
     this.stuntComboTimer = 4.2;
@@ -2846,37 +2829,6 @@ export class ViceCityGame {
       }
     } else if (warnEl) {
       warnEl.classList.add('hidden');
-    }
-
-    // 3. PUBG Supply Airdrops (parachute down + loot!)
-    if (this.phase === 'playing') {
-      this.airdropTimer -= dt;
-      if (this.airdropTimer <= 0 && this.airdrops.length < 2) {
-        this.airdropTimer = 28;
-        this.spawnAirdrop();
-      }
-    }
-    for (let i = this.airdrops.length - 1; i >= 0; i--) {
-      const ad = this.airdrops[i];
-      if (!ad.landed) {
-        ad.y -= 10 * dt;
-        if (ad.y <= 1.2) {
-          ad.y = 1.2;
-          ad.landed = true;
-          ad.chute.visible = false;
-        }
-        ad.group.position.y = ad.y;
-      }
-      if (this.phase === 'playing' && ad.landed && Math.hypot(p.x - ad.x, p.z - ad.z) < 6.5) {
-        this.scene.remove(ad.group);
-        this.airdrops.splice(i, 1);
-        p.hp = 100;
-        p.boostCharge = 100;
-        p.empCharges = Math.min(3, p.empCharges + 1);
-        this.flashAlpha = 0.35;
-        SoundManager.playLap(true);
-        this.triggerStuntCombo('AIRDROP LOOTED! FULL HP + EMP', 2000, 700);
-      }
     }
 
     // 4. Floating Arcade Power-Up Cubes
