@@ -266,7 +266,7 @@ export class CityBuilder {
         }
       `
     });
-    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 20), skyMat);
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(2050, 32, 20), skyMat);
     scene.add(skyDome);
 
     // 3. Flat Biome Ground & Sandy Ocean Beach (hidden in pure Open-Ocean Bridge View!)
@@ -851,6 +851,18 @@ export class CityBuilder {
       if (bu.skyTop && p.skyTop !== undefined) bu.skyTop.value.setHex(p.skyTop);
       if (bu.skyHorizon && p.skyHorizon !== undefined) bu.skyHorizon.value.setHex(p.skyHorizon);
       if (bu.fogColor && p.fogColor !== undefined) bu.fogColor.value.setHex(p.fogColor);
+    }
+    if (world.bridgeWorld?.westernGhats?.ghatsUniforms) {
+      const gu = world.bridgeWorld.westernGhats.ghatsUniforms;
+      gu.sunDir.value.copy(p.sunDir).normalize();
+      gu.sunColor.value.setHex(p.sunColor);
+      if (p.skyHorizon !== undefined) gu.skyHorizon.value.setHex(p.skyHorizon);
+      if (p.fogColor !== undefined) gu.fogColor.value.setHex(p.fogColor);
+      if (p.ambientColor !== undefined) gu.ambientColor.value.setHex(p.ambientColor);
+      if (world.bridgeWorld.westernGhats.cloudMat) {
+        world.bridgeWorld.westernGhats.cloudMat.color.setHex(p.id === 'night' ? 0x3b4d6e : (p.skyHorizon ?? 0xece6dc));
+        world.bridgeWorld.westernGhats.cloudMat.opacity = p.id === 'night' ? 0.22 : 0.36;
+      }
     }
 
     world.ambientLight.color.setHex(p.ambientColor);
