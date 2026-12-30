@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sampleBridgeHeight, BRIDGE_X0, BRIDGE_X1, BRIDGE_HALF_W } from './CityBridge.js';
 
 /**
  * Generates an animated scrolling neon chevron texture for the NFS ground racing line.
@@ -178,16 +179,49 @@ function makeFlareGlowTexture(hex) {
  *  - Curved outside-corner glowing chevron barrier boards (>>>)
  *  - Glowing red/pink inner-apex street road flares
  */
-export function buildNFSRaceTrackFX(scene, waypoints) {
+export function buildNFSRaceTrackFX(scene, waypoints, opts = {}) {
+  const useBridge = Boolean(opts.useBridge);
   const group = new THREE.Group();
   group.visible = false;
   scene.add(group);
 
-  // 1. Build smoothly rounded circuit curve from the waypoint loop
-  const curvePts = waypoints.map((wp) => new THREE.Vector3(wp.x, 0.14, wp.z));
-  const curve = new THREE.CatmullRomCurve3(curvePts, true, 'catmullrom', 0.35);
-  const samples = 260;
-  const ribbonHalfW = 3.5;
+  // 1. Build smoothly rounded circuit curve (with tight lane-hugging bridge shaping when enabled!)
+  let curvePts;
+  if (useBridge) {
+    curvePts = [];
+    for (let i = 0; i < waypoints.length; i++) {
+      const wp = waypoints[i];
+      if (wp.x > 495) {
+        // Sweeping Harbor Island Lighthouse turnaround U-turn!
+        curvePts.push(
+          new THREE.Vector3(492, 3.24, -6.2),
+          new THREE.Vector3(518, 3.24, -12.0),
+          new THREE.Vector3(528, 3.24, 0),
+          new THREE.Vector3(518, 3.24, 12.0),
+          new THREE.Vector3(492, 3.24, 6.2)
+        );
+      } else if (wp.x > 300 && wp.z < 0) {
+        const bh = sampleBridgeHeight(wp.x, wp.z).y;
+        curvePts.push(
+          new THREE.Vector3(236, sampleBridgeHeight(236, -5.8).y + 0.24, -5.8),
+          new THREE.Vector3(wp.x, bh + 0.24, -5.8)
+        );
+      } else if (wp.x > 300 && wp.z > 0) {
+        const bh = sampleBridgeHeight(wp.x, wp.z).y;
+        curvePts.push(
+          new THREE.Vector3(wp.x, bh + 0.24, 5.8),
+          new THREE.Vector3(236, sampleBridgeHeight(236, 5.8).y + 0.24, 5.8)
+        );
+      } else {
+        curvePts.push(new THREE.Vector3(wp.x, 0.14, wp.z));
+      }
+    }
+  } else {
+    curvePts = waypoints.map((wp) => new THREE.Vector3(wp.x, 0.14, wp.z));
+  }
+  const curve = new THREE.CatmullRomCurve3(curvePts, true, 'catmullrom', useBridge ? 0.25 : 0.35);
+  const samples = useBridge ? 340 : 260;
+  const ribbonHalfW = 3.2;
 
   // Build flat road-hugging racing ribbon with vertex colors encoding curvature (straight=cyan, turn=amber->red)
   const positions = [];
@@ -203,6 +237,13 @@ export function buildNFSRaceTrackFX(scene, waypoints) {
   for (let i = 0; i <= samples; i++) {
     const u = i / samples;
     const p = curve.getPointAt(u);
+    if (useBridge) {
+      if (p.x >= BRIDGE_X0 && p.x <= BRIDGE_X1) {
+        p.z = Math.max(-BRIDGE_HALF_W + 2.6, Math.min(BRIDGE_HALF_W - 2.6, p.z));
+      }
+      const bh = sampleBridgeHeight(p.x, p.z);
+      if (bh.onBridge) p.y = bh.y + 0.24;
+    }
     const tangent = curve.getTangentAt(u).normalize();
     const right = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
 
@@ -268,10 +309,14 @@ export function buildNFSRaceTrackFX(scene, waypoints) {
     const angle = Math.atan2(next.x - wp.x, next.z - wp.z);
     const isStart = idx === 0;
     const baseCol = isStart ? 0x39ff14 : 0x00f0ff;
+    const onBridgeSpan = useBridge && wp.x >= BRIDGE_X0 + 4 && wp.x <= BRIDGE_X1 - 4;
+    const onIsland = useBridge && wp.x > BRIDGE_X1 - 4;
+    const gateY = useBridge ? sampleBridgeHeight(wp.x, wp.z).y : 0;
+    const curSpan = onBridgeSpan ? BRIDGE_HALF_W * 2 + 0.6 : gateSpan;
 
     const g = new THREE.Group();
-    g.position.set(wp.x, 0, wp.z);
-    g.rotation.y = angle;
+    g.position.set(wp.x, gateY, (onBridgeSpan || onIsland) ? 0 : wp.z);
+    g.rotation.y = (onBridgeSpan || onIsland) ? Math.PI / 2 : angle;
 
     const stripMat = new THREE.MeshBasicMaterial({ color: baseCol });
     const glowSprites = [];
@@ -279,14 +324,16 @@ export function buildNFSRaceTrackFX(scene, waypoints) {
     // Left & Right sleek dark steel gantry pillars + HIGH-VISIBILITY neon laser beacons!
     const beacons = [];
     for (const side of [-1, 1]) {
-      const px = side * (gateSpan * 0.5);
+      const px = side * (curSpan * 0.5);
       const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, gateH, 1.1), trussMat);
       pillar.position.set(px, gateH * 0.5, 0);
       g.add(pillar);
-      // Solid world-space collider for every portal gantry steel pillar!
-      const wx = wp.x + Math.cos(angle) * px;
-      const wz = wp.z - Math.sin(angle) * px;
-      pillarColliders.push({ minX: wx - 0.85, maxX: wx + 0.85, minZ: wz - 0.85, maxZ: wz + 0.85 });
+      // Only add street-level steel pillar colliders off the bridge/island so lanes stay clear!
+      if (!onBridgeSpan && !onIsland) {
+        const wx = wp.x + Math.cos(angle) * px;
+        const wz = wp.z - Math.sin(angle) * px;
+        pillarColliders.push({ minX: wx - 0.85, maxX: wx + 0.85, minZ: wz - 0.85, maxZ: wz + 0.85 });
+      }
 
       const led = new THREE.Mesh(new THREE.BoxGeometry(0.55, gateH, 1.25), stripMat);
       led.position.set(px - side * 0.42, gateH * 0.5, 0);
@@ -336,7 +383,7 @@ export function buildNFSRaceTrackFX(scene, waypoints) {
       depthWrite: false,
       side: THREE.DoubleSide
     });
-    const curtain = new THREE.Mesh(new THREE.PlaneGeometry(gateSpan - 1.2, gateH - 1.4), curtainMat);
+    const curtain = new THREE.Mesh(new THREE.PlaneGeometry(curSpan - 1.2, gateH - 1.4), curtainMat);
     curtain.position.set(0, gateH * 0.45, 0);
     g.add(curtain);
 
@@ -350,7 +397,7 @@ export function buildNFSRaceTrackFX(scene, waypoints) {
     g.add(marker);
 
     // Overhead illuminated truss beam + banner sign
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(gateSpan + 1.2, 0.85, 0.95), trussMat);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(curSpan + 1.2, 0.85, 0.95), trussMat);
     beam.position.set(0, gateH, 0);
     g.add(beam);
 
@@ -358,13 +405,13 @@ export function buildNFSRaceTrackFX(scene, waypoints) {
       map: isStart ? startBannerTex : gateTexCache,
       transparent: !isStart
     });
-    const banner = new THREE.Mesh(new THREE.BoxGeometry(gateSpan - 1.2, isStart ? 2.2 : 1.55, 0.34), bannerMat);
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(Math.min(gateSpan - 1.2, curSpan - 1.2), isStart ? 2.2 : 1.55, 0.34), bannerMat);
     banner.position.set(0, gateH - (isStart ? 1.55 : 1.22), 0);
     g.add(banner);
 
     // Thin pulsing ground gate line strip across the asphalt
     const floorLine = new THREE.Mesh(
-      new THREE.PlaneGeometry(gateSpan - 1.0, 1.3),
+      new THREE.PlaneGeometry(curSpan - 1.0, 1.3),
       new THREE.MeshBasicMaterial({
         color: baseCol,
         transparent: true,
@@ -410,6 +457,9 @@ export function buildNFSRaceTrackFX(scene, waypoints) {
 
     if (bend > 0.055) {
       const p = curve.getPointAt(u);
+      // Skip floating corner boards along the narrow open-water cable-stayed bridge deck
+      if (useBridge && p.x > BRIDGE_X0 + 2 && p.x < BRIDGE_X1 - 2) continue;
+      const py = useBridge ? sampleBridgeHeight(p.x, p.z).y : 0;
       const tan = curve.getTangentAt(u).normalize();
       const right = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
       // Place chevron barrier wall along the OUTSIDE edge of the curve
@@ -420,8 +470,8 @@ export function buildNFSRaceTrackFX(scene, waypoints) {
         new THREE.BoxGeometry(7.2, 1.85, 0.25),
         i % 2 === 0 ? boardMatPink : boardMatGold
       );
-      board.position.set(bPos.x, 1.15, bPos.z);
-      board.lookAt(p.x, 1.15, p.z);
+      board.position.set(bPos.x, py + 1.15, bPos.z);
+      board.lookAt(p.x, py + 1.15, p.z);
       group.add(board);
 
       // Glowing red/pink inner apex road flare right along the curb edge
@@ -434,7 +484,7 @@ export function buildNFSRaceTrackFX(scene, waypoints) {
         depthWrite: false
       }));
       fSp.scale.set(2.8, 2.8, 1);
-      fSp.position.set(flarePos.x, 0.55, flarePos.z);
+      fSp.position.set(flarePos.x, py + 0.55, flarePos.z);
       group.add(fSp);
       flares.push(fSp);
     }
