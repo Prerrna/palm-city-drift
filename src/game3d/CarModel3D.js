@@ -2,27 +2,43 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ACCESSORY_OPTIONS, DEFAULT_CUSTOM } from '../data/catalog.js';
 
-let cachedSupercarGLB = null;
-const supercarWaiters = [];
-let supercarLoading = false;
+const STYLE_TO_GLB = {
+  porsche: './models/car_gt3rs.glb',
+  lambo: './models/car_huracan.glb',
+  f40: './models/car_488gtb.glb',
+  mclaren: './models/car_720s.glb',
+  gtr: './models/car_gtr35.glb',
+  amg: './models/car_amggt.glb'
+};
 
-function requestBlenderSupercar(cb) {
-  if (cachedSupercarGLB) {
-    cb(cachedSupercarGLB);
+const glbCache = new Map();
+const glbWaiters = new Map();
+const glbLoading = new Set();
+const sharedGLTFLoader = new GLTFLoader();
+
+function requestBlenderCarGLB(style, cb) {
+  const url = STYLE_TO_GLB[style] || './models/supercar_hero.glb';
+  const cached = glbCache.get(url);
+  if (cached) {
+    cb(cached, Boolean(STYLE_TO_GLB[style]));
     return;
   }
-  supercarWaiters.push(cb);
-  if (supercarLoading) return;
-  supercarLoading = true;
-  const loader = new GLTFLoader();
-  loader.load('./models/supercar_hero.glb', (gltf) => {
-    cachedSupercarGLB = gltf.scene;
-    while (supercarWaiters.length) {
-      const fn = supercarWaiters.shift();
-      try { fn(cachedSupercarGLB); } catch { /* ignore */ }
+  if (!glbWaiters.has(url)) glbWaiters.set(url, []);
+  glbWaiters.get(url).push({ cb, isDedicated: Boolean(STYLE_TO_GLB[style]) });
+  if (glbLoading.has(url)) return;
+  glbLoading.add(url);
+  sharedGLTFLoader.load(url, (gltf) => {
+    glbCache.set(url, gltf.scene);
+    glbLoading.delete(url);
+    const waiters = glbWaiters.get(url) || [];
+    glbWaiters.set(url, []);
+    while (waiters.length) {
+      const w = waiters.shift();
+      try { w.cb(gltf.scene, w.isDedicated); } catch { /* ignore */ }
     }
   }, undefined, () => {
-    supercarWaiters.length = 0;
+    glbLoading.delete(url);
+    glbWaiters.set(url, []);
   });
 }
 
@@ -1278,8 +1294,8 @@ export function buildCarModel3D(carDef, options = {}) {
     radius: wid * 0.6
   };
 
-  // Seamlessly upgrade player & rival visuals to our Blender-sculpted supercar GLB once cached!
-  requestBlenderSupercar((template) => {
+  // Seamlessly upgrade player & rival visuals to our 6 distinct Blender-sculpted sports car GLBs!
+  requestBlenderCarGLB(style, (template, isDedicated) => {
     const inst = template.clone(true);
     const keepSet = new Set([...flames, ...(headLight ? [headLight, headLight.target] : [])]);
     bodyTilt.children.forEach((ch) => {
@@ -1289,36 +1305,60 @@ export function buildCarModel3D(carDef, options = {}) {
     if (wingBlade) wingBlade.visible = false;
     [fl.pivot, fr.pivot, rl.pivot, rr.pivot].forEach((wp) => { wp.visible = false; });
 
+    const keepFactoryLivery = isDedicated && (!options.isPlayer || !carDef.paintId || carDef.paintId === 'factory');
+    const keepFactoryRim = isDedicated && (!options.isPlayer || custom.rims === DEFAULT_CUSTOM.rims);
+    const keepFactoryCaliper = isDedicated && (!options.isPlayer || custom.calipers === DEFAULT_CUSTOM.calipers);
+
     // Apply live Garage customizations (paint, finish, rim, caliper, tint, spoiler, lights!)
+    // while preserving authentic showcase liveries on the 6 dedicated sports car GLBs!
     inst.traverse((node) => {
-      if (node.name === 'SpoilerWing' && custom.spoiler === 'none') {
+      if (node.name === 'SpoilerWing' && options.isPlayer && custom.spoiler === 'none') {
         node.visible = false;
       }
       if (node.isMesh && node.material) {
         const mats = Array.isArray(node.material) ? node.material.map((m) => m.clone()) : [node.material.clone()];
         mats.forEach((m) => {
-          if (m.name === 'CarPaint') {
-            m.color.setHex(carDef.primaryColor);
-            m.metalness = isLight && finishOpt.id === 'metallic' ? 0.28 : finishOpt.metalness;
-            m.roughness = finishOpt.roughness;
-            m.envMapIntensity = finishOpt.env;
-          } else if (m.name === 'CarGlass') {
-            m.color.setHex(tintOpt.color);
-            m.roughness = 0.14;
-            m.envMapIntensity = 0.68;
-          } else if (m.name === 'CarRim') {
-            m.color.setHex(rimOpt.color);
+          const mName = (m.name || '').replace(/\.\d+$/, '');
+          if (mName === 'CarPaint') {
+            if (!keepFactoryLivery) m.color.setHex(carDef.primaryColor);
+            if (!isDedicated || (options.isPlayer && finishOpt.id !== DEFAULT_CUSTOM.paintFinish)) {
+              m.metalness = isLight && finishOpt.id === 'metallic' ? 0.28 : finishOpt.metalness;
+              m.roughness = finishOpt.roughness;
+              m.envMapIntensity = finishOpt.env;
+            } else {
+              m.roughness = Math.min(0.28, Math.max(0.14, m.roughness ?? 0.20));
+              m.envMapIntensity = 0.72;
+            }
+          } else if (mName === 'CarGlass') {
+            m.color.setHex(options.isPlayer ? tintOpt.color : 0x162436);
+            m.transparent = true;
+            m.opacity = options.isPlayer
+              ? Math.min(0.95, Math.max(0.32, tintOpt.opacity))
+              : 0.38;
+            m.depthWrite = false;
+            m.roughness = 0.08;
+            m.metalness = 0.14;
+            m.envMapIntensity = 0.92;
+          } else if (mName === 'CarRim') {
+            if (!keepFactoryRim) m.color.setHex(rimOpt.color);
             m.roughness = rimOpt.id === 'chrome' ? 0.16 : 0.24;
-            m.envMapIntensity = 0.72;
-          } else if (m.name === 'CarCaliper') {
-            m.color.setHex(caliperOpt.color);
-          } else if (m.name === 'CarTaillight') {
+            m.envMapIntensity = 0.78;
+          } else if (mName === 'CarCaliper') {
+            if (!keepFactoryCaliper) m.color.setHex(caliperOpt.color);
+          } else if (mName === 'CarTaillight') {
             carObj.tailMat = m;
-          } else if (m.name === 'CarHeadlight') {
-            m.color.setHex(headOpt.color);
-            if (m.emissive) m.emissive.setHex(headOpt.color);
-          } else if (m.name === 'CarRotor') {
+          } else if (mName === 'CarHeadlight') {
+            if (options.isPlayer && headOpt.id !== DEFAULT_CUSTOM.headlights) {
+              m.color.setHex(headOpt.color);
+              if (m.emissive) m.emissive.setHex(headOpt.color);
+            }
+          } else if (mName === 'CarRotor') {
             carObj.rotors.push(m);
+          } else if (mName === 'CarTire') {
+            m.roughness = 0.86;
+            m.envMapIntensity = 0.22;
+          } else if (mName === 'CarInterior' || mName === 'CarSeat') {
+            m.envMapIntensity = 0.25;
           }
           m.side = THREE.DoubleSide;
         });
