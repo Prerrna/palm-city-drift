@@ -1324,15 +1324,29 @@ export function buildCarModel3D(carDef, options = {}) {
           mats.forEach((m) => {
             const mName = (m.name || '').replace(/\.\d+$/, '');
             if (mName === 'paint_red') {
-              if (options.isPlayer && carDef.paintId && carDef.paintId !== 'factory') {
+              if (carDef.id !== 'red-wing-rs' || (options.isPlayer && carDef.paintId && carDef.paintId !== 'factory')) {
                 m.color.setHex(carDef.primaryColor);
               }
-              m.envMapIntensity = 0.72;
+              if (options.isPlayer && finishOpt.id !== DEFAULT_CUSTOM.paintFinish) {
+                m.metalness = finishOpt.metalness;
+                m.roughness = finishOpt.roughness;
+                m.envMapIntensity = finishOpt.env;
+              } else {
+                m.envMapIntensity = 0.72;
+              }
             } else if (mName === 'rim_gold') {
-              if (options.isPlayer && custom.rims !== DEFAULT_CUSTOM.rims) m.color.setHex(rimOpt.color);
+              if (options.isPlayer && custom.rims !== DEFAULT_CUSTOM.rims) {
+                m.color.setHex(rimOpt.color);
+              } else if (carDef.factoryRim) {
+                m.color.setHex(carDef.factoryRim);
+              }
               m.envMapIntensity = 0.78;
             } else if (mName === 'caliper') {
-              if (options.isPlayer && custom.calipers !== DEFAULT_CUSTOM.calipers) m.color.setHex(caliperOpt.color);
+              if (options.isPlayer && custom.calipers !== DEFAULT_CUSTOM.calipers) {
+                m.color.setHex(caliperOpt.color);
+              } else if (carDef.factoryCaliper) {
+                m.color.setHex(carDef.factoryCaliper);
+              }
             } else if (mName === 'glass_clear' || mName === 'glass_tint') {
               m.envMapIntensity = 0.85;
             } else if (mName === 'emit_red') {
