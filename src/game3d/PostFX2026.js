@@ -58,12 +58,12 @@ export function createPostFX2026(renderer, scene, camera) {
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 
-  // Tuned bloom so emissive neon signs, windows, string lights & taillights glow cleanly
+  // Restrained photographic bloom: only intense neon/taillights kiss softly (no glare orbs!)
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(Math.floor(w * 0.5), Math.floor(h * 0.5)),
-    0.22,
-    0.32,
-    0.96
+    0.06,
+    0.18,
+    1.45
   );
   composer.addPass(bloomPass);
 
@@ -112,7 +112,7 @@ export function makePBRAsphaltMaps() {
   ctx.fillStyle = '#181a20';
   ctx.fillRect(0, 0, size, size);
 
-  rctx.fillStyle = '#8e8e8e';
+  rctx.fillStyle = '#c8c8c8';
   rctx.fillRect(0, 0, size, size);
 
   nctx.fillStyle = '#8080ff'; // flat normal base
@@ -128,9 +128,9 @@ export function makePBRAsphaltMaps() {
     ctx.fillRect(tx - 26, 0, 52, size);
 
     const trg = rctx.createLinearGradient(tx - 26, 0, tx + 26, 0);
-    trg.addColorStop(0, 'rgba(142,142,142,0)');
-    trg.addColorStop(0.5, 'rgba(62,62,62,0.65)');
-    trg.addColorStop(1, 'rgba(142,142,142,0)');
+    trg.addColorStop(0, 'rgba(200,200,200,0)');
+    trg.addColorStop(0.5, 'rgba(130,130,130,0.65)');
+    trg.addColorStop(1, 'rgba(200,200,200,0)');
     rctx.fillStyle = trg;
     rctx.fillRect(tx - 26, 0, 52, size);
   }
@@ -141,9 +141,9 @@ export function makePBRAsphaltMaps() {
     const py = Math.random() * size;
     const rad = 28 + Math.random() * 68;
     const pg = rctx.createRadialGradient(px, py, 4, px, py, rad);
-    pg.addColorStop(0, '#121212');
-    pg.addColorStop(0.65, '#2a2a2a');
-    pg.addColorStop(1, 'rgba(142,142,142,0)');
+    pg.addColorStop(0, '#4a4a4a');
+    pg.addColorStop(0.65, '#707070');
+    pg.addColorStop(1, 'rgba(200,200,200,0)');
     rctx.fillStyle = pg;
     rctx.fillRect(px - rad, py - rad, rad * 2, rad * 2);
 
