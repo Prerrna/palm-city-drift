@@ -187,11 +187,11 @@ export class ViceCityGame {
 
     // Subtle automotive showroom fill lights (active in menu orbit, zero roof glare!)
     this.showroomLights = new THREE.Group();
-    const srKey = new THREE.PointLight(0xfff1dc, 5.0, 22, 1.6);
+    const srKey = new THREE.PointLight(0xe8f1ff, 3.2, 22, 1.6);
     srKey.position.set(5.6, 5.8, 6.2);
-    const srRim = new THREE.PointLight(0x45f2ff, 4.0, 22, 1.6);
+    const srRim = new THREE.PointLight(0x6ab4ff, 2.6, 22, 1.6);
     srRim.position.set(-6.0, 4.2, -5.2);
-    const srFill = new THREE.PointLight(0xff42b8, 2.5, 20, 1.6);
+    const srFill = new THREE.PointLight(0xc2d8ff, 1.8, 20, 1.6);
     srFill.position.set(6.0, 2.8, -4.8);
     this.showroomLights.add(srKey, srRim, srFill);
     this.scene.add(this.showroomLights);
@@ -3071,23 +3071,35 @@ export class ViceCityGame {
     // Update world shader time, swaying palms, NFS racing line & sun shadow center
     CityBuilder.update(this.world, tSec, carPos, dt, p.nextGate);
 
-    // Show player dynamic SpotLight, ground light cones & #7 volumetric headlight beams in DUSK/NIGHT/Rain!
+    // Balanced exposure & bloom per time-of-day (deep navy night, crisp day, warm afternoon!)
+    const isNight = this.timeKey === 'night';
+    const isDay = this.timeKey === 'day';
+    this.renderer.toneMappingExposure = isNight ? 0.96 : isDay ? 0.88 : 0.86;
+    if (this.postFX?.bloomPass) {
+      this.postFX.bloomPass.strength = isNight ? 0.09 : isDay ? 0.04 : 0.06;
+      this.postFX.bloomPass.threshold = isNight ? 1.28 : isDay ? 1.55 : 1.45;
+    }
+    if (this.world?.bridge?.deckMat) {
+      this.world.bridge.deckMat.roughness = this.rainEnabled ? 0.56 : (isNight ? 0.82 : 1.0);
+    }
+
+    // Subtle realistic player headlights ONLY at night or rain (eliminates giant yellow patches!)
     const conesOn = this.phase === 'playing' || this.phase === 'photo' || this.phase === 'menu';
     if (this.playerModel?.headLight) {
-      this.playerModel.headLight.visible = this.phase === 'playing' && (this.timeKey === 'night' || this.rainEnabled);
+      this.playerModel.headLight.visible = this.phase === 'playing' && (isNight || this.rainEnabled);
     }
     if (this.headlightCones?.group) {
-      const showCones = conesOn && this.timeKey !== 'day';
+      const showCones = conesOn && (isNight || this.rainEnabled);
       this.headlightCones.group.visible = showCones;
       if (showCones) {
-        this.headlightCones.mat.opacity = this.timeKey === 'night' ? 0.52 : 0.28;
+        this.headlightCones.mat.opacity = isNight ? 0.16 : 0.10;
       }
     }
     if (this.volumetricBeams?.group) {
-      const showVol = this.heavyFXEnabled && conesOn && this.timeKey !== 'day';
+      const showVol = this.heavyFXEnabled && conesOn && isNight;
       this.volumetricBeams.group.visible = showVol;
       if (showVol) {
-        this.volumetricBeams.mat.uniforms.uOpacity.value = this.timeKey === 'night' ? 0.17 : 0.08;
+        this.volumetricBeams.mat.uniforms.uOpacity.value = 0.042;
       }
     }
     // #8 Planar wet-road reflection: active on flat CITY dusk/night roads when FPS governor allows!
