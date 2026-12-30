@@ -843,10 +843,14 @@ export class CityBuilder {
     world.waterUniforms.sunColor.value.setHex(p.sunColor);
     world.waterUniforms.sunDir.value.copy(p.sunDir);
     if (world.bridgeWorld?.bayWaterUniforms) {
-      world.bridgeWorld.bayWaterUniforms.waterColor.value.setHex(p.waterColor);
-      world.bridgeWorld.bayWaterUniforms.deepColor.value.setHex(p.waterDeep);
-      world.bridgeWorld.bayWaterUniforms.sunColor.value.setHex(p.sunColor);
-      world.bridgeWorld.bayWaterUniforms.sunDir.value.copy(p.sunDir);
+      const bu = world.bridgeWorld.bayWaterUniforms;
+      bu.waterColor.value.setHex(p.waterColor);
+      bu.deepColor.value.setHex(p.waterDeep);
+      bu.sunColor.value.setHex(p.sunColor);
+      bu.sunDir.value.copy(p.sunDir).normalize();
+      if (bu.skyTop && p.skyTop !== undefined) bu.skyTop.value.setHex(p.skyTop);
+      if (bu.skyHorizon && p.skyHorizon !== undefined) bu.skyHorizon.value.setHex(p.skyHorizon);
+      if (bu.fogColor && p.fogColor !== undefined) bu.fogColor.value.setHex(p.fogColor);
     }
 
     world.ambientLight.color.setHex(p.ambientColor);
