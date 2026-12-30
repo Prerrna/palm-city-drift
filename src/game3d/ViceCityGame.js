@@ -138,6 +138,7 @@ export class ViceCityGame {
     this.fxPlus = new RaceFXPlus(this.scene);
     this.atmosphereFX = buildAtmosphereFX(this.scene);
     this.roadDetails = buildRealRoadDetails(this.scene, this.world.roadXs, this.world.roadZs);
+    this.roadDetails.visible = false;
     this.birds = buildSoaringBirds(this.scene);
     if (this.atmosphereFX?.propColliders) {
       this.world.colliders.push(...this.atmosphereFX.propColliders);
@@ -145,6 +146,7 @@ export class ViceCityGame {
     this.biomeFX = buildBiomeBackdrops(this.scene);
     this.biomeIndex = 0;
     this.pedestrians = buildPedestrians(this.scene, OCEAN_X);
+    this.pedestrians.forEach((ped) => { ped.group.visible = false; });
     this.missionIdx = 0;
     this.missionProg = 0;
     this.missionStartDrift = 0;
@@ -246,9 +248,10 @@ export class ViceCityGame {
 
     this.spawnPlayerCar();
 
-    // Ambient living city traffic
+    // Ambient living city traffic (hidden in pure Open-Ocean Bridge View!)
     this.traffic = [];
     this.spawnTraffic();
+    this.traffic.forEach((t) => { t.mesh.visible = false; });
 
     // AI Street Race rivals
     this.rivals = [];
@@ -2200,10 +2203,10 @@ export class ViceCityGame {
           t.mesh.rotation.y = Math.PI / 2;
         }
       }
-      t.mesh.visible = true;
+      t.mesh.visible = !this.isFullBridgeActive();
       t.mesh.position.set(t.x, 0, t.z);
 
-      // Ground traffic stays down on the city avenues below when racing on the elevated Sky-Bridge!
+      // Ground traffic stays hidden on the open ocean in pure Bridge View!
       if (this.phase === 'playing' && !this.isFullBridgeActive()) {
         const dx = p.x - t.x;
         const dz = p.z - t.z;
@@ -2544,12 +2547,20 @@ export class ViceCityGame {
     const isCity = b.id === 'city';
     const isCoastal = b.id === 'city' || b.id === 'sea';
 
-    // ACTUALLY SWAP THE ENTIRE MAP! Hide all city buildings & neon outside CITY!
-    if (this.world.cityGroup) this.world.cityGroup.visible = isCity;
-    if (this.world.beachGroup) this.world.beachGroup.visible = isCoastal;
-    if (this.atmosphereFX?.group) this.atmosphereFX.group.visible = isCity && this.circuitIndex !== 0;
+    // Pure Open-Ocean Bridge View vs Nature Biomes: ZERO cluttered city boxes under the bridge!
+    const fullBridge = isCity && this.circuitIndex === 0;
+    if (this.world.bridgeGroup) this.world.bridgeGroup.visible = fullBridge;
+    if (this.world.bridgeWorld?.group) this.world.bridgeWorld.group.visible = fullBridge;
+    if (this.world.legacyGroundGroup) this.world.legacyGroundGroup.visible = !fullBridge;
+    if (this.world.cityGroup) this.world.cityGroup.visible = isCity && !fullBridge;
+    if (this.world.beachGroup) this.world.beachGroup.visible = !fullBridge && isCoastal;
+    if (this.roadDetails) this.roadDetails.visible = !fullBridge;
+    if (this.atmosphereFX?.group) this.atmosphereFX.group.visible = isCity && !fullBridge;
     if (this.pedestrians) {
-      this.pedestrians.forEach((ped) => { ped.group.visible = isCity; });
+      this.pedestrians.forEach((ped) => { ped.group.visible = isCity && !fullBridge; });
+    }
+    if (this.traffic) {
+      this.traffic.forEach((t) => { t.mesh.visible = !fullBridge; });
     }
     if (this.biomeFX?.groups) {
       Object.entries(this.biomeFX.groups).forEach(([id, grp]) => {
@@ -2557,8 +2568,7 @@ export class ViceCityGame {
       });
     }
 
-    // Swap track layout seamlessly: CITY gets the FULL Elevated Sky-Bridge Circuit; other biomes stay flat!
-    const fullBridge = isCity && this.circuitIndex === 0;
+    // Swap track layout seamlessly: BRIDGE gets the full elevated Sky-Bridge; other biomes stay flat!
     const rawWps = isCity
       ? (CIRCUITS[this.circuitIndex]?.waypoints || BRIDGE_CITY_WAYPOINTS)
       : FLAT_CITY_WAYPOINTS;
@@ -3996,37 +4006,47 @@ export class ViceCityGame {
 
     // Ocean & beach coastline strip
     ctx.fillStyle = biome.id === 'ice' ? '#2c6896' : '#0d5685';
-    ctx.fillRect((OCEAN_X + 100) * scale, -600 * scale, 400 * scale, 1200 * scale);
-    ctx.fillStyle = biome.id === 'ice' ? '#a7d8f5' : biome.id === 'hill' ? '#589e4e' : '#c9a675';
-    ctx.fillRect(OCEAN_X * scale, -600 * scale, 102 * scale, 1200 * scale);
+    // Clean Open-Ocean Bridge Radar (or road grid for nature biomes!)
+    if (this.isFullBridgeActive()) {
+      ctx.fillStyle = biome.mapBg;
+      ctx.fillRect(-700 * scale, -700 * scale, 1400 * scale, 1400 * scale);
+      // Distant bay islands on radar
+      ctx.fillStyle = 'rgba(72, 106, 98, 0.42)';
+      ctx.beginPath(); ctx.ellipse(-760 * scale, -20 * scale, 290 * scale, 560 * scale, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(-10 * scale, -830 * scale, 560 * scale, 220 * scale, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(520 * scale, 125 * scale, 62 * scale, 72 * scale, 0, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = biome.id === 'ice' ? '#6faed9' : biome.id === 'hill' ? '#1c6d8a' : '#0a4a75';
+      ctx.fillRect((OCEAN_X + 100) * scale, -600 * scale, 400 * scale, 1200 * scale);
+      ctx.fillStyle = biome.id === 'ice' ? '#a7d8f5' : biome.id === 'hill' ? '#589e4e' : '#c9a675';
+      ctx.fillRect(OCEAN_X * scale, -600 * scale, 102 * scale, 1200 * scale);
 
-    // Subtle city block building footprints for real GTA / NFS GPS depth!
-    if (!this.isFullBridgeActive()) {
+      // Subtle block building footprints on flat maps
       ctx.fillStyle = 'rgba(255,255,255,0.08)';
       for (const c of this.world.colliders) {
         if (c.maxX - c.minX > 120) continue;
         ctx.fillRect(c.minX * scale, c.minZ * scale, (c.maxX - c.minX) * scale, (c.maxZ - c.minZ) * scale);
       }
+
+      // Crisp flat road grid
+      ctx.strokeStyle = biome.mapRoad;
+      ctx.lineWidth = 6.5;
+      for (const rx of this.world.roadXs) {
+        ctx.beginPath();
+        ctx.moveTo(rx * scale, -440 * scale);
+        ctx.lineTo(rx * scale, 440 * scale);
+        ctx.stroke();
+      }
+      for (const rz of this.world.roadZs) {
+        ctx.beginPath();
+        ctx.moveTo(-320 * scale, rz * scale);
+        ctx.lineTo(222 * scale, rz * scale);
+        ctx.stroke();
+      }
     }
 
-    // Crisp city road grid
-    ctx.strokeStyle = biome.mapRoad;
-    ctx.lineWidth = 6.5;
-    for (const rx of this.world.roadXs) {
-      ctx.beginPath();
-      ctx.moveTo(rx * scale, -440 * scale);
-      ctx.lineTo(rx * scale, 440 * scale);
-      ctx.stroke();
-    }
-    for (const rz of this.world.roadZs) {
-      ctx.beginPath();
-      ctx.moveTo(-320 * scale, rz * scale);
-      ctx.lineTo(222 * scale, rz * scale);
-      ctx.stroke();
-    }
-
-    // Draw elevated Sky-Bridge deck outline cleanly right on GPS radar in CITY view!
-    if (biome.id === 'city' && this.world.raceTrackFX?.curve) {
+    // Draw elevated Sky-Bridge deck outline cleanly right on GPS radar!
+    if (this.isFullBridgeActive() && this.world.raceTrackFX?.curve) {
       const bPts = this.world.raceTrackFX.curve.getPoints(120);
       ctx.save();
       ctx.strokeStyle = 'rgba(205,216,232,0.75)';
