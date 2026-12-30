@@ -102,9 +102,8 @@ export class DriftSparksFX {
     this.scene.add(this.sparkPoints);
   }
 
-  writeQuad(p0x, p0z, p1x, p1z, rightX, rightZ, halfW, r, g, b) {
+  writeQuad(p0x, p0z, p1x, p1z, rightX, rightZ, halfW, r, g, b, y = 0.085) {
     const baseV = this.skidHead * 4 * 3;
-    const y = 0.085;
     // Quad vertices: prev-left, prev-right, cur-right, cur-left
     this.skidPos[baseV] = p0x - rightX * halfW;
     this.skidPos[baseV + 1] = y;
@@ -133,7 +132,7 @@ export class DriftSparksFX {
     this.skidGeo.attributes.color.needsUpdate = true;
   }
 
-  recordTireMarks(x, z, yaw, active, tintHex = null) {
+  recordTireMarks(x, z, yaw, active, tintHex = null, y = 0) {
     if (!active) {
       this.prevRearL = null;
       this.prevRearR = null;
@@ -164,8 +163,8 @@ export class DriftSparksFX {
           g = tc.g * 0.52;
           b = tc.b * 0.52;
         }
-        this.writeQuad(this.prevRearL.x, this.prevRearL.z, lx, lz, rightX, rightZ, 0.2, r, g, b);
-        this.writeQuad(this.prevRearR.x, this.prevRearR.z, rx, rz, rightX, rightZ, 0.2, r, g, b);
+        this.writeQuad(this.prevRearL.x, this.prevRearL.z, lx, lz, rightX, rightZ, 0.2, r, g, b, y + 0.085);
+        this.writeQuad(this.prevRearR.x, this.prevRearR.z, rx, rz, rightX, rightZ, 0.2, r, g, b, y + 0.085);
         this.prevRearL.x = lx;
         this.prevRearL.z = lz;
         this.prevRearR.x = rx;
@@ -196,6 +195,7 @@ export class DriftSparksFX {
       sp.vz = nz * speed + nx * spread;
       sp.maxLife = 0.28 + Math.random() * 0.26;
       sp.life = sp.maxLife;
+      sp.floorY = Math.max(0.08, y - 0.45);
       const hot = Math.random();
       sp.r = 1.0;
       sp.g = 0.48 + hot * 0.48;
@@ -229,8 +229,9 @@ export class DriftSparksFX {
       sp.x += sp.vx * dt;
       sp.y += sp.vy * dt;
       sp.z += sp.vz * dt;
-      if (sp.y < 0.08) {
-        sp.y = 0.08;
+      const fy = sp.floorY || 0.08;
+      if (sp.y < fy) {
+        sp.y = fy;
         sp.vy *= -0.45;
         sp.vx *= 0.78;
         sp.vz *= 0.78;
