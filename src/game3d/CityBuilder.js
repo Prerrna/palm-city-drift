@@ -49,26 +49,26 @@ export const TIME_PRESETS = {
   night: {
     id: 'night',
     label: 'NIGHT DRIVE',
-    skyTop: 0x020714,
-    skyMid: 0x071530,
-    skyHorizon: 0x162b52,
-    sunColor: 0xc8ddff,
+    skyTop: 0x01040c,
+    skyMid: 0x050e24,
+    skyHorizon: 0x0e2040,
+    sunColor: 0xbcd8ff,
     sunDir: new THREE.Vector3(-0.55, 0.42, -0.48).normalize(),
-    fogColor: 0x0a162c,
-    fogDensity: 0.00095,
-    ambientColor: 0x2c4678,
-    ambientIntensity: 0.44,
-    hemiSky: 0x4570b8,
-    hemiGround: 0x141d30,
-    hemiIntensity: 0.56,
-    dirColor: 0x99bcff,
-    dirIntensity: 1.18,
-    lampGlow: 0.92,
-    windowGlow: 0.78,
-    waterColor: 0x092142,
-    waterDeep: 0x040d1e,
-    roadRoughness: 0.80,
-    roadMetalness: 0.06
+    fogColor: 0x061022,
+    fogDensity: 0.00085,
+    ambientColor: 0x1e3868,
+    ambientIntensity: 0.36,
+    hemiSky: 0x3b76cc,
+    hemiGround: 0x0c1424,
+    hemiIntensity: 0.62,
+    dirColor: 0x7cb0ff,
+    dirIntensity: 1.25,
+    lampGlow: 1.25,
+    windowGlow: 0.92,
+    waterColor: 0x061a36,
+    waterDeep: 0x020918,
+    roadRoughness: 0.72,
+    roadMetalness: 0.08
   },
   day: {
     id: 'day',
@@ -869,10 +869,23 @@ export class CityBuilder {
       world.bridgeWorld.cityFillMat.emissiveIntensity = p.id === 'night' ? 0.92 : p.id === 'sunset' ? 0.14 : 0.0;
     }
     if (world.bridge?.lampPoolMat) {
-      world.bridge.lampPoolMat.opacity = p.id === 'night' ? 0.22 : 0.0;
+      world.bridge.lampPoolMat.opacity = p.id === 'night' ? 0.30 : 0.0;
+    }
+    if (world.bridge?.cableBeadMat) {
+      world.bridge.cableBeadMat.opacity = p.id === 'night' ? 0.95 : 0.0;
+    }
+    if (world.bridge?.curbDotMat) {
+      world.bridge.curbDotMat.color.setHex(p.id === 'night' ? 0xd2ecff : 0xe6c88a);
+    }
+    if (world.bridge?.lampMat) {
+      world.bridge.lampMat.color.setHex(p.id === 'night' ? 0xeaf4ff : 0xfff2dc);
+      world.bridge.lampMat.emissive.setHex(p.id === 'night' ? 0x9ecaff : 0xffd79e);
+    }
+    if (world.bridgeWorld?.cityBeaconMat) {
+      world.bridgeWorld.cityBeaconMat.opacity = p.id === 'night' ? 0.95 : 0.0;
     }
     if (world.bridge?.deckMat) {
-      world.bridge.deckMat.envMapIntensity = p.id === 'night' ? 0.42 : 0.36;
+      world.bridge.deckMat.envMapIntensity = p.id === 'night' ? 0.52 : 0.36;
     }
 
     world.ambientLight.color.setHex(p.ambientColor);
