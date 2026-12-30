@@ -1,5 +1,30 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ACCESSORY_OPTIONS, DEFAULT_CUSTOM } from '../data/catalog.js';
+
+let cachedSupercarGLB = null;
+const supercarWaiters = [];
+let supercarLoading = false;
+
+function requestBlenderSupercar(cb) {
+  if (cachedSupercarGLB) {
+    cb(cachedSupercarGLB);
+    return;
+  }
+  supercarWaiters.push(cb);
+  if (supercarLoading) return;
+  supercarLoading = true;
+  const loader = new GLTFLoader();
+  loader.load('./models/supercar_hero.glb', (gltf) => {
+    cachedSupercarGLB = gltf.scene;
+    while (supercarWaiters.length) {
+      const fn = supercarWaiters.shift();
+      try { fn(cachedSupercarGLB); } catch { /* ignore */ }
+    }
+  }, undefined, () => {
+    supercarWaiters.length = 0;
+  });
+}
 
 function findOpt(list, id) {
   return list.find((item) => item.id === id) || list[0];
@@ -1239,7 +1264,7 @@ export function buildCarModel3D(carDef, options = {}) {
     root.add(headLight.target);
   }
 
-  return {
+  const carObj = {
     root,
     bodyTilt,
     doorPivot,
@@ -1252,6 +1277,81 @@ export function buildCarModel3D(carDef, options = {}) {
     headLight,
     radius: wid * 0.6
   };
+
+  // Seamlessly upgrade player & rival visuals to our Blender-sculpted supercar GLB once cached!
+  requestBlenderSupercar((template) => {
+    const inst = template.clone(true);
+    const keepSet = new Set([...flames, ...(headLight ? [headLight, headLight.target] : [])]);
+    bodyTilt.children.forEach((ch) => {
+      if (!keepSet.has(ch) && ch !== doorPivot && ch !== wingBlade) ch.visible = false;
+    });
+    if (doorPivot) doorPivot.visible = false;
+    if (wingBlade) wingBlade.visible = false;
+    [fl.pivot, fr.pivot, rl.pivot, rr.pivot].forEach((wp) => { wp.visible = false; });
+
+    // Apply live Garage customizations (paint, finish, rim, caliper, tint, spoiler, lights!)
+    inst.traverse((node) => {
+      if (node.name === 'SpoilerWing' && custom.spoiler === 'none') {
+        node.visible = false;
+      }
+      if (node.isMesh && node.material) {
+        const mats = Array.isArray(node.material) ? node.material.map((m) => m.clone()) : [node.material.clone()];
+        mats.forEach((m) => {
+          if (m.name === 'CarPaint') {
+            m.color.setHex(carDef.primaryColor);
+            m.metalness = isLight && finishOpt.id === 'metallic' ? 0.28 : finishOpt.metalness;
+            m.roughness = finishOpt.roughness;
+            m.envMapIntensity = finishOpt.env;
+          } else if (m.name === 'CarGlass') {
+            m.color.setHex(tintOpt.color);
+            m.roughness = 0.14;
+            m.envMapIntensity = 0.68;
+          } else if (m.name === 'CarRim') {
+            m.color.setHex(rimOpt.color);
+            m.roughness = rimOpt.id === 'chrome' ? 0.16 : 0.24;
+            m.envMapIntensity = 0.72;
+          } else if (m.name === 'CarCaliper') {
+            m.color.setHex(caliperOpt.color);
+          } else if (m.name === 'CarTaillight') {
+            carObj.tailMat = m;
+          } else if (m.name === 'CarHeadlight') {
+            m.color.setHex(headOpt.color);
+            if (m.emissive) m.emissive.setHex(headOpt.color);
+          } else if (m.name === 'CarRotor') {
+            carObj.rotors.push(m);
+          }
+          m.side = THREE.DoubleSide;
+        });
+        node.material = Array.isArray(node.material) ? mats : mats[0];
+        node.castShadow = true;
+        node.receiveShadow = true;
+      }
+    });
+
+    // Attach exact Blender wheel nodes to live steering/spinning pivots!
+    const mapWheel = (nodeName, key) => {
+      const wNode = inst.getObjectByName(nodeName);
+      if (!wNode) return;
+      const wp = new THREE.Group();
+      wp.position.copy(wNode.position);
+      const ws = new THREE.Group();
+      wp.add(ws);
+      wNode.position.set(0, 0, 0);
+      ws.add(wNode);
+      bodyTilt.add(wp);
+      carObj.wheels[key] = { pivot: wp, spin: ws, rotorMat: null };
+    };
+    mapWheel('Wheel_FL', 'fl');
+    mapWheel('Wheel_FR', 'fr');
+    mapWheel('Wheel_RL', 'rl');
+    mapWheel('Wheel_RR', 'rr');
+
+    // Keep Blender GT wing bolted cleanly to rear deck (hinge sits at car origin)
+    carObj.wingBlade = null;
+    bodyTilt.add(inst);
+  });
+
+  return carObj;
 }
 
 /**
