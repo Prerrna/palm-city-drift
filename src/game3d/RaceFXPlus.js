@@ -216,7 +216,7 @@ export const BRIDGE_CITY_WAYPOINTS = getBridgeWaypoints(12);
 export const CIRCUITS = [
   {
     id: 'ocean',
-    label: 'BAY SKYBRIDGE',
+    label: 'SEA LINK',
     timeKey: 'sunset',
     rain: false,
     fullBridge: true,
