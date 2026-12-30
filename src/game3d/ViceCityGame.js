@@ -115,7 +115,7 @@ export class ViceCityGame {
 
     this.scene = new THREE.Scene();
     this.scene.environment = getCarEnvMap(this.renderer, this.timeKey);
-    this.camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.4, 2400);
+    this.camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.4, 2800);
     this.postFX = createPostFX2026(this.renderer, this.scene, this.camera);
     this.shiftKick = 0;
     // Automatic Adaptive Quality Governor: turns off #7 (volumetric beams), #8 (planar reflection),
