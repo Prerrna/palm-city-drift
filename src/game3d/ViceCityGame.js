@@ -43,7 +43,7 @@ import {
   buildSoaringBirds,
   updateSoaringBirds
 } from './CockpitAndRealism.js';
-import { sampleBridgeHeight, BRIDGE_X0, BRIDGE_X1, ISLAND_X1 } from './CityBridge.js';
+import { sampleBridgeHeight, constrainToBridge, sampleBridgeStation } from './CityBridge.js';
 import { buildVolumetricHeadlightBeams, getWispySmokeTexture } from './StreetCinemaFX.js';
 import { buildPoliceCar, buildSpeedTraps, buildRainSystem, updateRainSystem } from './NFSFeatures.js';
 import {
@@ -201,13 +201,14 @@ export class ViceCityGame {
     this.smokeParticles = [];
     this.smokeTex = getWispySmokeTexture();
 
-    // Player car state on Ocean Drive facing North (-Z -> yaw = Math.PI)
+    // Initial hero car parked right on the elevated Start/Finish Sky-Bridge deck!
+    const initC = CIRCUITS[0];
     this.playerState = {
-      x: 208,
-      z: 60,
+      x: initC.startX,
+      z: initC.startZ,
       vx: 0,
       vz: 0,
-      yaw: Math.PI,
+      yaw: initC.startYaw,
       speed: 0,
       forwardSpeed: 0,
       steerAngle: 0,
@@ -224,12 +225,14 @@ export class ViceCityGame {
       totalProgress: 0,
       finished: false,
       finishTime: 0,
-      y: 0,
+      y: initC.startY || 0,
       vy: 0,
       airTime: 0,
       hp: 100,
       empCharges: 1
     };
+    this.camPos.set(initC.startX - 5, (initC.startY || 0) + 3, initC.startZ - 7);
+    this.camLook.set(initC.startX, (initC.startY || 0) + 0.9, initC.startZ);
     // Load cash, REP, owned cars & perks BEFORE spawning player car!
     const savedCash = CrazyGamesSDK.getItem('vice_cash');
     this.cash = savedCash === null ? 3500 : Number(savedCash);
@@ -259,7 +262,9 @@ export class ViceCityGame {
     this.sirenHigh = true;
     this.rainEnabled = false;
     this.rainLines = buildRainSystem(this.scene, 480);
+    const preTrackCount = (this.world.trackColliders || []).length;
     this.speedTraps = buildSpeedTraps(this.scene, this.world.trackColliders || this.world.colliders);
+    this.speedTrapColliders = (this.world.trackColliders || []).slice(preTrackCount);
     this.world.colliders = [
       ...(this.world.trackColliders || []),
       ...(this.world.beachColliders || []),
@@ -275,6 +280,7 @@ export class ViceCityGame {
     // Street Race settings & crisp 3D sky beacon on active checkpoint!
     this.raceTotalLaps = 2;
     this.world.gateGroup.visible = true;
+    if (this.atmosphereFX?.group) this.atmosphereFX.group.visible = !this.isFullBridgeActive();
     this.finishCountdown = -1; // ticks down if someone else wins first
     this.winnerName = null;
     this.checkpointBeacon = new THREE.Mesh(
@@ -346,7 +352,7 @@ export class ViceCityGame {
     this.headlightCones = buildHeadlightCones(this.playerModel.root, headOpt?.color ?? 0xeef8ff);
     this.volumetricBeams = buildVolumetricHeadlightBeams(this.playerModel.root, headOpt?.color ?? 0xdbeeff);
     this.cockpit = buildCockpitRig(this.playerModel.root);
-    this.playerModel.root.position.set(this.playerState.x, 0, this.playerState.z);
+    this.playerModel.root.position.set(this.playerState.x, this.playerState.y || 0, this.playerState.z);
     this.playerModel.root.rotation.y = this.playerState.yaw;
     this.scene.add(this.playerModel.root);
     SoundManager.setEnginePitch(base.pitchMult || 1.0);
@@ -441,7 +447,10 @@ export class ViceCityGame {
       const row = Math.floor(gridSlot / 2);
       this.playerState.x = c.startX + rightX * (col === 0 ? -2.8 : 2.8) + backX * (row * 10);
       this.playerState.z = c.startZ + rightZ * (col === 0 ? -2.8 : 2.8) + backZ * (row * 10);
+      this.playerState.y = this.isFullBridgeActive() ? sampleBridgeHeight(this.playerState.x, this.playerState.z).y : 0;
       this.playerState.yaw = c.startYaw;
+      this.camPos.set(this.playerState.x - Math.sin(c.startYaw) * 9, this.playerState.y + 3.4, this.playerState.z - Math.cos(c.startYaw) * 9);
+      this.camLook.set(this.playerState.x, this.playerState.y + 1.2, this.playerState.z);
       this.playerState.nextGate = 1;
       this.playerState.lap = 1;
       this.playerState.totalProgress = 0;
@@ -459,6 +468,7 @@ export class ViceCityGame {
       this.draftWindow = 0;
       this.ghostSystem?.resetCurrent();
       this.world.gateGroup.visible = true;
+    if (this.atmosphereFX?.group) this.atmosphereFX.group.visible = !this.isFullBridgeActive();
       if (this.checkpointBeacon) this.checkpointBeacon.visible = true;
 
       // Boss "Pink Slip" 1v1 duel every 3 wins (if at least 1 car is unowned!)
@@ -473,7 +483,8 @@ export class ViceCityGame {
         this.scene.add(bModel.root);
         const bx = c.startX + rightX * 2.8;
         const bz = c.startZ + rightZ * 2.8;
-        bModel.root.position.set(bx, 0, bz);
+        const by = this.isFullBridgeActive() ? sampleBridgeHeight(bx, bz).y : 0;
+        bModel.root.position.set(bx, by, bz);
         bModel.root.rotation.y = c.startYaw;
         this.rivals.push({
           def: bCar,
@@ -481,7 +492,9 @@ export class ViceCityGame {
           isBoss: true,
           model: bModel,
           x: bx,
+          y: by,
           z: bz,
+          laneOff: 2.8,
           yaw: c.startYaw,
           speed: 0,
           maxSpeed: Math.max(60, this.playerDef.stats.maxSpeed * 0.9 * this.bossDef.speedMult),
@@ -503,6 +516,8 @@ export class ViceCityGame {
           const rRow = i === 0 ? 0 : 10;
           r.x = c.startX + rightX * rCol + backX * rRow;
           r.z = c.startZ + rightZ * rCol + backZ * rRow;
+          r.y = this.isFullBridgeActive() ? sampleBridgeHeight(r.x, r.z).y : 0;
+          r.laneOff = i === 0 ? -3.6 : i === 1 ? 0 : 3.6;
           r.yaw = c.startYaw;
           r.speed = 0;
           r.nextGate = 1;
@@ -511,7 +526,7 @@ export class ViceCityGame {
           r.finished = false;
           r.isBoss = false;
           r.label = r.def.shortName;
-          r.model.root.position.set(r.x, 0, r.z);
+          r.model.root.position.set(r.x, r.y, r.z);
           r.model.root.rotation.y = c.startYaw;
         });
       }
@@ -561,7 +576,7 @@ export class ViceCityGame {
     this.driftScore = 0;
     this.raceElapsedMs = 0;
     if (this.driftSparks) this.driftSparks.clearSkidmarks();
-    this.playerModel.root.position.set(this.playerState.x, 0, this.playerState.z);
+    this.playerModel.root.position.set(this.playerState.x, this.playerState.y || 0, this.playerState.z);
     this.playerModel.root.rotation.y = this.playerState.yaw;
   }
 
@@ -644,8 +659,9 @@ export class ViceCityGame {
     const c0 = CIRCUITS[this.circuitIndex] || CIRCUITS[0];
     this.playerState.x = c0.startX;
     this.playerState.z = c0.startZ;
+    this.playerState.y = this.isFullBridgeActive() ? sampleBridgeHeight(c0.startX, c0.startZ).y : 0;
     this.playerState.yaw = c0.startYaw;
-    this.playerModel.root.position.set(c0.startX, 0, c0.startZ);
+    this.playerModel.root.position.set(c0.startX, this.playerState.y, c0.startZ);
     this.playerModel.root.rotation.y = c0.startYaw;
   }
 
@@ -671,7 +687,7 @@ export class ViceCityGame {
     this.calloutTimer = duration;
   }
 
-  spawnSmoke(x, z, size = 1.0) {
+  spawnSmoke(x, z, size = 1.0, y = 0) {
     const spMat = new THREE.SpriteMaterial({
       map: this.smokeTex,
       transparent: true,
@@ -679,7 +695,7 @@ export class ViceCityGame {
       depthWrite: false
     });
     const m = new THREE.Sprite(spMat);
-    m.position.set(x, 0.45, z);
+    m.position.set(x, y + 0.45, z);
     m.scale.setScalar(size * 1.45);
     this.scene.add(m);
     this.smokeParticles.push({ mesh: m, life: 0.72, maxLife: 0.72, vy: 1.65 });
@@ -1825,7 +1841,7 @@ export class ViceCityGame {
       this.turntableCar = null;
     }
     this.scene.add(this.playerModel.root);
-    this.playerModel.root.position.set(this.playerState.x, 0, this.playerState.z);
+    this.playerModel.root.position.set(this.playerState.x, this.playerState.y || 0, this.playerState.z);
     this.playerModel.root.rotation.set(0, this.playerState.yaw, 0);
     this.phase = 'menu';
     this.refreshMenuUI();
@@ -1969,6 +1985,7 @@ export class ViceCityGame {
     this.menuEl.querySelector('#btn-lap-2').classList.toggle('active', this.raceTotalLaps === 2);
     this.menuEl.querySelector('#btn-lap-3').classList.toggle('active', this.raceTotalLaps === 3);
     this.world.gateGroup.visible = true;
+    if (this.atmosphereFX?.group) this.atmosphereFX.group.visible = !this.isFullBridgeActive();
     const ownedCar = this.isCarOwned(this.carIndex);
     const bossReady = ownedCar && this.isBossReady();
     const playBtn = this.menuEl.querySelector('#btn-play');
@@ -2186,8 +2203,8 @@ export class ViceCityGame {
       t.mesh.visible = true;
       t.mesh.position.set(t.x, 0, t.z);
 
-      // Solid elastic collision & knockback / Near-miss with player car
-      if (this.phase === 'playing') {
+      // Ground traffic stays down on the city avenues below when racing on the elevated Sky-Bridge!
+      if (this.phase === 'playing' && !this.isFullBridgeActive()) {
         const dx = p.x - t.x;
         const dz = p.z - t.z;
         const dist = Math.hypot(dx, dz);
@@ -2289,47 +2306,51 @@ export class ViceCityGame {
     }
     if (this.mode !== 'race') return;
     const wps = this.world.raceWaypoints;
+    const onFullBridge = this.isFullBridgeActive();
     for (const r of this.rivals) {
       if (this.phase !== 'playing') continue;
       const target = wps[r.nextGate];
-      const curB = BIOMES[this.biomeIndex] || BIOMES[0];
-      // Smart bridge lane-mouth guidance so AI rivals never clip the bridge approach jersey walls!
       let tx = target.x;
       let tz = target.z;
-      if (curB.id === 'city' && this.circuitIndex === 0) {
-        if (r.nextGate === 2 && r.x < 228 && r.z < -12) {
-          tx = 208;
-          tz = -5.8;
-        } else if (r.nextGate === 5 && r.x > 218) {
-          tx = 208;
-          tz = 5.8;
-        }
+      if (onFullBridge) {
+        // Exact spline-station lookahead steering with lane offset so rivals race side-by-side cleanly!
+        const info = sampleBridgeHeight(r.x, r.z);
+        const look = sampleBridgeStation(info.idx + 12);
+        const lane = r.laneOff || 0;
+        tx = look.x + look.nx * lane;
+        tz = look.z + look.nz * lane;
       }
       const dx = tx - r.x;
       const dz = tz - r.z;
       const dist = Math.hypot(target.x - r.x, target.z - r.z);
       const desiredYaw = Math.atan2(dx, dz);
       const err = normalizeAngle(desiredYaw - r.yaw);
-      r.yaw = normalizeAngle(r.yaw + Math.max(-2.6, Math.min(2.6, err * 3.1)) * dt);
-      const targetSpd = r.maxSpeed * (Math.abs(err) > 0.45 ? 0.56 : 1.0);
+      r.yaw = normalizeAngle(r.yaw + Math.max(-2.8, Math.min(2.8, err * 3.4)) * dt);
+      const targetSpd = r.maxSpeed * (Math.abs(err) > 0.45 ? 0.68 : 1.0);
       r.speed += (targetSpd - r.speed) * Math.min(1, dt * 1.8);
       r.x += Math.sin(r.yaw) * r.speed * dt;
       r.z += Math.cos(r.yaw) * r.speed * dt;
-      // Solid building/wall collision for Street Race AI rivals!
-      const raceTmp = { x: r.x, z: r.z, vx: Math.sin(r.yaw) * r.speed, vz: Math.cos(r.yaw) * r.speed };
-      for (const col of this.world.colliders) {
-        resolveCircleAABB(raceTmp, 1.95, col);
-      }
-      if (Math.hypot(raceTmp.x - r.x, raceTmp.z - r.z) > 0.05) {
-        r.x = raceTmp.x;
-        r.z = raceTmp.z;
-        r.speed *= 0.65;
+      if (onFullBridge) {
+        const rTmp = { x: r.x, z: r.z, vx: Math.sin(r.yaw) * r.speed, vz: Math.cos(r.yaw) * r.speed };
+        const info = constrainToBridge(rTmp, 1.95);
+        r.x = rTmp.x;
+        r.z = rTmp.z;
+        r.y = info.y;
+      } else {
+        // Solid building/wall collision for Street Race AI rivals on flat tracks!
+        const raceTmp = { x: r.x, z: r.z, vx: Math.sin(r.yaw) * r.speed, vz: Math.cos(r.yaw) * r.speed };
+        for (const col of this.world.colliders) {
+          resolveCircleAABB(raceTmp, 1.95, col);
+        }
+        if (Math.hypot(raceTmp.x - r.x, raceTmp.z - r.z) > 0.05) {
+          r.x = raceTmp.x;
+          r.z = raceTmp.z;
+          r.speed *= 0.65;
+        }
+        r.y = 0;
       }
       r.wheelSpin += (r.speed / 0.37) * dt;
-      const curBR = BIOMES[this.biomeIndex] || BIOMES[0];
-      const rBridge = curBR.id === 'city' ? sampleBridgeHeight(r.x, r.z) : { onBridge: false, y: 0, slope: 0 };
-      r.y = rBridge.onBridge ? rBridge.y : 0;
-      const rPitch = rBridge.onBridge ? -Math.sin(r.yaw) * Math.atan(rBridge.slope) : 0;
+      const rPitch = onFullBridge ? -Math.atan(sampleBridgeHeight(r.x, r.z).slope) : 0;
       r.model.root.position.set(r.x, r.y, r.z);
       r.model.root.rotation.y = r.yaw;
       if (r.model.bodyTilt) r.model.bodyTilt.rotation.x = rPitch;
@@ -2361,7 +2382,7 @@ export class ViceCityGame {
         p.vz *= 0.88;
         this.shake = Math.max(this.shake, 0.42);
         SoundManager.playBump(0.7);
-        this.driftSparks?.emitSparks((p.x + r.x) * 0.5, (p.z + r.z) * 0.5, nx, nz, 14);
+        this.driftSparks?.emitSparks((p.x + r.x) * 0.5, (p.z + r.z) * 0.5, nx, nz, 14, (p.y || 0) + 0.55);
       }
 
       if (dist < 26) {
@@ -2510,6 +2531,11 @@ export class ViceCityGame {
     this.showShopToast('SAVED SNAPSHOT!');
   }
 
+  isFullBridgeActive() {
+    const curB = BIOMES[this.biomeIndex] || BIOMES[0];
+    return curB.id === 'city' && this.circuitIndex === 0 && this.mode === 'race';
+  }
+
   selectBiome(idx) {
     SoundManager.unlock();
     SoundManager.playClick();
@@ -2521,7 +2547,7 @@ export class ViceCityGame {
     // ACTUALLY SWAP THE ENTIRE MAP! Hide all city buildings & neon outside CITY!
     if (this.world.cityGroup) this.world.cityGroup.visible = isCity;
     if (this.world.beachGroup) this.world.beachGroup.visible = isCoastal;
-    if (this.atmosphereFX?.group) this.atmosphereFX.group.visible = isCity;
+    if (this.atmosphereFX?.group) this.atmosphereFX.group.visible = isCity && this.circuitIndex !== 0;
     if (this.pedestrians) {
       this.pedestrians.forEach((ped) => { ped.group.visible = isCity; });
     }
@@ -2531,20 +2557,32 @@ export class ViceCityGame {
       });
     }
 
-    // Swap track layout seamlessly: CITY gets the Bay Bridge Crossing Loop; other biomes stay flat!
-    const useBridge = isCity && this.circuitIndex === 0;
+    // Swap track layout seamlessly: CITY gets the FULL Elevated Sky-Bridge Circuit; other biomes stay flat!
+    const fullBridge = isCity && this.circuitIndex === 0;
     const rawWps = isCity
       ? (CIRCUITS[this.circuitIndex]?.waypoints || BRIDGE_CITY_WAYPOINTS)
       : FLAT_CITY_WAYPOINTS;
     if (this.world.raceTrackFX?.group) {
       this.scene.remove(this.world.raceTrackFX.group);
     }
-    this.world.raceWaypoints = rawWps.map(([x, z]) => new THREE.Vector3(x, 0, z));
-    this.world.raceTrackFX = buildNFSRaceTrackFX(this.scene, this.world.raceWaypoints, { useBridge });
+    this.world.raceWaypoints = rawWps.map(([x, z, y = 0]) => new THREE.Vector3(x, fullBridge ? y : 0, z));
+    this.world.raceTrackFX = buildNFSRaceTrackFX(this.scene, this.world.raceWaypoints, { fullBridge });
     this.world.gateGroup = this.world.raceTrackFX.group;
     this.world.gateMeshes = this.world.raceTrackFX.gates;
     this.world.gateGroup.visible = this.mode === 'race';
-    this.world.trackColliders = [...(this.world.raceTrackFX.pillarColliders || [])];
+    this.world.trackColliders = [
+      ...(this.speedTrapColliders || []),
+      ...(this.world.raceTrackFX.pillarColliders || [])
+    ];
+
+    // Update hero preview car height onto the active track surface cleanly
+    const c0 = CIRCUITS[this.circuitIndex] || CIRCUITS[0];
+    this.playerState.x = fullBridge ? c0.startX : 208;
+    this.playerState.z = fullBridge ? c0.startZ : -298;
+    this.playerState.yaw = fullBridge ? c0.startYaw : 0;
+    this.playerState.y = fullBridge ? sampleBridgeHeight(this.playerState.x, this.playerState.z).y : 0;
+    this.playerModel.root.position.set(this.playerState.x, this.playerState.y, this.playerState.z);
+    this.playerModel.root.rotation.y = this.playerState.yaw;
 
     // Rebuild active solid colliders EXACTLY 1:1 to what is visible (zero ghost hits!)
     const activeColliders = [...(this.world.trackColliders || [])];
@@ -2622,11 +2660,16 @@ export class ViceCityGame {
     if (this.world.raceTrackFX?.group) {
       this.scene.remove(this.world.raceTrackFX.group);
     }
-    this.world.raceWaypoints = c.waypoints.map(([x, z]) => new THREE.Vector3(x, 0, z));
-    this.world.raceTrackFX = buildNFSRaceTrackFX(this.scene, this.world.raceWaypoints, { useBridge: Boolean(c.useBridge) });
+    this.world.raceWaypoints = c.waypoints.map(([x, z, y = 0]) => new THREE.Vector3(x, c.fullBridge ? y : 0, z));
+    this.world.raceTrackFX = buildNFSRaceTrackFX(this.scene, this.world.raceWaypoints, { fullBridge: Boolean(c.fullBridge) });
     this.world.gateGroup = this.world.raceTrackFX.group;
     this.world.gateMeshes = this.world.raceTrackFX.gates;
     this.world.gateGroup.visible = true;
+    if (this.atmosphereFX?.group) this.atmosphereFX.group.visible = !this.isFullBridgeActive();
+    this.world.trackColliders = [
+      ...(this.speedTrapColliders || []),
+      ...(this.world.raceTrackFX.pillarColliders || [])
+    ];
 
     // Apply circuit signature lighting & weather
     this.timeKey = c.timeKey;
@@ -2638,8 +2681,9 @@ export class ViceCityGame {
     // Position hero preview car on the new circuit's start straight
     this.playerState.x = c.startX;
     this.playerState.z = c.startZ;
+    this.playerState.y = c.fullBridge ? sampleBridgeHeight(c.startX, c.startZ).y : 0;
     this.playerState.yaw = c.startYaw;
-    this.playerModel.root.position.set(c.startX, 0, c.startZ);
+    this.playerModel.root.position.set(c.startX, this.playerState.y, c.startZ);
     this.playerModel.root.rotation.y = c.startYaw;
     this.refreshMenuUI();
   }
@@ -3055,6 +3099,12 @@ export class ViceCityGame {
   }
 
   updatePoliceAndTraps(dt, tSec) {
+    // Ground-level police stay parked off the elevated Sky-Bridge during bridge races!
+    if (this.isFullBridgeActive()) {
+      for (const c of this.cops) c.model.root.visible = false;
+      return;
+    }
+    for (const c of this.cops) c.model.root.visible = true;
     const p = this.playerState;
     const flash = Math.sin(tSec * 16) > 0;
     let closestCop = Infinity;
@@ -3238,7 +3288,7 @@ export class ViceCityGame {
     const tSec = now * 0.001;
 
     const p = this.playerState;
-    const carPos = new THREE.Vector3(p.x, 0, p.z);
+    const carPos = new THREE.Vector3(p.x, p.y || 0, p.z);
 
     // Update world shader time, swaying palms, NFS racing line & sun shadow center
     CityBuilder.update(this.world, tSec, carPos, dt, p.nextGate);
@@ -3262,10 +3312,10 @@ export class ViceCityGame {
         this.volumetricBeams.mat.uniforms.uOpacity.value = this.timeKey === 'night' ? 0.17 : 0.08;
       }
     }
-    // #8 Planar wet-road reflection: active in CITY dusk/night when FPS governor allows!
+    // #8 Planar wet-road reflection: active on flat CITY dusk/night roads when FPS governor allows!
     if (this.world.wetReflector) {
       const curBiome = BIOMES[this.biomeIndex] || BIOMES[0];
-      this.world.wetReflector.visible = this.heavyFXEnabled && curBiome.id === 'city' && this.timeKey !== 'day';
+      this.world.wetReflector.visible = this.heavyFXEnabled && curBiome.id === 'city' && !this.isFullBridgeActive() && this.timeKey !== 'day';
     }
     // #10 Background-only radial motion blur: ramps gently above 145 KM/H when FPS governor allows!
     if (this.postFX?.blurPass) {
@@ -3311,13 +3361,13 @@ export class ViceCityGame {
 
     if (this.phase === 'photo') {
       const horiz = Math.cos(this.orbitPitch) * this.photoDist;
-      const camY = Math.max(0.55, Math.sin(this.orbitPitch) * this.photoDist + 0.5);
+      const camY = (p.y || 0) + Math.max(0.55, Math.sin(this.orbitPitch) * this.photoDist + 0.5);
       this.camera.position.set(
         p.x + Math.sin(this.orbitAngle) * horiz,
         camY,
         p.z + Math.cos(this.orbitAngle) * horiz
       );
-      this.camera.lookAt(p.x, 0.85, p.z);
+      this.camera.lookAt(p.x, (p.y || 0) + 0.85, p.z);
       this.postFX.render();
       return;
     }
@@ -3369,20 +3419,21 @@ export class ViceCityGame {
     }
 
     if (this.phase === 'menu') {
-      // Interactive NFS/Vice City showroom hero orbit with studio rim lights!
+      // Interactive NFS/Vice City showroom hero orbit on the elevated Sky-Bridge!
       if (!this.draggingOrbit) this.orbitAngle += dt * 0.24;
+      const baseY = p.y || 0;
       this.showroomLights.visible = true;
-      this.showroomLights.position.set(p.x, 0, p.z);
+      this.showroomLights.position.set(p.x, baseY, p.z);
       this.showroomLights.rotation.y = this.orbitAngle * 0.35;
       const dist = 6.75;
       const horiz = Math.cos(this.orbitPitch) * dist;
-      const camY = Math.max(1.05, Math.sin(this.orbitPitch) * dist + 0.42);
+      const camY = baseY + Math.max(1.05, Math.sin(this.orbitPitch) * dist + 0.42);
       this.camera.position.set(
         p.x + Math.sin(this.orbitAngle) * horiz,
         camY,
         p.z + Math.cos(this.orbitAngle) * horiz
       );
-      this.camera.lookAt(p.x, 0.78, p.z);
+      this.camera.lookAt(p.x, baseY + 0.78, p.z);
       this.updateTraffic(dt);
       updateSoaringBirds(this.birds, dt, tSec, this.timeKey !== 'night');
       updatePedestrians(this.pedestrians, dt, tSec);
@@ -3407,7 +3458,7 @@ export class ViceCityGame {
 
     if (this.phase === 'intro') {
       this.showroomLights.visible = true;
-      this.showroomLights.position.set(p.x, 0, p.z);
+      this.showroomLights.position.set(p.x, p.y || 0, p.z);
       this.intro.update(dt, this.camera);
       this.updateTraffic(dt);
       updateSoaringBirds(this.birds, dt, tSec, this.timeKey !== 'night');
@@ -3467,17 +3518,19 @@ export class ViceCityGame {
       if (this.fwPulseTimer <= 0) {
         this.fwPulseTimer = 0.28;
         const g = this.world.raceWaypoints[0];
-        this.fxPlus?.burstFireworks(g.x + (Math.random() - 0.5) * 26, 12 + Math.random() * 8, g.z + (Math.random() - 0.5) * 18, 46);
-        this.fxPlus?.burstFireworks(p.x + (Math.random() - 0.5) * 14, 9 + Math.random() * 6, p.z + (Math.random() - 0.5) * 14, 34);
+        this.fxPlus?.burstFireworks(g.x + (Math.random() - 0.5) * 26, (g.y || 0) + 12 + Math.random() * 8, g.z + (Math.random() - 0.5) * 18, 46);
+        this.fxPlus?.burstFireworks(p.x + (Math.random() - 0.5) * 14, (p.y || 0) + 9 + Math.random() * 6, p.z + (Math.random() - 0.5) * 14, 34);
       }
       p.x += p.vx * slowDt;
       p.z += p.vz * slowDt;
-      this.playerModel.root.position.set(p.x, 0, p.z);
+      const winY = this.isFullBridgeActive() ? sampleBridgeHeight(p.x, p.z).y : 0;
+      p.y = winY;
+      this.playerModel.root.position.set(p.x, winY, p.z);
       this.fxPlus?.update(dt, this.rainEnabled);
       // Hero slow-mo victory crane orbit camera!
       const ang = p.yaw + 0.55 + (1.25 - this.slowMoTimer) * 1.15;
-      this.camera.position.set(p.x + Math.sin(ang) * 7.6, 2.55, p.z + Math.cos(ang) * 7.6);
-      this.camera.lookAt(p.x, 0.9, p.z);
+      this.camera.position.set(p.x + Math.sin(ang) * 7.6, winY + 2.55, p.z + Math.cos(ang) * 7.6);
+      this.camera.lookAt(p.x, winY + 0.9, p.z);
       this.updateHUD(dt);
       this.postFX.render();
       if (this.slowMoTimer <= 0 && this.pendingResults) {
@@ -3495,10 +3548,11 @@ export class ViceCityGame {
         p.boostCharge = Math.min(100, p.boostCharge + 8 * dt);
       }
       const curBiome = BIOMES[this.biomeIndex] || BIOMES[0];
+      const onFullBridge = this.isFullBridgeActive();
       DrivingPhysics3D.step(dt, p, input, this.playerDef.stats, this.world.colliders, {
         gripMult: curBiome.gripMult || 1.0,
         openCoast: curBiome.id === 'city' || curBiome.id === 'sea',
-        bridgeOpen: curBiome.id === 'city',
+        bridgeConstrain: onFullBridge ? constrainToBridge : null,
         onBoost: () => {
           if (MISSION_DEFS[this.missionIdx % MISSION_DEFS.length].id === 'nitro_3') this.missionProg++;
           if (this.hasPerk('twin_nos')) p.boostTimer *= 1.45;
@@ -3518,14 +3572,16 @@ export class ViceCityGame {
           }
           SoundManager.playBump(intensity);
           this.shake = Math.max(this.shake, intensity * (this.hasPerk('armor') ? 0.3 : 0.65));
-          this.driftSparks?.emitSparks(p.x, p.z, -Math.sin(p.yaw), -Math.cos(p.yaw), Math.round(10 + intensity * 14));
+          this.driftSparks?.emitSparks(p.x, p.z, -Math.sin(p.yaw), -Math.cos(p.yaw), Math.round(10 + intensity * 14), (p.y || 0) + 0.55);
         }
       });
 
-      // Persistent twin tire skidmarks on drifts & hard braking (subtle neon tint if underglow equipped!)
+      // Persistent twin tire skidmarks directly on the active road/bridge deck!
       const underOpt = ACCESSORY_OPTIONS.underglow.find((u) => u.id === this.custom.underglow);
       const layingRubber = (p.isDrifting || (input.throttle < 0 && p.forwardSpeed > 18)) && p.speed > 10;
-      this.driftSparks?.recordTireMarks(p.x, p.z, p.yaw, layingRubber, p.isDrifting ? (underOpt?.color ?? null) : null);
+      const bNow = onFullBridge ? sampleBridgeHeight(p.x, p.z) : null;
+      p.y = bNow ? bNow.y : 0;
+      this.driftSparks?.recordTireMarks(p.x, p.z, p.yaw, layingRubber, p.isDrifting ? (underOpt?.color ?? null) : null, p.y);
 
       if (p.isDrifting) {
         const dPts = p.speed * dt * (this.hasPerk('drift_pro') ? 3.0 : 2.2);
@@ -3536,15 +3592,13 @@ export class ViceCityGame {
           const rz = p.z - Math.cos(p.yaw) * 1.9 - Math.sin(p.yaw) * 0.9;
           const lx = p.x - Math.sin(p.yaw) * 1.9 - Math.cos(p.yaw) * 0.9;
           const lz = p.z - Math.cos(p.yaw) * 1.9 + Math.sin(p.yaw) * 0.9;
-          this.spawnSmoke(rx, rz, 0.9);
-          this.spawnSmoke(lx, lz, 0.9);
+          this.spawnSmoke(rx, rz, 0.9, p.y);
+          this.spawnSmoke(lx, lz, 0.9, p.y);
         }
       }
 
-      // Sync 3D car model position + smooth arched Miami Bridge elevation & pitch!
-      const bridgeH = curBiome.id === 'city' ? sampleBridgeHeight(p.x, p.z) : { onBridge: false, y: 0, slope: 0 };
-      p.y = bridgeH.onBridge ? bridgeH.y : 0;
-      const bridgePitch = bridgeH.onBridge ? -Math.sin(p.yaw) * Math.atan(bridgeH.slope) : 0;
+      // Sync 3D car model position + smooth Sky-Bridge slope pitch!
+      const bridgePitch = bNow ? -Math.atan(bNow.slope) : 0;
       const m = this.playerModel;
       m.root.position.set(p.x, p.y, p.z);
       m.root.rotation.y = p.yaw;
@@ -3640,7 +3694,7 @@ export class ViceCityGame {
       // Record & replay holographic Ghost Car of your best lap!
       if (this.mode === 'race' && this.ghostSystem) {
         const lapMs = this.raceElapsedMs - this.lapStartMs;
-        this.ghostSystem.record(dt, lapMs, p.x, p.z, p.yaw);
+        this.ghostSystem.record(dt, lapMs, p.x, p.z, p.yaw, p.y || 0);
         this.ghostSystem.updateReplay(lapMs, true);
       } else {
         this.ghostSystem?.updateReplay(0, false);
@@ -3648,7 +3702,7 @@ export class ViceCityGame {
 
       // Wet-road rooster-tail water spray in Night/Rain mode
       if (this.rainEnabled && p.speed > 18) {
-        this.fxPlus?.emitWaterSpray(p.x, p.z, p.yaw, p.speed);
+        this.fxPlus?.emitWaterSpray(p.x, p.z, p.yaw, p.speed, p.y || 0);
       }
 
       // Brake light flare & nitro/backfire flames
@@ -3947,10 +4001,12 @@ export class ViceCityGame {
     ctx.fillRect(OCEAN_X * scale, -600 * scale, 102 * scale, 1200 * scale);
 
     // Subtle city block building footprints for real GTA / NFS GPS depth!
-    ctx.fillStyle = 'rgba(255,255,255,0.08)';
-    for (const c of this.world.colliders) {
-      if (c.maxX - c.minX > 120) continue;
-      ctx.fillRect(c.minX * scale, c.minZ * scale, (c.maxX - c.minX) * scale, (c.maxZ - c.minZ) * scale);
+    if (!this.isFullBridgeActive()) {
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      for (const c of this.world.colliders) {
+        if (c.maxX - c.minX > 120) continue;
+        ctx.fillRect(c.minX * scale, c.minZ * scale, (c.maxX - c.minX) * scale, (c.maxZ - c.minZ) * scale);
+      }
     }
 
     // Crisp city road grid
@@ -3969,12 +4025,21 @@ export class ViceCityGame {
       ctx.stroke();
     }
 
-    // Draw Miami Cable-Stayed Bay Bridge & Harbor Lookout Island right on GPS radar in CITY view!
-    if (biome.id === 'city') {
-      ctx.fillStyle = 'rgba(205,216,232,0.72)';
-      ctx.fillRect(BRIDGE_X0 * scale, -12 * scale, (BRIDGE_X1 - BRIDGE_X0) * scale, 24 * scale);
-      ctx.fillStyle = 'rgba(180,205,220,0.8)';
-      ctx.fillRect(BRIDGE_X1 * scale, -24 * scale, (ISLAND_X1 - BRIDGE_X1) * scale, 48 * scale);
+    // Draw elevated Sky-Bridge deck outline cleanly right on GPS radar in CITY view!
+    if (biome.id === 'city' && this.world.raceTrackFX?.curve) {
+      const bPts = this.world.raceTrackFX.curve.getPoints(120);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(205,216,232,0.75)';
+      ctx.lineWidth = 10;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      bPts.forEach((pt, i) => {
+        if (i === 0) ctx.moveTo(pt.x * scale, pt.z * scale);
+        else ctx.lineTo(pt.x * scale, pt.z * scale);
+      });
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Glowing GPS route ribbon & pulsing active checkpoint ring
