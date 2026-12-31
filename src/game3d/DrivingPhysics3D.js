@@ -121,18 +121,75 @@ export const DrivingPhysics3D = {
     const nRightZ = -Math.sin(state.yaw);
 
     const throttle = input.throttle || 0;
+    const isTouchBrake = Boolean(input.brake);
+    const reverseHold = Boolean(input.reverseHold); // keyboard S / ArrowDown holds to brake & reverse
     const cap = maxSpeedMs * boostMult * (drifting ? 0.94 : 1.0);
-    if (throttle > 0 || state.boostActive) {
-      forwardSpeed += accelMs * (state.boostActive ? 1.65 : throttle) * safeDt;
-    } else if (throttle < 0) {
-      if (forwardSpeed > 2) forwardSpeed -= accelMs * 2.2 * safeDt;
-      else forwardSpeed -= accelMs * 0.85 * safeDt;
+    const maxReverseMs = 22;
+
+    if (!state.gearMode) state.gearMode = 'D';
+    state.reverseHoldTimer = state.reverseHoldTimer || 0;
+
+    // ─── COMPLETE REVERSE GEAR STATE MACHINE (mobile + keyboard) ───
+    if (isTouchBrake) {
+      // Dedicated mobile BRAKE pedal:
+      if (forwardSpeed > 1.8) {
+        // Moving forward: strong braking, never snap into reverse at high speed
+        forwardSpeed -= accelMs * 2.4 * safeDt;
+        state.reverseHoldTimer = 0;
+      } else if (forwardSpeed < -1.8) {
+        // Moving backwards: slow/brake the reverse motion back to 0
+        forwardSpeed += accelMs * 2.1 * safeDt;
+        state.reverseHoldTimer = 0;
+      } else {
+        // Stationary: hold BRAKE briefly to engage R (or toggle back to D if already in R)
+        forwardSpeed *= Math.pow(0.08, safeDt);
+        state.reverseHoldTimer += safeDt;
+        if (state.reverseHoldTimer >= 0.24) {
+          state.gearMode = state.gearMode === 'R' ? 'D' : 'R';
+          state.reverseHoldTimer = -999; // require releasing BRAKE before toggling again
+        }
+      }
+    } else if (reverseHold) {
+      // Keyboard S / ArrowDown: brakes forward motion, engages R near stop, and drives backwards while held
+      state.reverseHoldTimer = 0;
+      if (forwardSpeed > 1.8) {
+        forwardSpeed -= accelMs * 2.4 * safeDt;
+      } else {
+        state.gearMode = 'R';
+        forwardSpeed -= accelMs * 0.92 * safeDt;
+      }
     } else {
-      forwardSpeed *= Math.pow(0.55, safeDt);
+      state.reverseHoldTimer = 0;
+      if (throttle > 0 || state.boostActive) {
+        if (state.gearMode === 'R' && !input.autoForwardFromReverse) {
+          // Mobile: pressing GAS while R is engaged physically accelerates backwards!
+          forwardSpeed -= accelMs * 0.94 * safeDt;
+        } else if (state.gearMode === 'R' && forwardSpeed < -1.6) {
+          // Keyboard W/Up while reversing: brake to stop before shifting smoothly into D
+          forwardSpeed += accelMs * 2.5 * safeDt;
+        } else {
+          // Restore forward gear cleanly and accelerate
+          state.gearMode = 'D';
+          forwardSpeed += accelMs * (state.boostActive ? 1.65 : throttle) * safeDt;
+        }
+      } else if (throttle < 0) {
+        // Backward-compat fallback when callers only pass { throttle: -1 }
+        if (forwardSpeed > 1.8) {
+          forwardSpeed -= accelMs * 2.2 * safeDt;
+        } else {
+          state.gearMode = 'R';
+          forwardSpeed -= accelMs * 0.88 * safeDt;
+        }
+      } else {
+        // Coast naturally (no throttle/brake held)
+        forwardSpeed *= Math.pow(state.gearMode === 'R' ? 0.42 : 0.55, safeDt);
+        if (Math.abs(forwardSpeed) < 0.2) forwardSpeed = 0;
+      }
     }
 
     if (forwardSpeed > cap) forwardSpeed += (cap - forwardSpeed) * Math.min(1, safeDt * 5);
-    if (forwardSpeed < -20) forwardSpeed = -20;
+    if (forwardSpeed < -maxReverseMs) forwardSpeed = -maxReverseMs;
+    state.isReversing = state.gearMode === 'R';
 
     // Stronger planted lateral grip so normal cornering stays smooth & controlled (drifting stays fun!)
     const gripMult = events.gripMult || 1.0;

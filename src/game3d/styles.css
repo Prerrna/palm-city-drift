@@ -3182,7 +3182,806 @@ body {
   .vc-hud .vc-mission-card { min-width: 168px; padding: 8px 10px; }
 }
 
-/* Boot Preload Screen (prevents blank/placeholder car flash on startup) */
+/* ═══════════════════════════════════════════════════════════════════════════
+   MOBILE LANDSCAPE SIMULATOR EXPERIENCE (Phases 1–9)
+   - Full-screen animated portrait rotate overlay
+   - Virtual analog joystick (Pointer Events + multitouch safe)
+   - Redesigned translucent glass pedals (GAS, BRAKE/REV, NOS, DRIFT, HB, CAM)
+   - Safe-area inset support for notches / Dynamic Islands
+   - Mobile Control Settings modal
+   - Purpose-built landscape HUD layout with zero overlap
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+html, body, #game-container {
+  overscroll-behavior: none;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  height: 100%;
+  height: 100dvh;
+}
+
+/* Portrait Rotate Device Guard */
+.vc-rotate-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  background: radial-gradient(circle at 50% 40%, #101828 0%, #05070d 72%);
+  font-family: var(--ui-font);
+  overflow: hidden;
+  touch-action: none;
+}
+
+.vc-rotate-bg-lines {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(125deg, transparent 46%, rgba(56, 189, 248, 0.06) 50%, transparent 54%),
+    radial-gradient(circle at 50% 100%, rgba(214, 178, 94, 0.08), transparent 55%);
+  pointer-events: none;
+}
+
+.vc-rotate-card {
+  position: relative;
+  text-align: center;
+  max-width: 310px;
+}
+
+.vc-rotate-icon-wrap {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  margin: 0 auto 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #f3f5f9;
+}
+
+.vc-rotate-phone {
+  width: 62px;
+  height: 62px;
+  animation: vc-phone-tilt 2.4s ease-in-out infinite;
+  transform-origin: center center;
+}
+
+.vc-rotate-arc {
+  position: absolute;
+  inset: 0;
+  width: 96px;
+  height: 96px;
+  opacity: 0.85;
+}
+
+@keyframes vc-phone-tilt {
+  0%, 16% { transform: rotate(0deg); }
+  48%, 74% { transform: rotate(-90deg); }
+  100% { transform: rotate(0deg); }
+}
+
+.vc-rotate-eyebrow {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.28em;
+  color: var(--ui-gold);
+  margin-bottom: 8px;
+}
+
+.vc-rotate-title {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--ui-text);
+  margin: 0 0 10px;
+}
+
+.vc-rotate-sub {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--ui-muted);
+  margin: 0;
+}
+
+body.vc-portrait-blocked .vc-hud,
+body.vc-portrait-blocked .vc-mob-pad {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* Reverse Gear Badge Accent (Desktop & Mobile) */
+.vc-hud .vc-gear.is-reverse {
+  background: rgba(248, 113, 113, 0.20);
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fecaca;
+}
+
+/* Mobile-only helper button */
+.vc-mob-only {
+  display: none;
+}
+
+/* ─── Mobile Touch Pad (Analog Joystick + Glass Pedals) ─── */
+.vc-mob-pad {
+  --joy-scale: 1;
+  --btn-scale: 1;
+  --ctrl-opacity: 0.78;
+  --joy-offset-x: 0px;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 22;
+  display: none;
+}
+
+.vc-mob-pad.active {
+  display: block;
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 920px) {
+  .vc-mob-pad.active {
+    display: none;
+  }
+}
+
+.vc-mob-cluster {
+  position: fixed;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: flex-end;
+  pointer-events: none;
+  opacity: var(--ctrl-opacity);
+  transition: opacity 0.18s ease;
+}
+
+.vc-mob-left {
+  left: calc(max(14px, env(safe-area-inset-left)) + var(--joy-offset-x));
+  gap: 10px;
+}
+
+.vc-mob-right {
+  right: max(14px, env(safe-area-inset-right));
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+/* Swapped Layout (Stick on Right, Pedals on Left) */
+.vc-mob-pad.is-swapped .vc-mob-left {
+  left: auto;
+  right: calc(max(14px, env(safe-area-inset-right)) - var(--joy-offset-x));
+  flex-direction: row-reverse;
+}
+
+.vc-mob-pad.is-swapped .vc-mob-right {
+  right: auto;
+  left: max(14px, env(safe-area-inset-left));
+  align-items: flex-start;
+}
+
+/* Virtual Analog Joystick */
+.vc-joy-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: auto;
+  transform: scale(var(--joy-scale));
+  transform-origin: bottom left;
+}
+
+.vc-mob-pad.is-swapped .vc-joy-wrap {
+  transform-origin: bottom right;
+}
+
+.vc-joy-base {
+  position: relative;
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, rgba(16, 22, 34, 0.56) 0%, rgba(8, 10, 16, 0.72) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.vc-joy-base.is-active {
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), 0 0 22px rgba(56, 189, 248, 0.22);
+}
+
+.vc-joy-ring {
+  position: absolute;
+  inset: 14px;
+  border-radius: 50%;
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+}
+
+.vc-joy-tick {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 2px;
+  background: rgba(56, 189, 248, 0.52);
+  pointer-events: none;
+}
+.vc-joy-tick-l { left: 6px; }
+.vc-joy-tick-r { right: 6px; }
+
+.vc-joy-thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, rgba(243, 246, 250, 0.92), rgba(188, 200, 218, 0.78));
+  border: 1.5px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  will-change: transform;
+  transition: transform 0.08s ease-out;
+}
+
+.vc-joy-base.is-active .vc-joy-thumb {
+  transition: none;
+}
+
+.vc-joy-thumb-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #0b0d12;
+  opacity: 0.72;
+}
+
+.vc-joy-hint {
+  font-family: var(--ui-font);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: rgba(235, 240, 248, 0.58);
+}
+
+/* Mobile Driving Buttons & Pedals */
+.vc-mob-util-row,
+.vc-mob-pedal-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  transform: scale(var(--btn-scale));
+  transform-origin: bottom right;
+}
+
+.vc-mob-pad.is-swapped .vc-mob-util-row,
+.vc-mob-pad.is-swapped .vc-mob-pedal-row {
+  transform-origin: bottom left;
+}
+
+.vc-mbtn {
+  position: relative;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-family: var(--ui-font);
+  color: var(--ui-text);
+  background: rgba(11, 14, 21, 0.68);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.vc-mbtn.is-pressed {
+  transform: scale(0.94);
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+.vc-mbtn-icon {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.vc-mbtn-lbl {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.vc-mbtn-sub {
+  font-size: 7.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--ui-muted);
+}
+
+.vc-mbtn-hb {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  margin-bottom: 18px;
+  border-color: rgba(248, 113, 113, 0.36);
+  color: #fecaca;
+}
+
+.vc-mbtn-util {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+
+.vc-mbtn-nos {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border-color: rgba(56, 189, 248, 0.42);
+  color: #bae6fd;
+  overflow: hidden;
+}
+
+.vc-nos-ring {
+  --nos-pct: 70%;
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(rgba(56, 189, 248, 0.45) var(--nos-pct), transparent 0);
+  -webkit-mask: radial-gradient(circle, transparent 62%, #000 64%);
+  mask: radial-gradient(circle, transparent 62%, #000 64%);
+  pointer-events: none;
+}
+
+.vc-mbtn-nos.is-pressed {
+  background: rgba(56, 189, 248, 0.28);
+  border-color: #38bdf8;
+}
+
+.vc-mbtn-drift {
+  height: 44px;
+  min-width: 62px;
+  padding: 0 10px;
+  border-radius: 12px;
+  border-color: rgba(214, 178, 94, 0.38);
+  color: #f3e0aa;
+}
+
+.vc-mbtn-drift.is-pressed {
+  background: rgba(214, 178, 94, 0.26);
+  border-color: var(--ui-gold);
+}
+
+/* Realistic Tall Accelerator & Brake Pedals */
+.vc-mbtn-pedal-bars {
+  width: 24px;
+  height: 14px;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.35) 0 2px,
+    transparent 2px 5px
+  );
+  border-radius: 2px;
+  margin-bottom: 4px;
+}
+
+.vc-mbtn-brake {
+  width: 68px;
+  height: 76px;
+  border-radius: 14px;
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+.vc-mbtn-brake.is-reverse {
+  background: rgba(248, 113, 113, 0.24);
+  border-color: rgba(248, 113, 113, 0.8);
+  color: #fee2e2;
+}
+
+.vc-mbtn-brake.is-pressed {
+  background: rgba(248, 113, 113, 0.34);
+  border-color: #f87171;
+}
+
+.vc-mbtn-gas {
+  width: 72px;
+  height: 100px;
+  border-radius: 16px;
+  border-color: rgba(74, 222, 128, 0.42);
+}
+
+.vc-mbtn-gas.is-pressed {
+  background: rgba(74, 222, 128, 0.28);
+  border-color: #4ade80;
+}
+
+/* ─── Mobile Control Settings Modal ─── */
+.vc-mob-settings-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: rgba(4, 6, 10, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  font-family: var(--ui-font);
+  pointer-events: auto;
+}
+
+.vc-mob-settings-card {
+  width: min(440px, 100%);
+  max-height: 92dvh;
+  overflow-y: auto;
+  background: var(--ui-bg-modal);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  padding: 18px 20px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+}
+
+.vc-ms-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.vc-ms-eyebrow {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: var(--ui-cyan);
+}
+
+.vc-ms-title {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--ui-text);
+  margin: 2px 0 0;
+}
+
+.vc-ms-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ui-text);
+  cursor: pointer;
+}
+
+.vc-ms-body {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.vc-ms-row label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(226, 234, 246, 0.85);
+  margin-bottom: 3px;
+}
+
+.vc-ms-row label b {
+  color: var(--ui-cyan);
+  font-variant-numeric: tabular-nums;
+}
+
+.vc-ms-row input[type="range"] {
+  width: 100%;
+  accent-color: #38bdf8;
+  height: 4px;
+  cursor: pointer;
+}
+
+.vc-ms-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(226, 234, 246, 0.88);
+  padding-top: 4px;
+}
+
+.vc-ms-seg {
+  display: inline-flex;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.vc-ms-seg button {
+  border: none;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ui-muted);
+  font-family: var(--ui-font);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.vc-ms-seg button.active {
+  background: rgba(56, 189, 248, 0.22);
+  color: var(--ui-text);
+}
+
+.vc-ms-switch {
+  min-width: 58px;
+  padding: 5px 12px;
+  border-radius: 99px;
+  border: 1px solid var(--ui-border-strong);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ui-muted);
+  font-family: var(--ui-font);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+}
+
+.vc-ms-switch.is-on {
+  background: rgba(74, 222, 128, 0.20);
+  border-color: rgba(74, 222, 128, 0.6);
+  color: #bbf7d0;
+}
+
+.vc-ms-note {
+  font-size: 10px;
+  color: var(--ui-muted);
+  margin-top: -2px;
+}
+
+.vc-ms-foot {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+/* ─── Purpose-Built Mobile Landscape HUD Layout (zero overlap!) ─── */
+@media (hover: none) and (pointer: coarse), (max-height: 540px) and (orientation: landscape) {
+  .vc-mob-only {
+    display: inline-flex;
+  }
+
+  .vc-hud .vc-hud-hint,
+  .vc-hud .vc-onboard-hud,
+  .vc-hud .vc-mirror-frame {
+    display: none !important;
+  }
+
+  .vc-hud .vc-hud-tl {
+    top: max(8px, env(safe-area-inset-top));
+    left: max(10px, env(safe-area-inset-left));
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .vc-hud .vc-hud-tl .vc-glass {
+    padding: 6px 10px;
+    border-radius: 10px;
+  }
+
+  .vc-hud .vc-district {
+    font-size: 7.5px;
+    margin-bottom: 1px;
+  }
+
+  .vc-hud .vc-pos-big {
+    font-size: 20px;
+  }
+
+  .vc-hud .vc-pos-tot {
+    font-size: 10px;
+  }
+
+  .vc-hud .vc-lap {
+    font-size: 9px;
+    padding-top: 3px;
+  }
+
+  .vc-hud .vc-mission-card {
+    margin-top: 0;
+    min-width: 132px;
+    padding: 6px 9px;
+    border-radius: 9px;
+  }
+
+  .vc-hud .vc-mission-title {
+    font-size: 10px;
+    margin: 1px 0 3px;
+  }
+
+  .vc-hud .vc-mission-meta {
+    font-size: 8.5px;
+    margin-top: 3px;
+  }
+
+  .vc-hud .vc-nav-arrow {
+    top: max(8px, env(safe-area-inset-top));
+    padding: 4px 10px;
+    font-size: 9.5px;
+  }
+
+  .vc-hud .vc-hud-tr {
+    top: max(8px, env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
+    gap: 5px;
+    align-items: flex-end;
+  }
+
+  .vc-hud .vc-hud-icon-btn {
+    width: 30px;
+    height: 30px;
+    font-size: 12px;
+    border-radius: 8px;
+  }
+
+  .vc-hud .vc-minimap {
+    width: 82px;
+    height: 82px;
+  }
+
+  /* Compact bottom-center-left telemetry chip safely cleared of joystick */
+  .vc-hud .vc-hud-bl {
+    left: 50%;
+    right: auto;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    transform: translateX(calc(-100% - 4px));
+  }
+
+  .vc-hud .vc-hud-bl .vc-tel-card {
+    width: 128px;
+    min-width: 0;
+    max-width: 136px;
+    padding: 5px 8px;
+    gap: 2px;
+    border-radius: 10px;
+  }
+
+  .vc-tel-top {
+    padding-bottom: 2px;
+    gap: 4px;
+    white-space: nowrap;
+  }
+
+  .vc-hud .vc-cash { font-size: 9px; white-space: nowrap; }
+  .vc-hud .vc-rep { font-size: 7.5px; white-space: nowrap; }
+  .vc-tel-label, .vc-tel-meta { font-size: 7px; margin-bottom: 2px; }
+  .vc-tel-drift-right { font-size: 9.5px; }
+  .vc-hud .vc-emp-pill { padding: 2px 5px; font-size: 7.5px; }
+
+  /* Compact bottom-center-right speedometer safely cleared of pedals */
+  .vc-hud .vc-hud-br {
+    left: 50%;
+    right: auto;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    transform: translateX(4px);
+  }
+
+  .vc-hud .vc-hud-br .vc-glass {
+    width: 146px;
+    min-width: 0;
+    max-width: 152px;
+    padding: 6px 9px;
+    border-radius: 10px;
+  }
+
+  .vc-hud .vc-tach-wrap {
+    gap: 6px;
+    align-items: center;
+  }
+
+  .vc-hud .vc-tach-canvas {
+    width: 52px;
+    height: 36px;
+  }
+
+  .vc-hud .vc-gear {
+    font-size: 9.5px;
+    padding: 2px 6px;
+  }
+
+  .vc-hud .vc-speed-val {
+    font-size: 24px;
+  }
+
+  .vc-hud .vc-speed-unit {
+    font-size: 7px;
+    margin-top: 1px;
+  }
+
+  .vc-hud .vc-nitro-wrap {
+    margin-top: 4px;
+  }
+
+  .vc-hud .vc-nitro-label {
+    font-size: 7.5px;
+    margin-bottom: 2px;
+  }
+
+  /* Compact Results Modal so full leaderboard + stats + buttons fit inside 390px height */
+  .vc-results-modal {
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+
+  .vc-results-card {
+    width: min(460px, 100%);
+    max-height: 94dvh;
+    overflow-y: auto;
+    padding: 12px 16px 12px;
+    border-radius: 14px;
+  }
+
+  .vc-results-eyebrow { font-size: 8px; margin-bottom: 2px; }
+  .vc-results-title { font-size: 20px; margin-bottom: 2px; }
+  .vc-results-sub { font-size: 9.5px; margin-bottom: 8px; }
+  .vc-pinkslip-win { padding: 4px 8px; font-size: 9.5px; margin-bottom: 8px; }
+  .vc-standings { margin-bottom: 8px; border-radius: 9px; }
+  .vc-standing-row { padding: 5px 10px; font-size: 11px; }
+  .vc-row-pos { width: 18px; height: 18px; font-size: 9.5px; }
+  .vc-row-time { font-size: 10.5px; }
+  .vc-results-rewards { padding: 7px 4px; margin-bottom: 10px; border-radius: 9px; }
+  .vc-res-stat-lbl { font-size: 8px; }
+  .vc-res-stat-val { font-size: 12.5px; }
+  .vc-res-btn { height: 36px; font-size: 11px; border-radius: 8px; }
+}
+
+/* Extra-tight small phone landscape (e.g. iPhone SE 667x375) */
+@media (max-width: 740px) and (orientation: landscape) {
+  .vc-joy-base { width: 96px; height: 96px; }
+  .vc-joy-thumb { width: 40px; height: 40px; }
+  .vc-mbtn-hb { width: 40px; height: 40px; margin-bottom: 12px; }
+  .vc-mbtn-brake { width: 58px; height: 64px; }
+  .vc-mbtn-gas { width: 62px; height: 84px; }
+  .vc-mbtn-nos { width: 46px; height: 46px; }
+  .vc-mbtn-util { width: 38px; height: 38px; }
+  .vc-mbtn-drift { height: 38px; min-width: 52px; font-size: 9px; }
+  .vc-mob-left { left: max(8px, env(safe-area-inset-left)); gap: 6px; }
+  .vc-mob-right { right: max(8px, env(safe-area-inset-right)); gap: 5px; }
+  .vc-mob-util-row, .vc-mob-pedal-row { gap: 5px; }
+
+  .vc-hud .vc-hud-bl .vc-tel-card { width: 112px; padding: 5px 7px; }
+  .vc-hud .vc-hud-br .vc-glass { width: 132px; padding: 5px 7px; }
+  .vc-hud .vc-tach-canvas { width: 44px; height: 30px; }
+  .vc-hud .vc-speed-val { font-size: 20px; }
+  .vc-hud .vc-mission-card { min-width: 112px; padding: 5px 7px; }
+  .vc-hud .vc-minimap { width: 70px; height: 70px; }
+}
+
 .vc-boot-loader {
   position: fixed;
   inset: 0;

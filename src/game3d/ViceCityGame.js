@@ -14,6 +14,7 @@ import { SoundManager } from '../managers/SoundManager.js';
 import { CityBuilder, TIME_PRESETS, OCEAN_X } from './CityBuilder.js';
 import { buildCarModel3D, buildTrafficCar } from './CarModel3D.js';
 import { DrivingPhysics3D, resolveCircleAABB } from './DrivingPhysics3D.js';
+import { MobileControls } from './MobileControls.js';
 import { CrazyGamesSDK } from './CrazyGamesSDK.js';
 import { getCarEnvMap } from './EnvMap.js';
 import { IntroCutscene } from './IntroCutscene.js';
@@ -101,9 +102,11 @@ export class ViceCityGame {
     // Input state
     this.keys = {};
 
-    // Initialize Three.js WebGL renderer (smooth 60 FPS DPR cap + crisp fast PCF shadows!)
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    // Initialize Three.js WebGL renderer (smart DPR cap per device tier + fast crisp PCF shadows)
+    const isPhone = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || '') || window.innerWidth < 720;
+    this.isPhone = isPhone;
+    this.renderer = new THREE.WebGLRenderer({ antialias: !isPhone, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isPhone ? 1.25 : 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -119,7 +122,6 @@ export class ViceCityGame {
     this.shiftKick = 0;
     // Automatic Adaptive Quality Governor: turns off #7 (volumetric beams), #8 (planar reflection),
     // and #10 (background motion blur) smoothly whenever FPS drops on phones/slow devices!
-    const isPhone = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || '') || window.innerWidth < 720;
     this.heavyFXEnabled = !isPhone;
     this.fpsAccum = 0;
     this.fpsFrames = 0;
@@ -589,10 +591,14 @@ export class ViceCityGame {
     SoundManager.playClick();
     SoundManager.startMusic();
     CrazyGamesSDK.gameplayStart();
+    this.mobileControls?.tryLockLandscape();
+    this.playerState.gearMode = 'D';
+    this.playerState.reverseHoldTimer = 0;
     this.resetPlayerAtStart();
     this.menuEl.classList.add('hidden');
     this.hudEl.classList.add('hidden');
     this.pauseEl.classList.add('hidden');
+    this.mobileControls?.setVisible(false);
     if (this.introOverlayEl) this.introOverlayEl.classList.remove('hidden');
     this.phase = 'intro';
     this.intro.start(this.playerState, this.playerModel, {
@@ -614,6 +620,7 @@ export class ViceCityGame {
         }
         if (this.introOverlayEl) this.introOverlayEl.classList.add('hidden');
         this.hudEl.classList.remove('hidden');
+        this.mobileControls?.setVisible(true);
         if (this.onboardEl) {
           this.onboardEl.classList.toggle('hidden', this.onboardDismissed);
         }
@@ -640,6 +647,8 @@ export class ViceCityGame {
     this.slowMoTimer = 0;
     this.pendingResults = null;
     this.hideRivalBadges();
+    this.mobileControls?.setVisible(false);
+    this.mobileControls?.clearInputs();
     this.mirrorFrameEl?.classList.add('hidden');
     this.photoEl?.classList.add('hidden');
     this.ghostSystem?.updateReplay(0, false);
@@ -672,6 +681,7 @@ export class ViceCityGame {
       this.prevPhase = this.phase;
       this.phase = 'paused';
       this.hideRivalBadges();
+      this.mobileControls?.clearInputs();
       this.mirrorFrameEl?.classList.add('hidden');
       SoundManager.silenceContinuous();
       CrazyGamesSDK.gameplayStop();
@@ -680,6 +690,7 @@ export class ViceCityGame {
       this.phase = this.prevPhase || 'playing';
       CrazyGamesSDK.gameplayStart();
       this.pauseEl.classList.add('hidden');
+      this.mobileControls?.setVisible(true);
     }
   }
 
@@ -1005,9 +1016,11 @@ export class ViceCityGame {
 
       <div class="vc-hud-tr">
         <div class="vc-hud-actions">
+          <button class="vc-hud-icon-btn" id="btn-hud-weather" title="Sky / Weather [T]">🌤</button>
           <button class="vc-hud-icon-btn" id="btn-hud-photo" title="Photo Mode [F]">📸</button>
           <button class="vc-hud-icon-btn" id="btn-hud-mute" title="Toggle Audio [M]">${this.prefs.muted ? '🔇' : '🔊'}</button>
           <button class="vc-hud-icon-btn" id="btn-hud-cam" title="Camera [C]">🎥</button>
+          <button class="vc-hud-icon-btn vc-mob-only" id="btn-hud-mobset" title="Touch Controls Settings">⚙</button>
           <button class="vc-hud-icon-btn" id="btn-hud-pause" title="Pause [P]">⏸</button>
         </div>
         <canvas class="vc-minimap" id="hud-minimap" width="176" height="176"></canvas>
@@ -1020,18 +1033,6 @@ export class ViceCityGame {
         <div class="vc-onboard-step" id="ob-drift"><kbd class="vc-kbd">SPACE</kbd><span>DRIFT</span></div>
         <div class="vc-onboard-step" id="ob-nos"><kbd class="vc-kbd">SHIFT</kbd><span>NOS</span></div>
         <button class="vc-onboard-skip" id="btn-ob-skip">SKIP ✕</button>
-      </div>
-
-      <div class="vc-touch-pad" id="hud-touch-pad">
-        <div class="vc-touch-left">
-          <button class="vc-tbtn" id="t-left">◀</button>
-          <button class="vc-tbtn" id="t-right">▶</button>
-        </div>
-        <div class="vc-touch-right">
-          <button class="vc-tbtn accent" id="t-drift">DRF</button>
-          <button class="vc-tbtn primary" id="t-nos">NOS</button>
-          <button class="vc-tbtn" id="t-gas">GAS</button>
-        </div>
       </div>
 
       <div class="vc-hud-bl">
@@ -1087,6 +1088,7 @@ export class ViceCityGame {
         <h2 id="pause-title">PAUSED</h2>
         <div id="pause-stats" style="font-size:14px;color:#d6e4ff;line-height:1.6;"></div>
         <button class="vc-modal-btn primary" id="btn-resume">RESUME</button>
+        <button class="vc-modal-btn" id="btn-mob-settings">TOUCH &amp; CONTROLS</button>
         <button class="vc-modal-btn" id="btn-restart">RESTART</button>
         <button class="vc-modal-btn" id="btn-menu">BACK TO GARAGE</button>
       </div>
@@ -1146,23 +1148,43 @@ export class ViceCityGame {
       CrazyGamesSDK.setItem('palm_onboard_done', '1');
     };
 
-    // Mobile / tablet touch controls
-    const bindTouch = (id, key) => {
-      const btn = this.hudEl.querySelector(id);
-      if (!btn) return;
-      const on = (e) => { e.preventDefault(); this.touchState[key] = true; };
-      const off = (e) => { e.preventDefault(); this.touchState[key] = false; };
-      btn.addEventListener('pointerdown', on);
-      btn.addEventListener('pointerup', off);
-      btn.addEventListener('pointercancel', off);
-      btn.addEventListener('pointerleave', off);
+    // Dedicated Mobile Controls System (orientation guard + analog joystick + multitouch pedals + settings)
+    this.mobileControls = new MobileControls(this.hudEl, {
+      onCamera: () => this.cycleCamera(),
+      onOrientationChange: (isPortrait) => {
+        if (isPortrait && this.phase === 'playing') {
+          this.togglePause();
+        }
+        setTimeout(() => this.handleViewportResize(), 120);
+      }
+    });
+    // Also keep rotate overlay mounted on body-level container so it works on menu/garage too
+    if (this.mobileControls.rotateEl) {
+      this.container.appendChild(this.mobileControls.rotateEl);
+    }
+    if (this.mobileControls.settingsEl) {
+      this.container.appendChild(this.mobileControls.settingsEl);
+    }
+
+    this.hudEl.querySelector('#btn-hud-weather').onclick = () => {
+      const next = TIME_KEYS[(TIME_KEYS.indexOf(this.timeKey) + 1) % TIME_KEYS.length];
+      this.setTimePreset(next);
+      this.showCallout(next.toUpperCase(), 0.9);
     };
-    bindTouch('#t-left', 'left');
-    bindTouch('#t-right', 'right');
-    bindTouch('#t-gas', 'gas');
-    bindTouch('#t-drift', 'drift');
-    bindTouch('#t-nos', 'nos');
-    this.hudEl.querySelector('#hud-touch-pad').classList.add('active');
+    this.hudEl.querySelector('#btn-hud-mobset').onclick = () => this.mobileControls.openSettings();
+    this.pauseEl.querySelector('#btn-mob-settings').onclick = () => this.mobileControls.openSettings();
+    // Tapping gear badge toggles D <-> R cleanly when nearly stopped
+    const gearBtn = this.hudEl.querySelector('#hud-gear');
+    if (gearBtn) {
+      gearBtn.title = 'Tap to toggle D / R when stopped';
+      gearBtn.style.cursor = 'pointer';
+      gearBtn.onclick = () => {
+        if (Math.abs(this.playerState.forwardSpeed || 0) < 2.5) {
+          this.playerState.gearMode = this.playerState.gearMode === 'R' ? 'D' : 'R';
+          this.showCallout(this.playerState.gearMode === 'R' ? 'REVERSE GEAR' : 'DRIVE GEAR', 0.8);
+        }
+      };
+    }
 
     // 4b. Dedicated Race Winner & Full Standings Podium Modal
     this.resultsEl = document.createElement('div');
@@ -1825,16 +1847,24 @@ export class ViceCityGame {
     }
   }
 
+  handleViewportResize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.camera.aspect = w / Math.max(1, h);
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+    this.postFX?.resize(w, h);
+    if (this.speedLinesCanvas) {
+      this.speedLinesCanvas.width = w;
+      this.speedLinesCanvas.height = h;
+    }
+  }
+
   bindEvents() {
-    window.addEventListener('resize', () => {
-      this.camera.aspect = window.innerWidth / window.innerHeight;
-      this.camera.updateProjectionMatrix();
-      this.renderer.setSize(window.innerWidth, window.innerHeight);
-      this.postFX?.resize(window.innerWidth, window.innerHeight);
-      if (this.speedLinesCanvas) {
-        this.speedLinesCanvas.width = window.innerWidth;
-        this.speedLinesCanvas.height = window.innerHeight;
-      }
+    window.addEventListener('resize', () => this.handleViewportResize());
+    window.addEventListener('orientationchange', () => {
+      setTimeout(() => this.handleViewportResize(), 120);
+      setTimeout(() => this.handleViewportResize(), 380);
     });
 
     // Interactive showroom & 3D garage mouse drag orbit + scroll zoom
@@ -1847,12 +1877,13 @@ export class ViceCityGame {
     });
     window.addEventListener('pointermove', (e) => {
       if (!this.draggingOrbit || (this.phase !== 'menu' && this.phase !== 'garage' && this.phase !== 'photo')) return;
+      const camSens = this.mobileControls?.getCameraSensitivity() ?? 1.0;
       const dx = e.clientX - this.dragLastX;
       const dy = e.clientY - this.dragLastY;
       this.dragLastX = e.clientX;
       this.dragLastY = e.clientY;
-      this.orbitAngle -= dx * 0.009;
-      this.orbitPitch = Math.max(0.06, Math.min(0.7, this.orbitPitch + dy * 0.005));
+      this.orbitAngle -= dx * 0.009 * camSens;
+      this.orbitPitch = Math.max(0.06, Math.min(0.7, this.orbitPitch + dy * 0.005 * camSens));
     });
     window.addEventListener('pointerup', () => {
       this.draggingOrbit = false;
@@ -1957,17 +1988,28 @@ export class ViceCityGame {
 
   readInput() {
     // Physical event.code bindings auto-adapt to QWERTY, AZERTY (ZQSD), QWERTZ!
-    const left = this.keys.KeyA || this.keys.ArrowLeft || this.touchState.left;
-    const right = this.keys.KeyD || this.keys.ArrowRight || this.touchState.right;
-    const up = this.keys.KeyW || this.keys.ArrowUp || this.touchState.gas;
-    const down = this.keys.KeyS || this.keys.ArrowDown;
-    const handbrake = Boolean(this.keys.Space || this.touchState.drift);
-    const boost = Boolean(this.keys.ShiftLeft || this.keys.ShiftRight || this.touchState.nos);
+    const kbLeft = Boolean(this.keys.KeyA || this.keys.ArrowLeft);
+    const kbRight = Boolean(this.keys.KeyD || this.keys.ArrowRight);
+    const kbUp = Boolean(this.keys.KeyW || this.keys.ArrowUp);
+    const kbDown = Boolean(this.keys.KeyS || this.keys.ArrowDown);
+    const mob = this.mobileControls?.state;
+    const mobSteer = this.mobileControls ? this.mobileControls.getSteerInput() : 0;
+
+    const up = kbUp || Boolean(mob?.gas);
+    const brake = Boolean(mob?.brake);
+    const reverseHold = kbDown && !brake;
+    const handbrake = Boolean(this.keys.Space || mob?.drift);
+    const boost = Boolean(this.keys.ShiftLeft || this.keys.ShiftRight || mob?.nos);
+
+    let steer = kbLeft && !kbRight ? -1 : kbRight && !kbLeft ? 1 : 0;
+    if (steer === 0 && Math.abs(mobSteer) > 0.001) {
+      steer = mobSteer;
+    }
 
     // Track in-gameplay skippable onboarding steps
     if (this.phase === 'playing' && !this.onboardDismissed && this.onboardEl) {
       if (up) this.onboardDone.drive = true;
-      if (left || right) this.onboardDone.steer = true;
+      if (Math.abs(steer) > 0.1) this.onboardDone.steer = true;
       if (handbrake) this.onboardDone.drift = true;
       if (boost) this.onboardDone.nos = true;
 
@@ -1984,8 +2026,11 @@ export class ViceCityGame {
     }
 
     return {
-      steer: left && !right ? -1 : right && !left ? 1 : 0,
-      throttle: up ? 1 : down ? -1 : 0,
+      steer,
+      throttle: up ? 1 : kbDown ? -1 : 0,
+      brake,
+      reverseHold,
+      autoForwardFromReverse: kbUp && !mob?.gas,
       handbrake,
       boost
     };
@@ -3579,8 +3624,8 @@ export class ViceCityGame {
     this.updateHUD(dt);
     this.postFX.render();
 
-    // Live Rear-View Mirror inset rendered straight to top-center WebGL scissor box (zero stall!)
-    const showMirror = this.phase === 'playing' && this.mode === 'race';
+    // Live Rear-View Mirror inset rendered straight to top-center WebGL scissor box (skipped on compact phones!)
+    const showMirror = this.phase === 'playing' && this.mode === 'race' && window.innerHeight > 540;
     if (this.mirrorFrameEl) this.mirrorFrameEl.classList.toggle('hidden', !showMirror);
     if (showMirror && this.mirrorCam) {
       const mw = 220;
@@ -3696,7 +3741,11 @@ export class ViceCityGame {
 
     this.hudEl.querySelector('#hud-district').textContent = getDistrict(p.x, p.z);
     this.hudEl.querySelector('#hud-speed').textContent = String(kmh);
-    this.hudEl.querySelector('#hud-gear').textContent = `G${gear}`;
+    const gearEl = this.hudEl.querySelector('#hud-gear');
+    const isRev = p.gearMode === 'R';
+    gearEl.textContent = isRev ? 'R' : `G${gear}`;
+    gearEl.classList.toggle('is-reverse', isRev);
+    this.mobileControls?.updateVisuals(p);
     this.hudEl.querySelector('#hud-nitro-pct').textContent = `${Math.floor(p.boostCharge)}%`;
     this.hudEl.querySelector('#hud-nitro-fill').style.width = `${p.boostCharge}%`;
     this.hudEl.querySelector('#hud-cash').textContent = `$${this.cash.toLocaleString()}`;
