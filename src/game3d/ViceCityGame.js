@@ -3499,7 +3499,7 @@ export class ViceCityGame {
 
       // Brake light flare & nitro/backfire flames
       const braking = input.throttle < 0 || p.isDrifting;
-      m.tailMat.color.setHex(braking ? 0xff4d6d : 0xd91032);
+      if (m.tailMat) m.tailMat.color.setHex(braking ? 0xff4d6d : 0xd91032);
       if (m.tailGlowMat) m.tailGlowMat.opacity = braking ? 0.92 : 0.42;
       const showFlame = p.boostActive || this.backfireTimer > 0;
       for (const fl of m.flames) {

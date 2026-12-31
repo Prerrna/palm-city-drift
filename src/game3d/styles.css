@@ -2679,3 +2679,54 @@ body {
   .vc-hud .vc-hud-br .vc-glass { min-width: 176px; padding: 10px 12px; }
   .vc-hud .vc-mission-card { min-width: 168px; padding: 8px 10px; }
 }
+
+/* Boot Preload Screen (prevents blank/placeholder car flash on startup) */
+.vc-boot-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 42%, #0e172a 0%, #050811 72%);
+  font-family: 'Manrope', 'Inter', system-ui, -apple-system, sans-serif;
+  transition: opacity 0.36s ease;
+}
+.vc-boot-loader.is-done {
+  opacity: 0;
+  pointer-events: none;
+}
+.vc-boot-inner {
+  width: min(320px, 82vw);
+  text-align: center;
+}
+.vc-boot-brand {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  color: #f4f8ff;
+  margin-bottom: 18px;
+}
+.vc-boot-bar-track {
+  width: 100%;
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+.vc-boot-bar-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #00e5ff, #6beeff);
+  transition: width 0.14s ease-out;
+}
+.vc-boot-status {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: rgba(210, 226, 248, 0.66);
+  font-variant-numeric: tabular-nums;
+}
+
