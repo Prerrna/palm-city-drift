@@ -3841,8 +3841,10 @@ body.vc-is-touch .vc-mob-only {
 
   /* Speedometer tucked neatly next to BRAKE pedal — 100% clears center car & rear wing! */
   .vc-hud .vc-hud-br {
+    width: auto;
+    min-width: 0;
     left: auto;
-    right: calc(max(14px, env(safe-area-inset-right)) + 156px);
+    right: calc(max(14px, env(safe-area-inset-right)) + 162px);
     bottom: max(10px, env(safe-area-inset-bottom));
     transform: none;
   }
