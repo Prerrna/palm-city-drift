@@ -167,6 +167,10 @@ export class MobileControls {
 
       <div class="vc-mob-cluster vc-mob-right" id="mob-pedal-cluster">
         <div class="vc-mob-util-row">
+          <button class="vc-mbtn vc-mbtn-gear" id="mob-btn-gear" type="button" aria-label="Shift Drive or Reverse">
+            <span class="vc-mbtn-lbl" id="mob-gear-lbl">D</span>
+            <span class="vc-mbtn-sub">GEAR</span>
+          </button>
           <button class="vc-mbtn vc-mbtn-util" id="mob-btn-cam" type="button" aria-label="Switch Camera">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
           </button>
@@ -201,6 +205,8 @@ export class MobileControls {
     this.brakeBtnEl = this.padEl.querySelector('#mob-btn-brake');
     this.brakeSubEl = this.padEl.querySelector('#mob-brake-sub');
     this.gasSubEl = this.padEl.querySelector('#mob-gas-sub');
+    this.gearBtnEl = this.padEl.querySelector('#mob-btn-gear');
+    this.gearLblEl = this.padEl.querySelector('#mob-gear-lbl');
 
     this._bindJoystick();
     this._bindMultiTouchButton('#mob-btn-gas', 'gas');
@@ -208,6 +214,19 @@ export class MobileControls {
     this._bindMultiTouchButton('#mob-btn-drift', 'drift');
     this._bindMultiTouchButton('#mob-btn-hb', 'drift');
     this._bindMultiTouchButton('#mob-btn-nos', 'nos');
+
+    const gearBtn = this.gearBtnEl;
+    if (gearBtn) {
+      gearBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        gearBtn.classList.add('is-pressed');
+        this.callbacks.onToggleReverse?.();
+      });
+      const releaseGear = () => gearBtn.classList.remove('is-pressed');
+      gearBtn.addEventListener('pointerup', releaseGear);
+      gearBtn.addEventListener('pointercancel', releaseGear);
+    }
 
     const camBtn = this.padEl.querySelector('#mob-btn-cam');
     if (camBtn) {
@@ -593,6 +612,8 @@ export class MobileControls {
     if (this.brakeBtnEl) this.brakeBtnEl.classList.toggle('is-reverse', isRev);
     if (this.brakeSubEl) this.brakeSubEl.textContent = isRev ? 'REV ON · D' : 'HOLD: R';
     if (this.gasSubEl) this.gasSubEl.textContent = isRev ? 'BACK' : 'FWD';
+    if (this.gearBtnEl) this.gearBtnEl.classList.toggle('is-reverse', isRev);
+    if (this.gearLblEl) this.gearLblEl.textContent = isRev ? 'R' : 'D';
     if (this.nosRingEl) {
       const pct = Math.max(0, Math.min(100, playerState.boostCharge || 0));
       this.nosRingEl.style.setProperty('--nos-pct', `${pct}%`);

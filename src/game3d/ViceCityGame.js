@@ -1151,6 +1151,15 @@ export class ViceCityGame {
     // Dedicated Mobile Controls System (orientation guard + analog joystick + multitouch pedals + settings)
     this.mobileControls = new MobileControls(this.hudEl, {
       onCamera: () => this.cycleCamera(),
+      onToggleReverse: () => {
+        if (Math.abs(this.playerState.forwardSpeed || 0) < 2.5) {
+          this.playerState.gearMode = this.playerState.gearMode === 'R' ? 'D' : 'R';
+          this.playerState.reverseHoldTimer = 0;
+          this.showCallout(this.playerState.gearMode === 'R' ? 'REVERSE · PRESS GAS' : 'DRIVE GEAR', 0.9);
+        } else {
+          this.showCallout('STOP TO SHIFT R', 0.8);
+        }
+      },
       onOrientationChange: (isPortrait) => {
         if (isPortrait && this.phase === 'playing') {
           this.togglePause();

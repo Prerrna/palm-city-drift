@@ -3488,6 +3488,20 @@ body.vc-is-touch .vc-mob-only {
   border-radius: 12px;
 }
 
+.vc-mbtn-gear {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border-color: rgba(74, 222, 128, 0.42);
+  color: #bbf7d0;
+}
+
+.vc-mbtn-gear.is-reverse {
+  background: rgba(248, 113, 113, 0.28);
+  border-color: rgba(248, 113, 113, 0.85);
+  color: #fee2e2;
+}
+
 .vc-mbtn-nos {
   width: 56px;
   height: 56px;
@@ -3925,7 +3939,7 @@ body.vc-is-touch .vc-mob-only {
   .vc-mbtn-brake { width: 58px; height: 64px; }
   .vc-mbtn-gas { width: 62px; height: 84px; }
   .vc-mbtn-nos { width: 46px; height: 46px; }
-  .vc-mbtn-util { width: 38px; height: 38px; }
+  .vc-mbtn-util, .vc-mbtn-gear { width: 38px; height: 38px; }
   .vc-mbtn-drift { height: 38px; min-width: 52px; font-size: 9px; }
   .vc-mob-left { left: max(8px, env(safe-area-inset-left)); gap: 6px; }
   .vc-mob-right { right: max(8px, env(safe-area-inset-right)); gap: 5px; }
