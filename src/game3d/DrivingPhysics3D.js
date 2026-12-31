@@ -6,6 +6,18 @@ function normalizeAngle(a) {
   return a;
 }
 
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+export const DEFAULT_DRIVING_SETTINGS = {
+  steeringSensitivity: 0.65, // 65% default — calm, predictable, precise
+  steeringSmoothness: 0.70,  // 70% default — progressive turn-in, fast return
+  joystickDeadzone: 0.05,    // 5% default — prevents drift on center
+  steeringAssist: true,      // subtle straight-line stability & yaw damping
+  driftAssist: true          // prevents spinouts, helps smooth counter-steer recovery
+};
+
 /**
  * Resolves a circle (x, z, r) solidly against an axis-aligned rectangle (c).
  * Handles both exterior edge contact AND exact interior containment so a car
@@ -14,8 +26,8 @@ function normalizeAngle(a) {
 export function resolveCircleAABB(state, r, c, events = {}) {
   const closestX = Math.max(c.minX, Math.min(state.x, c.maxX));
   const closestZ = Math.max(c.minZ, Math.min(state.z, c.maxZ));
-  let dx = state.x - closestX;
-  let dz = state.z - closestZ;
+  const dx = state.x - closestX;
+  const dz = state.z - closestZ;
   const distSq = dx * dx + dz * dz;
 
   if (distSq >= r * r) return;
@@ -25,7 +37,6 @@ export function resolveCircleAABB(state, r, c, events = {}) {
   let push = 0;
 
   if (distSq < 1e-6) {
-    // Car center is strictly INSIDE the box — eject cleanly out the nearest face!
     const dLeft = Math.abs(state.x - c.minX);
     const dRight = Math.abs(c.maxX - state.x);
     const dFront = Math.abs(c.maxZ - state.z);
@@ -47,11 +58,11 @@ export function resolveCircleAABB(state, r, c, events = {}) {
 
   const vn = state.vx * nx + state.vz * nz;
   if (vn < 0) {
-    // Smooth grounded wall-slide physics (no chaotic violent pinball bounce!)
     state.vx -= nx * vn * 1.12;
     state.vz -= nz * vn * 1.12;
     state.vx *= 0.84;
     state.vz *= 0.84;
+    if (typeof state.yawVel === 'number') state.yawVel *= 0.4;
     if (events.onHit && Math.abs(vn) > 4.0) {
       events.onHit(Math.min(1, Math.abs(vn) / 34));
     }
@@ -59,18 +70,26 @@ export function resolveCircleAABB(state, r, c, events = {}) {
 }
 
 /**
- * Satisfying GTA / NFS arcade 3D driving physics with sub-stepped solid
- * collision resolution so cars never tunnel or ghost through obstacles.
+ * Polished, frame-rate-independent 3D arcade-sim driving physics.
+ * - Speed-dependent steering curve (100% low / ~78% mid / ~56% high)
+ * - Angular yaw velocity with inertia & Steering Assist straight-line stability
+ * - Progressive drift grip transition + Drift Assist slip-angle cap & counter-steer
+ * - Smooth progressive throttle/brake ramps + complete D/R reverse gear state machine
+ * - Subtle AWD vs RWD handling differentiation
  * Forward direction is (+sin(yaw), 0, +cos(yaw)) matching Three.js (+Z forward).
  */
 export const DrivingPhysics3D = {
   step(dt, state, input, stats, colliders, events = {}) {
     const safeDt = Math.min(0.05, Math.max(0.001, dt));
+    const ds = { ...DEFAULT_DRIVING_SETTINGS, ...(events.drivingSettings || {}) };
 
     const maxSpeedMs = (stats.maxSpeed || 560) * 0.145;
     const accelMs = (stats.accel || 560) * 0.044;
-    // Grand Vegas Police Simulator style calm, weighty, forgiving steering!
-    const baseSteerRate = (stats.handling || 3.2) * 0.44;
+    const drivetrain = events.drivetrain || stats.drivetrain || 'RWD';
+    const isAWD = drivetrain === 'AWD';
+
+    // Car-specific baseline turn rate (AWD slightly calmer entry, RWD slightly sharper bite)
+    const handlingNorm = (stats.handling || 3.3) * (isAWD ? 0.315 : 0.34);
 
     const fwdX = Math.sin(state.yaw);
     const fwdZ = Math.cos(state.yaw);
@@ -81,7 +100,7 @@ export const DrivingPhysics3D = {
     let lateralSpeed = state.vx * rightX + state.vz * rightZ;
     const speed = Math.hypot(state.vx, state.vz);
 
-    // Boost logic
+    // ─── Boost logic ───
     if (state.boostTimer > 0) {
       state.boostTimer = Math.max(0, state.boostTimer - safeDt);
       if (state.boostTimer <= 0) state.boostActive = false;
@@ -94,115 +113,176 @@ export const DrivingPhysics3D = {
     }
 
     const boostMult = state.boostActive ? 1.3 : 1.0;
-    const drifting = Boolean(input.handbrake) && speed > 10;
+    const driftRequested = Boolean(input.handbrake) && speed > 9;
 
-    // Progressive keyboard steering smoothing (no twitchy snap-turns at high speed!)
-    const rawSteer = input.steer || 0;
-    const targetSteerInput = rawSteer;
-    const rampRate = rawSteer === 0 ? 9.0 : 4.2; // snaps back fast when released, ramps in smoothly
-    state.smoothSteer = (state.smoothSteer || 0) + (targetSteerInput - (state.smoothSteer || 0)) * Math.min(1, safeDt * rampRate);
+    // ─── 1. Smooth, frame-rate-independent steering input filter ───
+    const rawSteer = clamp(input.steer || 0, -1, 1);
+    const sens = clamp(ds.steeringSensitivity, 0.25, 1.40);
+    const smooth = clamp(ds.steeringSmoothness, 0.10, 1.00);
+    const isReleasing = Math.abs(rawSteer) < 0.015;
+    const isCounterSteering = Math.sign(rawSteer) !== 0 && Math.sign(rawSteer) !== Math.sign(state.smoothSteer || 0);
 
-    // Visual front wheel angle
-    state.steerAngle = state.smoothSteer * 0.34;
+    // Higher smoothness => gentler turn-in; release/counter-steer stays crisp & responsive
+    const turnInRate = 11.2 - smooth * 6.8;
+    const returnRate = 15.8 - smooth * 6.2;
+    const steerRate = isReleasing || isCounterSteering ? returnRate : turnInRate;
+    const steerAlpha = 1 - Math.exp(-steerRate * safeDt);
+    state.smoothSteer = (state.smoothSteer || 0) + (rawSteer - (state.smoothSteer || 0)) * steerAlpha;
+    if (isReleasing && Math.abs(state.smoothSteer) < 0.004) {
+      state.smoothSteer = 0;
+    }
 
-    // Speed-sensitive steering curve: agile at low speed, steady & planted at 220+ KM/H
-    const speedRatio = Math.min(1, speed / Math.max(20, maxSpeedMs));
-    const speedDamp = 1.0 - speedRatio * 0.44;
-    const speedTurnFactor = Math.min(1, speed / 10);
-    const reverseSign = forwardSpeed < -1.5 ? -1 : 1;
-    const turnDir = -state.smoothSteer;
-    state.yaw = normalizeAngle(
-      state.yaw + turnDir * baseSteerRate * speedDamp * (drifting ? 1.3 : 1.0) * speedTurnFactor * reverseSign * safeDt
-    );
+    // Visual front wheel steer angle
+    const speedRatio = clamp(speed / Math.max(20, maxSpeedMs), 0, 1);
+    const speedCurve = 1.0 - 0.44 * Math.pow(speedRatio, 0.92); // 100% low -> ~78% mid -> ~56% high
+    state.steerAngle = state.smoothSteer * (0.36 * (0.68 + 0.32 * speedCurve));
+
+    // ─── 2. Progressive drift blend (smooth grip loss & recovery — zero binary snap!) ───
+    const targetDriftBlend = driftRequested ? 1 : 0;
+    const driftRamp = driftRequested ? 5.2 : (ds.driftAssist ? 7.2 : 4.5);
+    state.driftBlend = (state.driftBlend || 0) + (targetDriftBlend - (state.driftBlend || 0)) * (1 - Math.exp(-driftRamp * safeDt));
+    if (!driftRequested && state.driftBlend < 0.01) state.driftBlend = 0;
+    const db = state.driftBlend;
+
+    // ─── 3. Progressive throttle & brake smoothing ───
+    const rawThrottle = input.throttle || 0;
+    const isTouchBrake = Boolean(input.brake);
+    const reverseHold = Boolean(input.reverseHold);
+    const rawBrakeAmt = isTouchBrake || (reverseHold && forwardSpeed > 1.8) || (rawThrottle < 0 && forwardSpeed > 1.8) ? 1 : 0;
+    state.smoothThrottle = (state.smoothThrottle || 0) + (clamp(rawThrottle, 0, 1) - (state.smoothThrottle || 0)) * (1 - Math.exp(-8.5 * safeDt));
+    state.smoothBrake = (state.smoothBrake || 0) + (rawBrakeAmt - (state.smoothBrake || 0)) * (1 - Math.exp(-11.0 * safeDt));
+
+    // ─── 4. Speed-dependent yaw velocity with Steering & Drift Assists ───
+    // Sensitivity scales smoothly around default 65% (0.65 -> balanced 1.0x feel)
+    const sensMult = clamp(0.45 + sens * 0.85, 0.55, 1.65);
+    const lowSpeedRamp = clamp(speed / 9.5, 0, 1);
+    const reverseSign = forwardSpeed < -1.2 ? -1 : 1;
+    // Slight realistic understeer under heavy braking while turning (keeps car stable!)
+    const brakeUndersteer = 1.0 - state.smoothBrake * 0.22;
+    const driftTurnBoost = 1.0 + db * (isAWD ? 0.16 : 0.24);
+
+    // Subtle steering curve for fine straight-line control near center
+    const steerMag = Math.abs(state.smoothSteer);
+    const shapedSteer = Math.sign(state.smoothSteer) * Math.pow(steerMag, 1.18);
+
+    let targetYawVel = -shapedSteer * handlingNorm * sensMult * speedCurve * brakeUndersteer * driftTurnBoost * lowSpeedRamp * reverseSign;
+
+    // Compute current slip angle before applying yaw velocity
+    let currentSlip = 0;
+    if (speed > 4) {
+      currentSlip = normalizeAngle(state.yaw - Math.atan2(state.vx, state.vz));
+    }
+
+    // Drift Assist: softly caps maximum slip angle so holding DRIFT never spins uncontrollably
+    if (db > 0.05 && speed > 10) {
+      const maxSlip = ds.driftAssist ? (isAWD ? 0.62 : 0.72) : 1.08;
+      const pushingDeeper = Math.sign(targetYawVel) === Math.sign(currentSlip);
+      if (pushingDeeper && Math.abs(currentSlip) > maxSlip * 0.78) {
+        const excess = clamp((Math.abs(currentSlip) - maxSlip * 0.78) / (maxSlip * 0.28), 0, 1);
+        targetYawVel *= (1 - excess * (ds.driftAssist ? 0.86 : 0.45));
+      }
+      // Subtle counter-steer stabilization when driver releases drift
+      if (!driftRequested && ds.driftAssist) {
+        targetYawVel -= currentSlip * 2.4;
+      }
+    }
+
+    // Steering Assist: stronger damping toward dead-straight when stick/keys are neutral
+    const straightLock = ds.steeringAssist && isReleasing && db < 0.1;
+    const yawDampRate = straightLock ? 15.5 : (db > 0.2 ? 6.8 : 11.2);
+    state.yawVel = (state.yawVel || 0) + (targetYawVel - (state.yawVel || 0)) * (1 - Math.exp(-yawDampRate * safeDt));
+    if (straightLock && Math.abs(state.yawVel) < 0.008) state.yawVel = 0;
+
+    state.yaw = normalizeAngle(state.yaw + state.yawVel * safeDt);
 
     const nFwdX = Math.sin(state.yaw);
     const nFwdZ = Math.cos(state.yaw);
     const nRightX = Math.cos(state.yaw);
     const nRightZ = -Math.sin(state.yaw);
 
-    const throttle = input.throttle || 0;
-    const isTouchBrake = Boolean(input.brake);
-    const reverseHold = Boolean(input.reverseHold); // keyboard S / ArrowDown holds to brake & reverse
-    const cap = maxSpeedMs * boostMult * (drifting ? 0.94 : 1.0);
+    // ─── 5. Acceleration, braking & complete D/R reverse gear state machine ───
+    const cap = maxSpeedMs * boostMult * (1 - db * 0.07);
     const maxReverseMs = 22;
 
     if (!state.gearMode) state.gearMode = 'D';
     state.reverseHoldTimer = state.reverseHoldTimer || 0;
 
-    // ─── COMPLETE REVERSE GEAR STATE MACHINE (mobile + keyboard) ───
     if (isTouchBrake) {
-      // Dedicated mobile BRAKE pedal:
       if (forwardSpeed > 1.8) {
-        // Moving forward: strong braking, never snap into reverse at high speed
-        forwardSpeed -= accelMs * 2.4 * safeDt;
+        forwardSpeed -= accelMs * (1.8 + 0.65 * state.smoothBrake) * safeDt;
         state.reverseHoldTimer = 0;
       } else if (forwardSpeed < -1.8) {
-        // Moving backwards: slow/brake the reverse motion back to 0
-        forwardSpeed += accelMs * 2.1 * safeDt;
+        forwardSpeed += accelMs * (1.6 + 0.5 * state.smoothBrake) * safeDt;
         state.reverseHoldTimer = 0;
       } else {
-        // Stationary: hold BRAKE briefly to engage R (or toggle back to D if already in R)
         forwardSpeed *= Math.pow(0.08, safeDt);
         state.reverseHoldTimer += safeDt;
         if (state.reverseHoldTimer >= 0.24) {
           state.gearMode = state.gearMode === 'R' ? 'D' : 'R';
-          state.reverseHoldTimer = -999; // require releasing BRAKE before toggling again
+          state.reverseHoldTimer = -999;
         }
       }
     } else if (reverseHold) {
-      // Keyboard S / ArrowDown: brakes forward motion, engages R near stop, and drives backwards while held
       state.reverseHoldTimer = 0;
       if (forwardSpeed > 1.8) {
-        forwardSpeed -= accelMs * 2.4 * safeDt;
+        forwardSpeed -= accelMs * (1.8 + 0.65 * state.smoothBrake) * safeDt;
       } else {
         state.gearMode = 'R';
-        forwardSpeed -= accelMs * 0.92 * safeDt;
+        forwardSpeed -= accelMs * 0.88 * safeDt;
       }
     } else {
       state.reverseHoldTimer = 0;
-      if (throttle > 0 || state.boostActive) {
+      if (rawThrottle > 0 || state.boostActive) {
+        const effThrottle = state.boostActive ? 1.62 : Math.max(0.22, state.smoothThrottle);
         if (state.gearMode === 'R' && !input.autoForwardFromReverse) {
-          // Mobile: pressing GAS while R is engaged physically accelerates backwards!
-          forwardSpeed -= accelMs * 0.94 * safeDt;
+          forwardSpeed -= accelMs * 0.88 * Math.max(0.35, state.smoothThrottle) * safeDt;
         } else if (state.gearMode === 'R' && forwardSpeed < -1.6) {
-          // Keyboard W/Up while reversing: brake to stop before shifting smoothly into D
-          forwardSpeed += accelMs * 2.5 * safeDt;
+          forwardSpeed += accelMs * 2.4 * safeDt;
         } else {
-          // Restore forward gear cleanly and accelerate
           state.gearMode = 'D';
-          forwardSpeed += accelMs * (state.boostActive ? 1.65 : throttle) * safeDt;
+          forwardSpeed += accelMs * effThrottle * safeDt;
         }
-      } else if (throttle < 0) {
-        // Backward-compat fallback when callers only pass { throttle: -1 }
+      } else if (rawThrottle < 0) {
         if (forwardSpeed > 1.8) {
           forwardSpeed -= accelMs * 2.2 * safeDt;
         } else {
           state.gearMode = 'R';
-          forwardSpeed -= accelMs * 0.88 * safeDt;
+          forwardSpeed -= accelMs * 0.86 * safeDt;
         }
       } else {
-        // Coast naturally (no throttle/brake held)
-        forwardSpeed *= Math.pow(state.gearMode === 'R' ? 0.42 : 0.55, safeDt);
+        forwardSpeed *= Math.pow(state.gearMode === 'R' ? 0.42 : 0.58, safeDt);
         if (Math.abs(forwardSpeed) < 0.2) forwardSpeed = 0;
       }
     }
 
-    if (forwardSpeed > cap) forwardSpeed += (cap - forwardSpeed) * Math.min(1, safeDt * 5);
+    if (forwardSpeed > cap) forwardSpeed += (cap - forwardSpeed) * (1 - Math.exp(-5.0 * safeDt));
     if (forwardSpeed < -maxReverseMs) forwardSpeed = -maxReverseMs;
     state.isReversing = state.gearMode === 'R';
 
-    // Stronger planted lateral grip so normal cornering stays smooth & controlled (drifting stays fun!)
+    // ─── 6. Lateral tire friction, progressive drift slip & recovery ───
     const gripMult = events.gripMult || 1.0;
-    const grip = (drifting ? 2.1 : 8.6 + (stats.grip || 60) * 0.05) * gripMult;
-    if (drifting && Math.abs(state.smoothSteer) > 0.1) {
-      lateralSpeed += state.smoothSteer * 10.5 * safeDt;
+    const baseGrip = (isAWD ? 10.6 : 9.8) + (stats.grip || 60) * 0.055;
+    const driftGrip = ds.driftAssist ? (isAWD ? 3.5 : 3.0) : (isAWD ? 2.8 : 2.3);
+    const grip = (baseGrip * (1 - db) + driftGrip * db) * gripMult;
+
+    // Gentle slip-driven lateral kick during active drift (never throws the car into a wild spin!)
+    if (db > 0.15 && Math.abs(state.smoothSteer) > 0.12 && speed > 10) {
+      const kick = Math.min(4.8, speed * 0.12) * db * (isAWD ? 0.8 : 1.0);
+      lateralSpeed += shapedSteer * kick * safeDt;
     }
-    lateralSpeed *= Math.exp(-grip * safeDt);
+    // Steering Assist keeps normal driving glued cleanly with zero sideways wobble
+    const extraStraightGrip = straightLock ? 3.2 : 0;
+    lateralSpeed *= Math.exp(-(grip + extraStraightGrip) * safeDt);
+    // Soft cap extreme sideways slide speed when Drift Assist is ON
+    if (ds.driftAssist) {
+      const maxLat = Math.max(4, speed * 0.62);
+      lateralSpeed = clamp(lateralSpeed, -maxLat, maxLat);
+    }
 
     state.vx = nFwdX * forwardSpeed + nRightX * lateralSpeed;
     state.vz = nFwdZ * forwardSpeed + nRightZ * lateralSpeed;
 
-    // Sub-step integration so even 320 KM/H never tunnels through any wall or building!
+    // ─── 7. Sub-stepped solid collision integration ───
     const travel = Math.hypot(state.vx, state.vz) * safeDt;
     const subSteps = Math.max(1, Math.min(6, Math.ceil(travel / 0.85)));
     const subDt = safeDt / subSteps;
@@ -217,7 +297,6 @@ export const DrivingPhysics3D = {
       state.x += state.vx * subDt;
       state.z += state.vz * subDt;
 
-      // Full-track Sky-Bridge curved guardrail containment OR ground world bounds + AABBs!
       if (events.bridgeConstrain) {
         events.bridgeConstrain(state, r, events);
       } else {
@@ -226,7 +305,6 @@ export const DrivingPhysics3D = {
         if (state.z > maxWorldZ) { state.z = maxWorldZ; if (state.vz > 0) state.vz *= -0.22; }
         if (state.z < minWorldZ) { state.z = minWorldZ; if (state.vz < 0) state.vz *= -0.22; }
 
-        // Multi-pass solid building / fountain / pillar AABB resolution
         for (let pass = 0; pass < 2; pass++) {
           for (const c of colliders) {
             resolveCircleAABB(state, r, c, events);
@@ -238,7 +316,6 @@ export const DrivingPhysics3D = {
     const finalSpeed = Math.hypot(state.vx, state.vz);
     state.speed = finalSpeed;
     state.forwardSpeed = forwardSpeed;
-    state.isDrifting = drifting && finalSpeed > 12;
 
     if (finalSpeed > 4) {
       const velYaw = Math.atan2(state.vx, state.vz);
@@ -247,16 +324,19 @@ export const DrivingPhysics3D = {
       state.slipAngle = 0;
     }
 
+    // Drift is true when intentionally sliding OR carrying noticeable lateral angle
+    state.isDrifting = (db > 0.35 || Math.abs(state.slipAngle) > 0.24) && finalSpeed > 12;
+
     if (state.isDrifting) {
       state.boostCharge = Math.min(100, state.boostCharge + 24 * safeDt);
     } else if (!state.boostActive) {
       state.boostCharge = Math.min(100, state.boostCharge + (finalSpeed / maxSpeedMs) * 4 * safeDt);
     }
 
-    const targetRoll = (input.steer || 0) * Math.min(1, finalSpeed / 30) * (drifting ? 0.095 : 0.055);
-    const targetPitch = state.boostActive ? -0.05 : throttle > 0 ? -0.025 : throttle < 0 && forwardSpeed > 4 ? 0.042 : 0;
-    state.roll += (targetRoll - state.roll) * Math.min(1, safeDt * 10);
-    state.pitch += (targetPitch - state.pitch) * Math.min(1, safeDt * 10);
+    const targetRoll = state.smoothSteer * Math.min(1, finalSpeed / 30) * (0.048 + db * 0.042);
+    const targetPitch = state.boostActive ? -0.045 : state.smoothThrottle > 0.1 ? -0.022 * state.smoothThrottle : state.smoothBrake > 0.1 && forwardSpeed > 4 ? 0.036 * state.smoothBrake : 0;
+    state.roll += (targetRoll - state.roll) * (1 - Math.exp(-10 * safeDt));
+    state.pitch += (targetPitch - state.pitch) * (1 - Math.exp(-10 * safeDt));
     state.wheelSpin += (forwardSpeed / 0.37) * safeDt;
   }
 };

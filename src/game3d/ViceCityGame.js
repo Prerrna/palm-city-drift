@@ -594,6 +594,11 @@ export class ViceCityGame {
     this.mobileControls?.tryLockLandscape();
     this.playerState.gearMode = 'D';
     this.playerState.reverseHoldTimer = 0;
+    this.playerState.yawVel = 0;
+    this.playerState.smoothSteer = 0;
+    this.playerState.smoothThrottle = 0;
+    this.playerState.smoothBrake = 0;
+    this.playerState.driftBlend = 0;
     this.resetPlayerAtStart();
     this.menuEl.classList.add('hidden');
     this.hudEl.classList.add('hidden');
@@ -3412,6 +3417,8 @@ export class ViceCityGame {
         gripMult: curBiome.gripMult || 1.0,
         openCoast: curBiome.id === 'city' || curBiome.id === 'sea',
         bridgeConstrain: onFullBridge ? constrainToBridge : null,
+        drivetrain: this.playerDef.drivetrain || 'RWD',
+        drivingSettings: this.mobileControls?.getDrivingSettings(),
         onBoost: () => {
           if (MISSION_DEFS[this.missionIdx % MISSION_DEFS.length].id === 'nitro_3') this.missionProg++;
           if (this.hasPerk('twin_nos')) p.boostTimer *= 1.45;

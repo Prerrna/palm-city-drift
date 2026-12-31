@@ -3,7 +3,11 @@ import { CrazyGamesSDK } from './CrazyGamesSDK.js';
 const STORAGE_KEY = 'palm_mobile_settings_v1';
 
 export const DEFAULT_MOBILE_SETTINGS = {
-  steeringSensitivity: 1.0,
+  steeringSensitivity: 0.65, // 65% default — calm, predictable steering
+  steeringSmoothness: 0.70,  // 70% default — silky turn-in & fast center return
+  joystickDeadzone: 0.05,    // 5% default — clean neutral deadzone
+  steeringAssist: true,      // high-speed straight-line stability
+  driftAssist: true,         // smooth slip cap & counter-steer recovery
   joystickSize: 1.0,
   buttonSize: 1.0,
   buttonOpacity: 0.78,
@@ -19,7 +23,11 @@ export function loadMobileSettings() {
     if (!raw) return { ...DEFAULT_MOBILE_SETTINGS };
     const parsed = JSON.parse(raw);
     return {
-      steeringSensitivity: clampNum(parsed.steeringSensitivity, 0.5, 1.6, DEFAULT_MOBILE_SETTINGS.steeringSensitivity),
+      steeringSensitivity: clampNum(parsed.steeringSensitivity, 0.25, 1.4, DEFAULT_MOBILE_SETTINGS.steeringSensitivity),
+      steeringSmoothness: clampNum(parsed.steeringSmoothness, 0.10, 1.0, DEFAULT_MOBILE_SETTINGS.steeringSmoothness),
+      joystickDeadzone: clampNum(parsed.joystickDeadzone, 0.0, 0.20, DEFAULT_MOBILE_SETTINGS.joystickDeadzone),
+      steeringAssist: typeof parsed.steeringAssist === 'boolean' ? parsed.steeringAssist : DEFAULT_MOBILE_SETTINGS.steeringAssist,
+      driftAssist: typeof parsed.driftAssist === 'boolean' ? parsed.driftAssist : DEFAULT_MOBILE_SETTINGS.driftAssist,
       joystickSize: clampNum(parsed.joystickSize, 0.8, 1.35, DEFAULT_MOBILE_SETTINGS.joystickSize),
       buttonSize: clampNum(parsed.buttonSize, 0.8, 1.3, DEFAULT_MOBILE_SETTINGS.buttonSize),
       buttonOpacity: clampNum(parsed.buttonOpacity, 0.35, 1.0, DEFAULT_MOBILE_SETTINGS.buttonOpacity),
@@ -261,13 +269,14 @@ export class MobileControls {
 
       const normX = Math.max(-1, Math.min(1, dx / Math.max(1, maxR)));
       const absX = Math.abs(normX);
-      const deadzone = 0.06;
+      const deadzone = this.settings.joystickDeadzone;
       if (absX < deadzone) {
         this.state.steer = 0;
       } else {
-        const rescaled = (absX - deadzone) / (1 - deadzone);
-        // Smooth progressive curve: fine micro-corrections near center, full lock at edge
-        const curved = Math.pow(rescaled, 1.28) * this.settings.steeringSensitivity;
+        const rescaled = (absX - deadzone) / Math.max(0.05, 1 - deadzone);
+        // Normalized -1..+1 analog output with gentle center precision curve
+        // (sensitivity & smoothness are applied uniformly in DrivingPhysics3D!)
+        const curved = Math.pow(rescaled, 1.32);
         this.state.steer = Math.max(-1, Math.min(1, Math.sign(normX) * curved));
       }
     };
@@ -358,8 +367,24 @@ export class MobileControls {
 
         <div class="vc-ms-body">
           <div class="vc-ms-row">
-            <label><span>Steering Sensitivity</span><b id="ms-val-steer">1.0×</b></label>
-            <input type="range" id="ms-steer" min="0.5" max="1.6" step="0.05" />
+            <label><span>Steering Sensitivity</span><b id="ms-val-steer">65%</b></label>
+            <input type="range" id="ms-steer" min="0.25" max="1.40" step="0.05" />
+          </div>
+          <div class="vc-ms-row">
+            <label><span>Steering Smoothness</span><b id="ms-val-smooth">70%</b></label>
+            <input type="range" id="ms-smooth" min="0.10" max="1.00" step="0.05" />
+          </div>
+          <div class="vc-ms-row">
+            <label><span>Joystick Deadzone</span><b id="ms-val-dz">5%</b></label>
+            <input type="range" id="ms-dz" min="0.00" max="0.20" step="0.01" />
+          </div>
+          <div class="vc-ms-toggle-row">
+            <span>Steering Assist</span>
+            <button type="button" class="vc-ms-switch is-on" id="ms-sa">ON</button>
+          </div>
+          <div class="vc-ms-toggle-row">
+            <span>Drift Assist</span>
+            <button type="button" class="vc-ms-switch is-on" id="ms-da">ON</button>
           </div>
           <div class="vc-ms-row">
             <label><span>Joystick Size</span><b id="ms-val-joy">100%</b></label>
@@ -415,12 +440,25 @@ export class MobileControls {
       });
       this[`_fmt_${key}`] = fmt;
     };
-    bindRange('#ms-steer', 'steeringSensitivity', (v) => `${v.toFixed(2)}×`);
+    bindRange('#ms-steer', 'steeringSensitivity', (v) => `${Math.round(v * 100)}%`);
+    bindRange('#ms-smooth', 'steeringSmoothness', (v) => `${Math.round(v * 100)}%`);
+    bindRange('#ms-dz', 'joystickDeadzone', (v) => `${Math.round(v * 100)}%`);
     bindRange('#ms-joy', 'joystickSize', (v) => `${Math.round(v * 100)}%`);
     bindRange('#ms-btn', 'buttonSize', (v) => `${Math.round(v * 100)}%`);
     bindRange('#ms-op', 'buttonOpacity', (v) => `${Math.round(v * 100)}%`);
     bindRange('#ms-ox', 'joystickOffsetX', (v) => `${v > 0 ? '+' : ''}${Math.round(v)} px`);
     bindRange('#ms-cam', 'cameraSensitivity', (v) => `${v.toFixed(2)}×`);
+
+    this.settingsEl.querySelector('#ms-sa').onclick = () => {
+      this.settings.steeringAssist = !this.settings.steeringAssist;
+      saveMobileSettings(this.settings);
+      this.syncSettingsUI();
+    };
+    this.settingsEl.querySelector('#ms-da').onclick = () => {
+      this.settings.driftAssist = !this.settings.driftAssist;
+      saveMobileSettings(this.settings);
+      this.syncSettingsUI();
+    };
 
     this.settingsEl.querySelector('#ms-layout-default').onclick = () => {
       this.settings.layout = 'default';
@@ -464,8 +502,14 @@ export class MobileControls {
       if (i) i.value = String(val);
       if (l) l.textContent = text;
     };
-    setVal('#ms-steer', '#ms-val-steer', s.steeringSensitivity, `${s.steeringSensitivity.toFixed(2)}×`);
+    setVal('#ms-steer', '#ms-val-steer', s.steeringSensitivity, `${Math.round(s.steeringSensitivity * 100)}%`);
+    setVal('#ms-smooth', '#ms-val-smooth', s.steeringSmoothness, `${Math.round(s.steeringSmoothness * 100)}%`);
+    setVal('#ms-dz', '#ms-val-dz', s.joystickDeadzone, `${Math.round(s.joystickDeadzone * 100)}%`);
     setVal('#ms-joy', '#ms-val-joy', s.joystickSize, `${Math.round(s.joystickSize * 100)}%`);
+    const saBtn = this.settingsEl.querySelector('#ms-sa');
+    if (saBtn) { saBtn.textContent = s.steeringAssist ? 'ON' : 'OFF'; saBtn.classList.toggle('is-on', s.steeringAssist); }
+    const daBtn = this.settingsEl.querySelector('#ms-da');
+    if (daBtn) { daBtn.textContent = s.driftAssist ? 'ON' : 'OFF'; daBtn.classList.toggle('is-on', s.driftAssist); }
     setVal('#ms-btn', '#ms-val-btn', s.buttonSize, `${Math.round(s.buttonSize * 100)}%`);
     setVal('#ms-op', '#ms-val-op', s.buttonOpacity, `${Math.round(s.buttonOpacity * 100)}%`);
     setVal('#ms-ox', '#ms-val-ox', s.joystickOffsetX, `${s.joystickOffsetX > 0 ? '+' : ''}${Math.round(s.joystickOffsetX)} px`);
@@ -540,7 +584,8 @@ export class MobileControls {
       this.gyroSteer = 0;
     } else {
       const n = (Math.abs(rawTilt) - dead) / 26;
-      const v = Math.min(1, n) * this.settings.steeringSensitivity;
+      // Normalized -1..+1 tilt output (DrivingPhysics3D applies sensitivity & smoothing uniformly!)
+      const v = Math.min(1, n);
       this.gyroSteer = Math.max(-1, Math.min(1, Math.sign(rawTilt) * v));
     }
   }
@@ -561,6 +606,16 @@ export class MobileControls {
 
   getCameraSensitivity() {
     return this.settings.cameraSensitivity;
+  }
+
+  getDrivingSettings() {
+    return {
+      steeringSensitivity: this.settings.steeringSensitivity,
+      steeringSmoothness: this.settings.steeringSmoothness,
+      joystickDeadzone: this.settings.joystickDeadzone,
+      steeringAssist: this.settings.steeringAssist,
+      driftAssist: this.settings.driftAssist
+    };
   }
 
   /**
