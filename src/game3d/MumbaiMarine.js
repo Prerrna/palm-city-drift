@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 function makeHullGeo(halfW, depth, len, bowPinch = 0.1) {
   const s = new THREE.Shape();
@@ -194,9 +195,10 @@ export function buildMumbaiMarine(parent) {
   pierB.position.set(-331, 0, 140);
   group.add(pierB);
 
+  const gltfLoader = new GLTFLoader();
   const movingVessels = [];
 
-  // Traditional Indian fishing boats (some gently cruising, some bobbing near piers!)
+  // Traditional Indian fishing boats (upgraded in-place with sculpted Blender fishing_boat.glb!)
   const fishingSpecs = [
     { cx: -270, cz: -175, rx: 14, rz: 18, speed: 0.04, col: 0x2a6ca6, trim: 0xe87b35 },
     { cx: -265, cz: -145, rx: 12, rz: 16, speed: 0.035, col: 0x2a8068, trim: 0xe6b83a },
@@ -204,11 +206,34 @@ export function buildMumbaiMarine(parent) {
     { cx: 145, cz: 210, rx: 85, rz: 95, speed: 0.055, col: 0x3b6998, trim: 0xf08c2d },
     { cx: 65, cz: -295, rx: 75, rz: 65, speed: 0.06, col: 0x2d6a4f, trim: 0xe9c46a }
   ];
+  const fishEntries = [];
   fishingSpecs.forEach((f, i) => {
     const m = buildIndianFishingBoat(f.col, f.trim);
     group.add(m);
-    movingVessels.push({ mesh: m, ...f, phase: i * 1.3 });
+    const entry = { mesh: m, ...f, phase: i * 1.3 };
+    movingVessels.push(entry);
+    fishEntries.push(entry);
   });
+  gltfLoader.load('./models/fishing_boat.glb', (gltf) => {
+    const tmpl = gltf.scene;
+    fishEntries.forEach((entry, i) => {
+      const holder = new THREE.Group();
+      const inst = tmpl.clone(true);
+      inst.traverse((n) => {
+        if (n.isMesh && n.material?.name === 'FishBlue') {
+          n.material = n.material.clone();
+          n.material.color.setHex(fishingSpecs[i].col);
+        }
+      });
+      holder.add(inst);
+      const wake = makeWakeMesh(3.8, 17);
+      wake.position.set(0, 0.08, -12.6);
+      holder.add(wake);
+      group.remove(entry.mesh);
+      group.add(holder);
+      entry.mesh = holder;
+    });
+  }, undefined, () => {});
 
   // Modern speedboats gliding swiftly across Mahim Bay
   const speedSpecs = [
@@ -221,17 +246,33 @@ export function buildMumbaiMarine(parent) {
     movingVessels.push({ mesh: m, ...sp, phase: i * 2.4 });
   });
 
-  // Luxury yachts anchored/cruising gently off Worli & Bandra
+  // Luxury yachts (upgraded in-place with sculpted Blender yacht_hero.glb!)
   const yachtSpecs = [
     { cx: -120, cz: 290, rx: 52, rz: 36, speed: 0.032 },
     { cx: 430, cz: -110, rx: 45, rz: 60, speed: 0.028 },
     { cx: 210, cz: -340, rx: 60, rz: 38, speed: 0.025 }
   ];
+  const yachtEntries = [];
   yachtSpecs.forEach((y, i) => {
     const m = buildLuxuryYacht();
     group.add(m);
-    movingVessels.push({ mesh: m, ...y, phase: i * 2.0 });
+    const entry = { mesh: m, ...y, phase: i * 2.0 };
+    movingVessels.push(entry);
+    yachtEntries.push(entry);
   });
+  gltfLoader.load('./models/yacht_hero.glb', (gltf) => {
+    const tmpl = gltf.scene;
+    yachtEntries.forEach((entry) => {
+      const holder = new THREE.Group();
+      holder.add(tmpl.clone(true));
+      const wake = makeWakeMesh(6.2, 26);
+      wake.position.set(0, 0.08, -23.5);
+      holder.add(wake);
+      group.remove(entry.mesh);
+      group.add(holder);
+      entry.mesh = holder;
+    });
+  }, undefined, () => {});
 
   // Distant cargo ships anchored near the Arabian Sea horizon
   const cargoShips = [];

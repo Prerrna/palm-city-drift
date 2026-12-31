@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 function hash(n) {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
@@ -233,33 +234,38 @@ export function buildMumbaiFlora(parent) {
   if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
   group.add(grassInst);
 
-  // 5. Natural Jagged Coastal Basalt Boulders & Shoreline Rocks (complementing tetrapods!)
-  const rockCount = 96;
-  const rockGeo = new THREE.DodecahedronGeometry(1.0, 1);
-  const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
+  // 5. Sculpted Blender Deccan Basalt Coastal Boulders & Shoreline Rocks (complementing tetrapods!)
   const rockClusters = [
     { cx: -358, cz: -320, rx: 14, rz: 140 },
     { cx: -358, cz: 180, rx: 14, rz: 160 },
     { cx: 10, cz: -522, rx: 160, rz: 14 },
     { cx: 472, cz: 125, rx: 22, rz: 48 }
   ];
-  for (let i = 0; i < rockCount; i++) {
-    const cl = rockClusters[i % rockClusters.length];
-    const rx = cl.cx + (hash(i * 7.3) - 0.5) * cl.rx * 2;
-    const rz = cl.cz + (hash(i * 11.1) - 0.5) * cl.rz * 2;
-    const rs = 2.2 + hash(i * 13.7) * 4.8;
-    dummy.position.set(rx, -0.3 + hash(i * 4.7) * 1.6, rz);
-    dummy.scale.set(rs * (1.1 + hash(i * 2.1) * 0.5), rs * (0.48 + hash(i * 3.3) * 0.32), rs);
-    dummy.rotation.set(hash(i) * 1.5, hash(i * 5.9) * Math.PI * 2, hash(i * 8.3) * 1.2);
-    dummy.updateMatrix();
-    rockInst.setMatrixAt(i, dummy.matrix);
-    const v = 0.22 + hash(i * 9.7) * 0.16;
-    tmpCol.setRGB(v * 1.05, v, v * 0.96);
-    rockInst.setColorAt(i, tmpCol);
-  }
-  rockInst.instanceMatrix.needsUpdate = true;
-  if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
-  group.add(rockInst);
+  const loader = new GLTFLoader();
+  loader.load('./models/boulder_coast.glb', (gltf) => {
+    let rockGeoSrc = null;
+    gltf.scene.traverse((n) => { if (n.isMesh && !rockGeoSrc) rockGeoSrc = n.geometry; });
+    if (!rockGeoSrc) return;
+    const rockCount = 96;
+    const rockInst = new THREE.InstancedMesh(rockGeoSrc, rockMat, rockCount);
+    for (let i = 0; i < rockCount; i++) {
+      const cl = rockClusters[i % rockClusters.length];
+      const rx = cl.cx + (hash(i * 7.3) - 0.5) * cl.rx * 2;
+      const rz = cl.cz + (hash(i * 11.1) - 0.5) * cl.rz * 2;
+      const rs = 2.4 + hash(i * 13.7) * 5.0;
+      dummy.position.set(rx, -0.2 + hash(i * 4.7) * 1.5, rz);
+      dummy.scale.set(rs * (1.0 + hash(i * 2.1) * 0.45), rs * (0.65 + hash(i * 3.3) * 0.35), rs);
+      dummy.rotation.set((hash(i) - 0.5) * 0.4, hash(i * 5.9) * Math.PI * 2, (hash(i * 8.3) - 0.5) * 0.4);
+      dummy.updateMatrix();
+      rockInst.setMatrixAt(i, dummy.matrix);
+      const v = 0.24 + hash(i * 9.7) * 0.16;
+      tmpCol.setRGB(v * 1.05, v, v * 0.96);
+      rockInst.setColorAt(i, tmpCol);
+    }
+    rockInst.instanceMatrix.needsUpdate = true;
+    if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
+    group.add(rockInst);
+  }, undefined, () => {});
 
   return { group, canopyInst, grassInst, swayAnchors };
 }

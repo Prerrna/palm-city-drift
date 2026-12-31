@@ -275,14 +275,15 @@ export function buildWesternGhats(scene, preset) {
     const seedVal = isMid ? 5.3 : 1.7;
     const wobble = (fbm(Math.cos(theta) * 2.5 + seedVal, Math.sin(theta) * 2.5, 2) - 0.5) * 95;
     const r = (isMid ? 1210 + 280 * tr : 960 + 260 * tr) + wobble;
-    dummy.position.set(Math.cos(theta) * r, y + 3.4, Math.sin(theta) * r);
-    const sx = (isMid ? 13 : 9) + hash2(i, 11.7) * 16;
-    const sy = (isMid ? 7 : 5.5) + hash2(i, 13.1) * 8.5;
+    dummy.position.set(Math.cos(theta) * r, y + 2.4, Math.sin(theta) * r);
+    const sx = (isMid ? 10 : 7.5) + hash2(i, 11.7) * 12;
+    const sy = (isMid ? 4.2 : 3.4) + hash2(i, 13.1) * 4.8;
     dummy.scale.set(sx, sy, sx * (0.85 + hash2(i, 17.3) * 0.35));
     dummy.rotation.y = hash2(i, 19.7) * Math.PI;
     dummy.updateMatrix();
     treeInst.setMatrixAt(placed, dummy.matrix);
-    cTmp.setHSL(0.26 + (hash2(i, 23.1) - 0.5) * 0.08, 0.38 + hash2(i, 29.3) * 0.22, 0.17 + hash2(i, 31.7) * 0.14);
+    // Rich dark monsoon forest tones (no pale cottony horizon puffs!)
+    cTmp.setHSL(0.27 + (hash2(i, 23.1) - 0.5) * 0.06, 0.42 + hash2(i, 29.3) * 0.2, 0.095 + hash2(i, 31.7) * 0.085);
     treeInst.setColorAt(placed, cTmp);
     placed++;
   }

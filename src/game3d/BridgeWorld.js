@@ -386,7 +386,7 @@ export function buildBridgeWorld(scene, preset) {
         vec3 cloudCol = mix(skyHorizon * 1.15, vec3(0.98, 0.95, 0.92), 0.55) * (0.55 + 0.45 * clamp(L.y * 2.0, 0.15, 1.0));
         skyRefl = mix(skyRefl, cloudCol, cVal * 0.42 * (1.0 - smoothstep(0.0, 0.85, 1.0 - rUp) * 0.4));
 
-        vec3 col = mix(bodyCol, skyRefl, clamp(fresnel * 0.88 + 0.08, 0.08, 0.92));
+        vec3 col = mix(bodyCol, skyRefl, clamp(fresnel * 0.62 + 0.05, 0.06, 0.72));
 
         // Dual-lobe Sunlight / Moonlight Specular: broad satin path + sharp sparkling glints!
         vec3 H = normalize(L + viewDir);
@@ -670,6 +670,14 @@ export function buildBridgeWorld(scene, preset) {
   // 5. Lush Green Park Canopy Trees + Coastal Coconut Palms + Tetrapod Breakwaters!
   gltfLoader.load('./models/mumbai_canopy_tree.glb', (gltf) => {
     const treeBase = gltf.scene;
+    treeBase.traverse((n) => {
+      if (n.isMesh && n.material?.name === 'RainTreeLeaves') {
+        n.material.alphaTest = 0.35;
+        n.material.transparent = false;
+        n.material.side = THREE.DoubleSide;
+        n.material.needsUpdate = true;
+      }
+    });
     for (let i = 0; i < 42; i++) {
       const onNorth = i >= 28;
       const x = onNorth ? (-260 + (i - 28) * 44) : (-395 - Math.random() * 140);
@@ -685,6 +693,14 @@ export function buildBridgeWorld(scene, preset) {
 
   gltfLoader.load('./models/mumbai_palm.glb', (gltf) => {
     const palmBase = gltf.scene;
+    palmBase.traverse((n) => {
+      if (n.isMesh && n.material?.name === 'PalmFrond') {
+        n.material.alphaTest = 0.35;
+        n.material.transparent = false;
+        n.material.side = THREE.DoubleSide;
+        n.material.needsUpdate = true;
+      }
+    });
     const spots = [
       [498, 95, 10], [542, 108, 12], [534, 148, 11], [502, 154, 9],
       [-378, -260, 4], [-380, -140, 4], [-376, -20, 4], [-378, 100, 4], [-380, 220, 4],
@@ -692,7 +708,7 @@ export function buildBridgeWorld(scene, preset) {
     ];
     for (const [px, pz, py] of spots) {
       const pInst = palmBase.clone(true);
-      pInst.scale.setScalar(1.3 + Math.random() * 0.5);
+      pInst.scale.setScalar(1.35 + Math.random() * 0.6);
       pInst.position.set(px, py, pz);
       pInst.rotation.y = Math.random() * Math.PI * 2;
       group.add(pInst);
