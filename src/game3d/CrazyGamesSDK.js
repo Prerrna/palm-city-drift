@@ -103,6 +103,36 @@ class CrazyGamesSDKWrapper {
       // Ignore
     }
   }
+
+  loadingStart() {
+    try {
+      this.sdk?.game?.loadingStart?.();
+    } catch {
+      // Ignore
+    }
+  }
+
+  loadingStop() {
+    try {
+      this.sdk?.game?.loadingStop?.();
+    } catch {
+      // Ignore
+    }
+  }
+
+  /**
+   * Uses CrazyGames SDK systemInfo.device.type ('mobile' | 'tablet' | 'desktop')
+   * so touchscreen laptops are never misclassified as mobile devices.
+   */
+  getDeviceType() {
+    try {
+      const t = this.sdk?.user?.systemInfo?.device?.type;
+      if (t === 'mobile' || t === 'tablet' || t === 'desktop') return t;
+    } catch {
+      // Ignore
+    }
+    return null;
+  }
 }
 
 export const CrazyGamesSDK = new CrazyGamesSDKWrapper();

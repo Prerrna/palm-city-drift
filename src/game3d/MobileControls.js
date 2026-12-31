@@ -87,21 +87,27 @@ export class MobileControls {
       nos: new Set()
     };
 
-    this.isTouchDevice = (
-      (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches) ||
-      'ontouchstart' in window ||
-      (navigator.maxTouchPoints || 0) > 0 ||
-      /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '')
-    );
+    // Prefer CrazyGames SDK systemInfo.device.type so touchscreen laptops never get mobile HUD.
+    const sdkDevice = CrazyGamesSDK.getDeviceType();
+    if (sdkDevice === 'mobile' || sdkDevice === 'tablet') {
+      this.isTouchDevice = true;
+    } else if (sdkDevice === 'desktop') {
+      this.isTouchDevice = false;
+    } else {
+      const coarseOnly = Boolean(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches);
+      const mobileUA = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+      this.isTouchDevice = coarseOnly || mobileUA;
+    }
     document.body.classList.toggle('vc-is-touch', this.isTouchDevice);
 
-    // Force-enable touch controls immediately if any real finger touch occurs
-    // (fixes Android WebView / Desktop-Site mode / large foldables reporting hover:hover)
+    // Enable touch controls on real finger touch only when not explicitly classified as desktop
     window.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'touch' && !this.isTouchDevice) {
-        this.isTouchDevice = true;
-        document.body.classList.add('vc-is-touch');
-        this.updateOrientation();
+      if (e.pointerType === 'touch' && !this.isTouchDevice && CrazyGamesSDK.getDeviceType() !== 'desktop') {
+        if (Math.min(window.innerWidth, window.innerHeight) <= 820 || /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '')) {
+          this.isTouchDevice = true;
+          document.body.classList.add('vc-is-touch');
+          this.updateOrientation();
+        }
       }
     }, { passive: true });
 

@@ -15,12 +15,16 @@ function setBootProgress(fraction) {
 }
 
 async function boot() {
+  const sdkReady = CrazyGamesSDK.init().then(() => {
+    CrazyGamesSDK.loadingStart();
+  });
   await Promise.all([
-    CrazyGamesSDK.init(),
+    sdkReady,
     preloadCarGLBs(setBootProgress)
   ]);
   setBootProgress(1);
   window.__palmCityGame = new ViceCityGame(container);
+  CrazyGamesSDK.loadingStop();
   if (loaderEl) {
     loaderEl.classList.add('is-done');
     setTimeout(() => loaderEl.remove(), 380);

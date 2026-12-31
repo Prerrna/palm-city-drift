@@ -22,6 +22,20 @@ class SoundManagerImpl {
     this.enginePitchMult = 1.0;
     this.lastGear = 1;
     this.noiseBuffer = null;
+    this._bindIOSResume();
+  }
+
+  // CrazyGames / iOS WebKit fix: resume interrupted/suspended AudioContext on user gesture
+  _bindIOSResume() {
+    if (typeof document === 'undefined' || this._resumeBound) return;
+    this._resumeBound = true;
+    const resumeIfNeeded = () => {
+      if (this.ctx && (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted')) {
+        this.ctx.resume().catch(() => {});
+      }
+    };
+    document.addEventListener('touchend', resumeIfNeeded, { passive: true });
+    document.addEventListener('click', resumeIfNeeded, { passive: true });
   }
 
   setEnginePitch(mult = 1.0) {
@@ -30,7 +44,7 @@ class SoundManagerImpl {
 
   unlock() {
     if (this.initialized) {
-      if (this.ctx && this.ctx.state === 'suspended') {
+      if (this.ctx && (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted')) {
         this.ctx.resume().catch(() => {});
       }
       return;
