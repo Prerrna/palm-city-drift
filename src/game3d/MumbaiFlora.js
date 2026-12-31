@@ -234,7 +234,7 @@ export function buildMumbaiFlora(parent) {
   if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
   group.add(grassInst);
 
-  // 5. Sculpted Blender Deccan Basalt Coastal Boulders & Shoreline Rocks (complementing tetrapods!)
+  // 5. Poly Haven CC0 Brown Karoo Photogrammetry Boulders (preserving real PBR rock texture & normal map!)
   const rockClusters = [
     { cx: -358, cz: -320, rx: 14, rz: 140 },
     { cx: -358, cz: 180, rx: 14, rz: 160 },
@@ -244,27 +244,75 @@ export function buildMumbaiFlora(parent) {
   const loader = new GLTFLoader();
   loader.load('./models/boulder_coast.glb', (gltf) => {
     let rockGeoSrc = null;
-    gltf.scene.traverse((n) => { if (n.isMesh && !rockGeoSrc) rockGeoSrc = n.geometry; });
+    let rockMatSrc = null;
+    gltf.scene.traverse((n) => {
+      if (n.isMesh && !rockGeoSrc) {
+        rockGeoSrc = n.geometry;
+        rockMatSrc = n.material;
+      }
+    });
     if (!rockGeoSrc) return;
+    const mat = rockMatSrc ? rockMatSrc.clone() : rockMat;
+    if (mat) {
+      mat.envMapIntensity = 0.24;
+      mat.roughness = Math.max(mat.roughness ?? 0.9, 0.88);
+    }
     const rockCount = 96;
-    const rockInst = new THREE.InstancedMesh(rockGeoSrc, rockMat, rockCount);
+    const rockInst = new THREE.InstancedMesh(rockGeoSrc, mat, rockCount);
     for (let i = 0; i < rockCount; i++) {
       const cl = rockClusters[i % rockClusters.length];
       const rx = cl.cx + (hash(i * 7.3) - 0.5) * cl.rx * 2;
       const rz = cl.cz + (hash(i * 11.1) - 0.5) * cl.rz * 2;
       const rs = 2.4 + hash(i * 13.7) * 5.0;
-      dummy.position.set(rx, -0.2 + hash(i * 4.7) * 1.5, rz);
+      dummy.position.set(rx, -0.25 + hash(i * 4.7) * 1.4, rz);
       dummy.scale.set(rs * (1.0 + hash(i * 2.1) * 0.45), rs * (0.65 + hash(i * 3.3) * 0.35), rs);
-      dummy.rotation.set((hash(i) - 0.5) * 0.4, hash(i * 5.9) * Math.PI * 2, (hash(i * 8.3) - 0.5) * 0.4);
+      dummy.rotation.set((hash(i) - 0.5) * 0.35, hash(i * 5.9) * Math.PI * 2, (hash(i * 8.3) - 0.5) * 0.35);
       dummy.updateMatrix();
       rockInst.setMatrixAt(i, dummy.matrix);
-      const v = 0.24 + hash(i * 9.7) * 0.16;
-      tmpCol.setRGB(v * 1.05, v, v * 0.96);
+      // Slight natural basalt-to-sandstone wet/dry shade variation while preserving full PBR map!
+      const v = 0.62 + hash(i * 9.7) * 0.36;
+      tmpCol.setRGB(v, v * 0.97, v * 0.93);
       rockInst.setColorAt(i, tmpCol);
     }
     rockInst.instanceMatrix.needsUpdate = true;
     if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
     group.add(rockInst);
+  }, undefined, () => {});
+
+  // 6. Poly Haven CC0 Wood Sorrel Botanical Plants (real photogrammetry flowering coastal ground cover!)
+  loader.load('./models/coastal_shrub.glb', (gltf) => {
+    let plantGeo = null;
+    let plantMat = null;
+    gltf.scene.traverse((n) => {
+      if (n.isMesh && !plantGeo) {
+        plantGeo = n.geometry;
+        plantMat = n.material;
+      }
+    });
+    if (!plantGeo || !plantMat) return;
+    const mat = plantMat.clone();
+    mat.alphaTest = 0.32;
+    mat.transparent = false;
+    mat.side = THREE.DoubleSide;
+    mat.envMapIntensity = 0.2;
+    const plantCount = 84;
+    const plantInst = new THREE.InstancedMesh(plantGeo, mat, plantCount);
+    for (let i = 0; i < plantCount; i++) {
+      const onIsland = i >= 64;
+      const onNorth = !onIsland && i >= 44;
+      const px = onIsland ? (492 + hash(i * 4.9) * 56) : (onNorth ? (-290 + hash(i * 4.9) * 440) : (-358 - hash(i * 4.9) * 26));
+      const pz = onIsland ? (96 + hash(i * 8.1) * 56) : (onNorth ? (-535 - hash(i * 8.1) * 20) : (-380 + hash(i * 8.1) * 760));
+      const py = onIsland ? 6.8 : (onNorth ? 4.4 : 3.15);
+      // Raw Poly Haven scan is ~0.06 m tall; scale to lush ~1.8–3.2 m tropical coastal plant clusters!
+      const sc = 34 + hash(i * 12.3) * 24;
+      dummy.position.set(px, py, pz);
+      dummy.scale.setScalar(sc);
+      dummy.rotation.set(0, hash(i * 6.7) * Math.PI * 2, 0);
+      dummy.updateMatrix();
+      plantInst.setMatrixAt(i, dummy.matrix);
+    }
+    plantInst.instanceMatrix.needsUpdate = true;
+    group.add(plantInst);
   }, undefined, () => {});
 
   return { group, canopyInst, grassInst, swayAnchors };

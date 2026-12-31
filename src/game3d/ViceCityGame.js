@@ -1180,11 +1180,7 @@ export class ViceCityGame {
       this.container.appendChild(this.mobileControls.settingsEl);
     }
 
-    this.hudEl.querySelector('#btn-hud-weather').onclick = () => {
-      const next = TIME_KEYS[(TIME_KEYS.indexOf(this.timeKey) + 1) % TIME_KEYS.length];
-      this.setTimePreset(next);
-      this.showCallout(next.toUpperCase(), 0.9);
-    };
+    this.hudEl.querySelector('#btn-hud-weather').onclick = () => this.cycleTimeOfDay();
     this.hudEl.querySelector('#btn-hud-mobset').onclick = () => this.mobileControls.openSettings();
     this.pauseEl.querySelector('#btn-mob-settings').onclick = () => this.mobileControls.openSettings();
     // Tapping gear badge toggles D <-> R cleanly when nearly stopped

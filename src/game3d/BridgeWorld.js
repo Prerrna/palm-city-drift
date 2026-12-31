@@ -644,6 +644,30 @@ export function buildBridgeWorld(scene, preset) {
     }
   }, undefined, () => {});
 
+  // Distant tapered landmark glass skyscraper spires (Mint CC0) for richer skyline silhouette!
+  gltfLoader.load('./models/mint_glass_tower.glb', (gltf) => {
+    const base = gltf.scene;
+    base.traverse((n) => {
+      if (n.isMesh && n.material) {
+        n.material.envMapIntensity = 0.55;
+      }
+    });
+    const spireSpots = [
+      [-740, -280, 1.35], [-790, -110, 1.55], [-730, 85, 1.4],
+      [-760, 260, 1.25], [-120, -760, 1.32], [180, -750, 1.22]
+    ];
+    for (const [x, z, sc] of spireSpots) {
+      const inst = base.clone(true);
+      inst.scale.set(sc * 1.1, sc, sc * 1.1);
+      inst.position.set(x, 6, z);
+      inst.rotation.y = Math.random() * Math.PI * 2;
+      group.add(inst);
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(1.3, 6, 6), beaconMat);
+      beacon.position.set(x, 6 + sc * 110 + 1.5, z);
+      group.add(beacon);
+    }
+  }, undefined, () => {});
+
   const resTints = [0xe4dccb, 0xd8c6b2, 0xe8e4dc, 0xcfc4b8, 0xd4c2a8];
   gltfLoader.load('./models/mumbai_residential.glb', (gltf) => {
     const base = gltf.scene;

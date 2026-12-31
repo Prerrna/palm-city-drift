@@ -235,16 +235,37 @@ export function buildMumbaiMarine(parent) {
     });
   }, undefined, () => {});
 
-  // Modern speedboats gliding swiftly across Mahim Bay
+  // Modern speedboats gliding swiftly across Mahim Bay (upgraded with Mint CC0 speedboat_hero.glb!)
   const speedSpecs = [
     { cx: 40, cz: 120, rx: 130, rz: 110, speed: 0.14, col: 0x1e6091 },
     { cx: 320, cz: -230, rx: 115, rz: 90, speed: 0.16, col: 0xc93545 }
   ];
+  const speedEntries = [];
   speedSpecs.forEach((sp, i) => {
     const m = buildSpeedboat(sp.col);
     group.add(m);
-    movingVessels.push({ mesh: m, ...sp, phase: i * 2.4 });
+    const entry = { mesh: m, ...sp, phase: i * 2.4 };
+    movingVessels.push(entry);
+    speedEntries.push(entry);
   });
+  gltfLoader.load('./models/speedboat_hero.glb', (gltf) => {
+    const tmpl = gltf.scene;
+    tmpl.traverse((n) => {
+      if (n.isMesh && n.material) {
+        n.material.envMapIntensity = 0.65;
+      }
+    });
+    speedEntries.forEach((entry) => {
+      const holder = new THREE.Group();
+      holder.add(tmpl.clone(true));
+      const wake = makeWakeMesh(4.6, 25);
+      wake.position.set(0, 0.09, -15.8);
+      holder.add(wake);
+      group.remove(entry.mesh);
+      group.add(holder);
+      entry.mesh = holder;
+    });
+  }, undefined, () => {});
 
   // Luxury yachts (upgraded in-place with sculpted Blender yacht_hero.glb!)
   const yachtSpecs = [
@@ -274,19 +295,41 @@ export function buildMumbaiMarine(parent) {
     });
   }, undefined, () => {});
 
-  // Distant cargo ships anchored near the Arabian Sea horizon
+  // Distant cargo ships anchored near the Arabian Sea horizon (upgraded with Mint CC0 cargo_ship.glb!)
   const cargoShips = [];
-  for (const [cx, cz, rot, col] of [
+  const cargoCoords = [
     [760, -320, 0.35, 0x223344],
     [840, 260, -0.55, 0x2f3b44],
     [620, 620, 1.05, 0x1f2d3a]
-  ]) {
+  ];
+  for (const [cx, cz, rot, col] of cargoCoords) {
     const ship = buildCargoShip(col);
     ship.position.set(cx, 0, cz);
     ship.rotation.y = rot;
     group.add(ship);
     cargoShips.push({ mesh: ship, phase: cx * 0.01 });
   }
+  gltfLoader.load('./models/cargo_ship.glb', (gltf) => {
+    const tmpl = gltf.scene;
+    tmpl.traverse((n) => {
+      if (n.isMesh && n.material) {
+        n.material.envMapIntensity = 0.45;
+      }
+    });
+    cargoShips.forEach((entry, i) => {
+      const [cx, cz, rot] = cargoCoords[i];
+      const holder = new THREE.Group();
+      holder.add(tmpl.clone(true));
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.6, 6, 6), new THREE.MeshBasicMaterial({ color: 0xff3b3b }));
+      beacon.position.set(0, 24.5, -22.5);
+      holder.add(beacon);
+      holder.position.set(cx, 0, cz);
+      holder.rotation.y = rot;
+      group.remove(entry.mesh);
+      group.add(holder);
+      entry.mesh = holder;
+    });
+  }, undefined, () => {});
 
   // Articulated flapping seagulls circling the Sea Link pylons & bay!
   const seagulls = [];
