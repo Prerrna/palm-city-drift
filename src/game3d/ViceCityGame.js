@@ -2451,7 +2451,7 @@ export class ViceCityGame {
     const rEl = this.hudEl?.querySelector('#hud-mission-reward');
     if (tEl) tEl.textContent = m.title;
     if (fEl) fEl.style.width = `${pct}%`;
-    if (pEl) pEl.textContent = `${Math.min(m.target, this.missionProg)} / ${m.target} ${m.unit}`;
+    if (pEl) pEl.textContent = `${Math.round(pct)}% · ${Math.min(m.target, this.missionProg)}/${m.target} ${m.unit}`;
     if (rEl) rEl.textContent = `+$${m.cash}`;
 
     if (this.missionProg >= m.target) {
@@ -3736,11 +3736,13 @@ export class ViceCityGame {
     const navArrow = this.hudEl.querySelector('#hud-nav-arrow');
     if (this.mode === 'race') {
       const pos = this.playerPosCached || this.getPlayerPosition();
-      const ord = pos === 1 ? '1ST' : pos === 2 ? '2ND' : pos === 3 ? '3RD' : `${pos}TH`;
       const total = this.rivals.length + 1;
-      const bossTag = this.bossMode ? ` · BOSS DUEL` : '';
-      this.hudEl.querySelector('#hud-pos').textContent = `${ord}/${total}`;
-      this.hudEl.querySelector('#hud-lap').textContent = `LAP ${Math.min(p.lap, this.raceTotalLaps)}/${this.raceTotalLaps}  ·  ${formatTime(this.raceElapsedMs)}${bossTag}`;
+      const pStr = String(pos).padStart(2, '0');
+      const tStr = String(total).padStart(2, '0');
+      const bossTag = this.bossMode ? ` · BOSS` : '';
+      const posEl = this.hudEl.querySelector('#hud-pos');
+      if (posEl) posEl.innerHTML = `<span class="vc-pos-big">${pStr}</span><span class="vc-pos-tot"> / ${tStr}</span>`;
+      this.hudEl.querySelector('#hud-lap').textContent = `LAP ${Math.min(p.lap, this.raceTotalLaps)}/${this.raceTotalLaps} · ${formatTime(this.raceElapsedMs)}${bossTag}`;
 
       // Live directional checkpoint arrow + exact distance in meters!
       const wps = this.world.raceWaypoints;
@@ -3961,34 +3963,52 @@ export class ViceCityGame {
     const ctx = this.tachCtx;
     if (!ctx) return;
     ctx.clearRect(0, 0, 110, 72);
-    const cx = 52;
-    const cy = 58;
-    const r = 42;
-    const start = Math.PI * 0.92;
-    const end = Math.PI * 2.08;
+    const cx = 55;
+    const cy = 60;
+    const r = 44;
+    const start = Math.PI * 0.96;
+    const end = Math.PI * 2.04;
 
+    // Subtle dark track arc
     ctx.lineCap = 'round';
-    ctx.lineWidth = 8;
-    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 4.5;
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
     ctx.beginPath();
     ctx.arc(cx, cy, r, start, end);
     ctx.stroke();
 
-    const clamped = Math.max(0.03, Math.min(1, rpmRatio));
+    // Redline zone accent
+    ctx.lineWidth = 4.5;
+    ctx.strokeStyle = 'rgba(255,58,82,0.34)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, start + (end - start) * 0.84, end);
+    ctx.stroke();
+
+    // Fine tick marks for digital sports-car cluster feel
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    for (let i = 0; i <= 8; i++) {
+      const a = start + (end - start) * (i / 8);
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * (r - 7), cy + Math.sin(a) * (r - 7));
+      ctx.lineTo(cx + Math.cos(a) * (r - 3.5), cy + Math.sin(a) * (r - 3.5));
+      ctx.stroke();
+    }
+
+    // Active smooth RPM fill (controlled cyan / white / amber / crimson — zero loud neon!)
+    const clamped = Math.max(0.02, Math.min(1, rpmRatio));
     const curEnd = start + (end - start) * clamped;
-    const col = boosting ? '#39ff14' : clamped > 0.85 ? '#ff2442' : clamped > 0.65 ? '#ffb800' : '#00e6ff';
+    const col = boosting ? '#22d3ee' : clamped > 0.86 ? '#ff3b52' : clamped > 0.68 ? '#f5b942' : '#e6f1ff';
+    ctx.lineWidth = 5;
     ctx.strokeStyle = col;
-    ctx.shadowColor = col;
-    ctx.shadowBlur = 10;
     ctx.beginPath();
     ctx.arc(cx, cy, r, start, curEnd);
     ctx.stroke();
-    ctx.shadowBlur = 0;
 
-    ctx.fillStyle = clamped > 0.88 ? '#ff2442' : '#c8dfff';
-    ctx.font = 'bold 10px system-ui, sans-serif';
+    ctx.fillStyle = clamped > 0.88 ? '#ff4d63' : 'rgba(220,232,248,0.68)';
+    ctx.font = '700 9px Manrope, Inter, system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(clamped > 0.88 ? 'SHIFT!' : 'RPM', cx, cy - 8);
+    ctx.fillText(clamped > 0.88 ? 'SHIFT' : 'RPM', cx, cy - 10);
   }
 
   drawSpeedLines(ratio, boosting) {
