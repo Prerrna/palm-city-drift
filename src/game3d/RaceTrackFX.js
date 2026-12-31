@@ -487,8 +487,8 @@ export function updateNFSRaceTrackFX(fx, dt, tSec, activeGateIdx) {
       g.floorLine.material.color.setHex(0xf5d487);
       g.floorLine.material.opacity = 0.65 + Math.sin(tSec * 6) * 0.15;
       g.curtainMat.color.setHex(0xf5d487);
-      g.curtainMat.opacity = 0.03 + Math.sin(tSec * 5) * 0.015;
-      g.beacons.forEach((bm) => { bm.color.setHex(0xf5d487); bm.opacity = 0.22 + Math.sin(tSec * 4) * 0.08; });
+      g.curtainMat.opacity = 0.02 + Math.sin(tSec * 5) * 0.01;
+      g.beacons.forEach((bm) => { bm.color.setHex(0xf5d487); bm.opacity = 0.09 + Math.sin(tSec * 4) * 0.03; });
       g.marker.visible = true;
       g.marker.position.y = 13.0 + Math.sin(tSec * 4.5) * 1.2;
       g.marker.rotation.y = tSec * 2.8;
@@ -500,8 +500,8 @@ export function updateNFSRaceTrackFX(fx, dt, tSec, activeGateIdx) {
       g.floorLine.material.color.setHex(col);
       g.floorLine.material.opacity = g.isStart ? 0.72 : 0.36;
       g.curtainMat.color.setHex(col);
-      g.curtainMat.opacity = g.isStart ? 0.0 : 0.025;
-      g.beacons.forEach((bm) => { bm.color.setHex(col); bm.opacity = g.isStart ? 0.12 : 0.06; });
+      g.curtainMat.opacity = g.isStart ? 0.0 : 0.015;
+      g.beacons.forEach((bm) => { bm.color.setHex(col); bm.opacity = g.isStart ? 0.0 : 0.04; });
       g.marker.visible = false;
       g.group.scale.setScalar(1);
     }
