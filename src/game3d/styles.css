@@ -2377,3 +2377,305 @@ body {
     font-size: 24px;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PREMIUM AUTOMOTIVE DIGITAL COCKPIT POLISH (Forza / Motorfest aesthetic)
+   Clean dark frosted glass, consistent Manrope/Inter typography, tabular nums,
+   controlled cyan/white/gold accents, zero thick neon borders!
+   ═══════════════════════════════════════════════════════════════════════════ */
+.vc-hud, .vc-menu, .vc-bay, .vc-pause-modal {
+  font-family: 'Manrope', 'Inter', system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.vc-hud .vc-glass {
+  background: rgba(8, 12, 22, 0.56);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.34);
+  padding: 12px 16px;
+}
+
+.vc-hud .vc-district {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: rgba(210, 224, 245, 0.62);
+  margin-bottom: 4px;
+}
+
+.vc-hud .vc-badge-line {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.vc-hud .vc-pos {
+  line-height: 1;
+  text-shadow: none;
+  background: none;
+  border: none;
+  padding: 0;
+}
+
+.vc-pos-big {
+  font-size: 36px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #f4f8ff;
+}
+
+.vc-pos-tot {
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(210, 224, 245, 0.52);
+  margin-left: 2px;
+}
+
+.vc-hud .vc-lap {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.10em;
+  color: rgba(226, 236, 250, 0.78);
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  width: 100%;
+}
+
+/* Compact Frosted Mission Tracker */
+.vc-hud .vc-mission-card {
+  margin-top: 8px;
+  background: rgba(8, 12, 22, 0.52);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-left: 2px solid #22d3ee;
+  border-radius: 10px;
+  padding: 10px 14px;
+  min-width: 210px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
+  transition: transform 0.25s ease, opacity 0.25s ease;
+}
+
+.vc-hud .vc-mission-eyebrow {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: rgba(34, 211, 238, 0.85);
+}
+
+.vc-hud .vc-mission-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f4f8ff;
+  margin: 2px 0 6px;
+  letter-spacing: 0.02em;
+}
+
+.vc-hud .vc-mission-bar {
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.vc-hud .vc-mission-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #22d3ee, #f5c451);
+  transition: width 0.22s ease;
+}
+
+.vc-hud .vc-mission-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 600;
+  color: rgba(215, 228, 245, 0.72);
+  margin-top: 5px;
+}
+
+/* Digital Sports-Car Instrument Cluster (Bottom-Right) */
+.vc-hud .vc-hud-br .vc-glass {
+  min-width: 224px;
+  padding: 14px 18px;
+}
+
+.vc-hud .vc-tach-wrap {
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.vc-hud .vc-gear {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f4f8ff;
+}
+
+.vc-hud .vc-speed-val {
+  font-size: 46px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 0.94;
+  color: #ffffff;
+  text-shadow: none;
+}
+
+.vc-hud .vc-speed-unit {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: rgba(210, 224, 245, 0.56);
+  margin-top: 3px;
+}
+
+.vc-hud .vc-nitro-wrap {
+  margin-top: 10px;
+}
+
+.vc-hud .vc-nitro-label {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: rgba(210, 224, 245, 0.66);
+  margin-bottom: 4px;
+}
+
+.vc-hud .vc-nitro-bar {
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.12);
+  border: none;
+}
+
+.vc-hud .vc-nitro-fill {
+  background: linear-gradient(90deg, #0ea5e9, #22d3ee, #a5f3fc);
+  box-shadow: none;
+  transition: width 0.12s linear;
+}
+
+/* Bottom-Left Clean Telemetry Card */
+.vc-hud .vc-hud-bl .vc-glass {
+  gap: 6px;
+  padding: 12px 16px;
+  min-width: 196px;
+}
+
+.vc-hud .vc-cash {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f4f8ff;
+  text-shadow: none;
+}
+
+.vc-hud .vc-rep {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(245, 196, 81, 0.92);
+  text-shadow: none;
+}
+
+.vc-hud .vc-hp-bar {
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.vc-hud .vc-hp-fill {
+  background: linear-gradient(90deg, #10b981, #34d399);
+  transition: width 0.18s ease;
+}
+
+.vc-hud .vc-emp-pill {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  background: rgba(34, 211, 238, 0.10);
+  border: 1px solid rgba(34, 211, 238, 0.28);
+  color: #bae6fd;
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
+/* Top-Right Consistent Minimal Icon Buttons */
+.vc-hud .vc-hud-actions {
+  gap: 6px;
+}
+
+.vc-hud .vc-hud-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: rgba(8, 12, 22, 0.56);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 15px;
+  transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+}
+
+.vc-hud .vc-hud-icon-btn:hover {
+  transform: translateY(-1px);
+  background: rgba(22, 34, 58, 0.72);
+  border-color: rgba(34, 211, 238, 0.55);
+}
+
+/* Crisp Rear-View Mirror Frame */
+.vc-hud .vc-mirror-frame {
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+.vc-hud .vc-mirror-label {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: rgba(235, 242, 255, 0.68);
+  background: rgba(8, 12, 22, 0.62);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+/* Clean Circular Minimap Ring */
+.vc-hud .vc-minimap {
+  border: 1.5px solid rgba(255, 255, 255, 0.20);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.44);
+}
+
+.vc-hud .vc-hud-hint {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: rgba(210, 224, 245, 0.52);
+  background: none;
+  border: none;
+}
+
+/* Clean Gate Navigation Pill */
+.vc-hud .vc-nav-arrow {
+  background: rgba(8, 12, 22, 0.58);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 99px;
+  padding: 6px 14px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #f4f8ff;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+
+@media (max-width: 900px) {
+  .vc-hud .vc-pos-big { font-size: 26px; }
+  .vc-hud .vc-speed-val { font-size: 34px; }
+  .vc-hud .vc-hud-br .vc-glass { min-width: 176px; padding: 10px 12px; }
+  .vc-hud .vc-mission-card { min-width: 168px; padding: 8px 10px; }
+}
