@@ -1800,62 +1800,6 @@ body {
   border-color: #00f0ff;
 }
 
-.vc-touch-pad {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 16;
-  display: none;
-}
-
-@media (hover: none) and (pointer: coarse), (max-width: 720px) {
-  .vc-touch-pad.active {
-    display: block;
-  }
-}
-
-.vc-touch-left {
-  position: fixed;
-  left: 16px;
-  bottom: 138px;
-  display: flex;
-  gap: 10px;
-  pointer-events: auto;
-}
-
-.vc-touch-right {
-  position: fixed;
-  right: 16px;
-  bottom: 138px;
-  display: flex;
-  gap: 10px;
-  pointer-events: auto;
-}
-
-.vc-tbtn {
-  width: 58px;
-  height: 58px;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.4);
-  background: rgba(10, 12, 28, 0.58);
-  backdrop-filter: blur(6px);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 900;
-  touch-action: none;
-  user-select: none;
-}
-
-.vc-tbtn.primary {
-  border-color: #00f0ff;
-  background: rgba(0, 240, 255, 0.22);
-}
-
-.vc-tbtn.accent {
-  border-color: #ff4fa3;
-  background: rgba(255, 79, 163, 0.24);
-}
-
 /* ─── RESPONSIVE CRAZYGAMES IFRAME POLISH (NO OVERLAP!) ─── */
 .vc-menu {
   padding: 16px 22px;
@@ -3320,12 +3264,21 @@ body.vc-portrait-blocked .vc-mob-pad {
 }
 
 .vc-mob-pad.active {
+  display: none;
+}
+
+/* Show on ALL touch devices (even 932px+ large phones/tablets) AND any short landscape viewport */
+body.vc-is-touch .vc-mob-pad.active {
   display: block;
 }
 
-@media (hover: hover) and (pointer: fine) and (min-width: 920px) {
+body.vc-is-touch .vc-mob-only {
+  display: inline-flex;
+}
+
+@media (hover: none) and (pointer: coarse), (max-height: 540px) and (orientation: landscape) {
   .vc-mob-pad.active {
-    display: none;
+    display: block;
   }
 }
 
@@ -3786,8 +3739,9 @@ body.vc-portrait-blocked .vc-mob-pad {
     top: max(8px, env(safe-area-inset-top));
     left: max(10px, env(safe-area-inset-left));
     display: flex;
+    flex-direction: row;
     align-items: flex-start;
-    gap: 8px;
+    gap: 6px;
   }
 
   .vc-hud .vc-hud-tl .vc-glass {
@@ -3855,18 +3809,19 @@ body.vc-portrait-blocked .vc-mob-pad {
     height: 82px;
   }
 
-  /* Compact bottom-center-left telemetry chip safely cleared of joystick */
+  /* Telemetry card tucked cleanly on the left below POS/MISSION — 100% clears car & road! */
   .vc-hud .vc-hud-bl {
-    left: 50%;
+    left: max(10px, env(safe-area-inset-left));
     right: auto;
-    bottom: max(10px, env(safe-area-inset-bottom));
-    transform: translateX(calc(-100% - 4px));
+    top: calc(max(8px, env(safe-area-inset-top)) + 76px);
+    bottom: auto;
+    transform: none;
   }
 
   .vc-hud .vc-hud-bl .vc-tel-card {
-    width: 128px;
+    width: 132px;
     min-width: 0;
-    max-width: 136px;
+    max-width: 140px;
     padding: 5px 8px;
     gap: 2px;
     border-radius: 10px;
@@ -3884,18 +3839,18 @@ body.vc-portrait-blocked .vc-mob-pad {
   .vc-tel-drift-right { font-size: 9.5px; }
   .vc-hud .vc-emp-pill { padding: 2px 5px; font-size: 7.5px; }
 
-  /* Compact bottom-center-right speedometer safely cleared of pedals */
+  /* Speedometer tucked neatly next to BRAKE pedal — 100% clears center car & rear wing! */
   .vc-hud .vc-hud-br {
-    left: 50%;
-    right: auto;
+    left: auto;
+    right: calc(max(14px, env(safe-area-inset-right)) + 156px);
     bottom: max(10px, env(safe-area-inset-bottom));
-    transform: translateX(4px);
+    transform: none;
   }
 
   .vc-hud .vc-hud-br .vc-glass {
-    width: 146px;
+    width: 142px;
     min-width: 0;
-    max-width: 152px;
+    max-width: 148px;
     padding: 6px 9px;
     border-radius: 10px;
   }
@@ -3974,12 +3929,14 @@ body.vc-portrait-blocked .vc-mob-pad {
   .vc-mob-right { right: max(8px, env(safe-area-inset-right)); gap: 5px; }
   .vc-mob-util-row, .vc-mob-pedal-row { gap: 5px; }
 
-  .vc-hud .vc-hud-bl .vc-tel-card { width: 112px; padding: 5px 7px; }
-  .vc-hud .vc-hud-br .vc-glass { width: 132px; padding: 5px 7px; }
-  .vc-hud .vc-tach-canvas { width: 44px; height: 30px; }
-  .vc-hud .vc-speed-val { font-size: 20px; }
-  .vc-hud .vc-mission-card { min-width: 112px; padding: 5px 7px; }
-  .vc-hud .vc-minimap { width: 70px; height: 70px; }
+  .vc-hud .vc-hud-bl { top: calc(max(8px, env(safe-area-inset-top)) + 74px); }
+  .vc-hud .vc-hud-bl .vc-tel-card { width: 118px; padding: 4px 7px; }
+  .vc-hud .vc-hud-br { right: calc(max(8px, env(safe-area-inset-right)) + 132px); }
+  .vc-hud .vc-hud-br .vc-glass { width: 126px; padding: 5px 7px; }
+  .vc-hud .vc-tach-canvas { width: 42px; height: 28px; }
+  .vc-hud .vc-speed-val { font-size: 19px; }
+  .vc-hud .vc-mission-card { min-width: 108px; padding: 5px 7px; }
+  .vc-hud .vc-minimap { width: 68px; height: 68px; }
 }
 
 .vc-boot-loader {

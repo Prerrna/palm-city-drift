@@ -82,8 +82,20 @@ export class MobileControls {
     this.isTouchDevice = (
       (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches) ||
       'ontouchstart' in window ||
-      (navigator.maxTouchPoints || 0) > 0
+      (navigator.maxTouchPoints || 0) > 0 ||
+      /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '')
     );
+    document.body.classList.toggle('vc-is-touch', this.isTouchDevice);
+
+    // Force-enable touch controls immediately if any real finger touch occurs
+    // (fixes Android WebView / Desktop-Site mode / large foldables reporting hover:hover)
+    window.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch' && !this.isTouchDevice) {
+        this.isTouchDevice = true;
+        document.body.classList.add('vc-is-touch');
+        this.updateOrientation();
+      }
+    }, { passive: true });
 
     this._onOrientationBound = () => this.updateOrientation();
     this._onDeviceOrientBound = (e) => this._handleDeviceOrientation(e);
