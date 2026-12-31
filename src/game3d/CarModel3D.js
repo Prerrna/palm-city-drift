@@ -199,16 +199,27 @@ const underglowTexCache = new Map();
 function getUnderglowTexture(colorHex) {
   if (underglowTexCache.has(colorHex)) return underglowTexCache.get(colorHex);
   const c = document.createElement('canvas');
-  c.width = 64;
+  c.width = 128;
   c.height = 128;
   const ctx = c.getContext('2d');
-  const hex = `#${colorHex.toString(16).padStart(6, '0')}`;
-  const g = ctx.createRadialGradient(32, 64, 10, 32, 64, 60);
-  g.addColorStop(0, hex + 'ff');
-  g.addColorStop(0.55, hex + '77');
-  g.addColorStop(1, hex + '00');
+  ctx.clearRect(0, 0, 128, 128);
+  const r = (colorHex >> 16) & 255;
+  const gCh = (colorHex >> 8) & 255;
+  const b = colorHex & 255;
+  // Properly feathered ellipse strictly inside bounds (ZERO clipped rectangular box edges!)
+  ctx.save();
+  ctx.translate(64, 64);
+  ctx.scale(0.66, 0.96);
+  const g = ctx.createRadialGradient(0, 0, 8, 0, 0, 56);
+  g.addColorStop(0.0, `rgba(${r},${gCh},${b},0.62)`);
+  g.addColorStop(0.45, `rgba(${r},${gCh},${b},0.26)`);
+  g.addColorStop(0.82, `rgba(${r},${gCh},${b},0.06)`);
+  g.addColorStop(1.0, `rgba(${r},${gCh},${b},0.0)`);
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 128);
+  ctx.beginPath();
+  ctx.arc(0, 0, 56, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
   const tex = new THREE.CanvasTexture(c);
   underglowTexCache.set(colorHex, tex);
   return tex;
@@ -1244,7 +1255,7 @@ export function buildCarModel3D(carDef, options = {}) {
   // 11. Neon Underglow Kit (cached texture!)
   if (glowOpt.color !== null) {
     const glowPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(wid + 1.8, len + 1.5),
+      new THREE.PlaneGeometry(wid + 1.0, len + 0.9),
       new THREE.MeshBasicMaterial({
         map: getUnderglowTexture(glowOpt.color),
         transparent: true,
@@ -1253,12 +1264,12 @@ export function buildCarModel3D(carDef, options = {}) {
       })
     );
     glowPlane.rotation.x = -Math.PI / 2;
-    glowPlane.position.y = 0.06;
+    glowPlane.position.y = 0.04;
     root.add(glowPlane);
 
     if (options.isPlayer) {
-      const underLight = new THREE.PointLight(glowOpt.color, 3.8, 10.5);
-      underLight.position.set(0, 0.35, 0);
+      const underLight = new THREE.PointLight(glowOpt.color, 1.8, 7.5);
+      underLight.position.set(0, 0.30, 0);
       root.add(underLight);
     }
   }
