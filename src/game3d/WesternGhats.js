@@ -169,19 +169,21 @@ function makeGhatsMaterial(rockTex, rockNorm, uniforms, hazeAmount, maxH) {
         float slope = clamp(N.y, 0.0, 1.0); // 1 = flat plateau, 0 = vertical cliff
         float alt = clamp(vWorldPos.y / max(1.0, maxH), 0.0, 1.0);
 
-        // Authentic Maharashtra Western Ghats biome layering (Photos #1, #2 & #3!):
-        vec3 lushGrass = vec3(0.24, 0.38, 0.14) * (0.78 + 0.44 * rockDetail.g);
-        vec3 darkForest = vec3(0.09, 0.19, 0.10) * (0.72 + 0.56 * rockTex.g);
-        vec3 basaltRock = rockTex * vec3(0.86, 0.78, 0.68) * (0.78 + 0.40 * rockDetail.r);
+        // Authentic lush green monsoon Western Ghats biome layering:
+        vec3 lushEmerald = vec3(0.18, 0.37, 0.12) * (0.76 + 0.48 * rockDetail.g);
+        vec3 sunlitMoss = vec3(0.28, 0.44, 0.15) * (0.78 + 0.42 * rockTex.g);
+        vec3 darkForest = vec3(0.065, 0.165, 0.085) * (0.70 + 0.56 * rockTex.g);
+        vec3 basaltRock = rockTex * vec3(0.76, 0.70, 0.63) * (0.76 + 0.42 * rockDetail.r);
 
-        // Dark tropical forest on mid-slopes, emerald grass on gentle high plateaus,
-        // exposed dark grey/brown Deccan basalt rock on steep cliffs & strata bands!
-        float forestMix = smoothstep(0.55, 0.80, slope) * (1.0 - smoothstep(0.62, 0.90, alt) * 0.65);
-        float grassMix = smoothstep(0.72, 0.92, slope) * smoothstep(0.18, 0.55, alt);
-        float cliffStrata = smoothstep(0.74, 0.52, slope + (rockTex.r - 0.5) * 0.18);
+        // Dense monsoon canopy on slopes, sunlit grassy ridges on plateaus, basalt strata on steep cliffs!
+        float forestMix = smoothstep(0.46, 0.78, slope) * (1.0 - smoothstep(0.72, 0.94, alt) * 0.45);
+        float grassMix = smoothstep(0.66, 0.90, slope) * smoothstep(0.14, 0.62, alt);
+        float ridgeMix = smoothstep(0.58, 0.88, alt) * smoothstep(0.65, 0.92, slope);
+        float cliffStrata = smoothstep(0.66, 0.44, slope + (rockTex.r - 0.5) * 0.22);
 
-        vec3 albedo = mix(darkForest, lushGrass, grassMix * 0.82);
-        albedo = mix(albedo, basaltRock, clamp(cliffStrata * 0.92 + (1.0 - forestMix) * 0.32, 0.0, 0.95));
+        vec3 albedo = mix(darkForest, lushEmerald, grassMix * 0.88);
+        albedo = mix(albedo, sunlitMoss, ridgeMix * 0.48);
+        albedo = mix(albedo, basaltRock, clamp(cliffStrata * 0.88 + (1.0 - forestMix) * 0.24, 0.0, 0.92));
 
         // Subtle sunlit ridge normal perturbation for rocky crags & tree clumps
         vec3 pN = normalize(N + vec3(rNorm.x * 0.28, rNorm.y * 0.14, rNorm.z * 0.28));
@@ -251,11 +253,11 @@ export function buildWesternGhats(scene, preset) {
   const farMat = makeGhatsMaterial(rockTex, rockNorm, ghatsUniforms, 0.72, 415);
   group.add(buildMountainRing(1470, 1790, 110, 8, 415, 9.1, farMat));
 
-  // Instanced tropical canopy tree clusters across near foothill slopes (single draw call!)
-  const treeCount = 360;
+  // Dense instanced tropical canopy forest groves across near & mid foothill slopes (single draw call!)
+  const treeCount = 640;
   const canopyGeo = new THREE.IcosahedronGeometry(1.0, 1);
   const canopyMat = new THREE.MeshStandardMaterial({
-    color: 0x264422,
+    color: 0xffffff,
     roughness: 0.94,
     metalness: 0.0,
     envMapIntensity: 0.08
@@ -264,21 +266,23 @@ export function buildWesternGhats(scene, preset) {
   const dummy = new THREE.Object3D();
   const cTmp = new THREE.Color();
   let placed = 0;
-  for (let i = 0; i < 650 && placed < treeCount; i++) {
-    const theta = (i / 650) * Math.PI * 2 + (hash2(i, 3.1) - 0.5) * 0.12;
-    const tr = 0.22 + hash2(i, 7.3) * 0.55;
-    const y = sampleGhatsHeight(theta, tr, 175, 1.7);
-    if (y < 14 || y > 130) continue;
-    const wobble = (fbm(Math.cos(theta) * 2.5 + 1.7, Math.sin(theta) * 2.5, 2) - 0.5) * 95;
-    const r = 960 + (1220 - 960) * tr + wobble;
-    dummy.position.set(Math.cos(theta) * r, y + 3.2, Math.sin(theta) * r);
-    const sx = 9 + hash2(i, 11.7) * 14;
-    const sy = 5.5 + hash2(i, 13.1) * 7.5;
+  for (let i = 0; i < 1150 && placed < treeCount; i++) {
+    const theta = (i / 1150) * Math.PI * 2 + (hash2(i, 3.1) - 0.5) * 0.14;
+    const isMid = i % 3 === 0;
+    const tr = 0.18 + hash2(i, 7.3) * 0.62;
+    const y = sampleGhatsHeight(theta, tr, isMid ? 290 : 175, isMid ? 5.3 : 1.7);
+    if (y < 12 || y > (isMid ? 210 : 145)) continue;
+    const seedVal = isMid ? 5.3 : 1.7;
+    const wobble = (fbm(Math.cos(theta) * 2.5 + seedVal, Math.sin(theta) * 2.5, 2) - 0.5) * 95;
+    const r = (isMid ? 1210 + 280 * tr : 960 + 260 * tr) + wobble;
+    dummy.position.set(Math.cos(theta) * r, y + 3.4, Math.sin(theta) * r);
+    const sx = (isMid ? 13 : 9) + hash2(i, 11.7) * 16;
+    const sy = (isMid ? 7 : 5.5) + hash2(i, 13.1) * 8.5;
     dummy.scale.set(sx, sy, sx * (0.85 + hash2(i, 17.3) * 0.35));
     dummy.rotation.y = hash2(i, 19.7) * Math.PI;
     dummy.updateMatrix();
     treeInst.setMatrixAt(placed, dummy.matrix);
-    cTmp.setHSL(0.28 + (hash2(i, 23.1) - 0.5) * 0.08, 0.36 + hash2(i, 29.3) * 0.18, 0.16 + hash2(i, 31.7) * 0.12);
+    cTmp.setHSL(0.26 + (hash2(i, 23.1) - 0.5) * 0.08, 0.38 + hash2(i, 29.3) * 0.22, 0.17 + hash2(i, 31.7) * 0.14);
     treeInst.setColorAt(placed, cTmp);
     placed++;
   }

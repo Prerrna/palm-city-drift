@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { getBridgeStations } from './CityBridge.js';
 import { buildWesternGhats, updateWesternGhats } from './WesternGhats.js';
+import { buildMumbaiFlora, updateMumbaiFlora } from './MumbaiFlora.js';
+import { buildMumbaiMarine, updateMumbaiMarine } from './MumbaiMarine.js';
 
 /**
  * Generates a subtle procedural window-lit urban block texture for dense mid-rise Mumbai fill.
@@ -588,15 +590,17 @@ export function buildBridgeWorld(scene, preset) {
   const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff2b40 });
   const gltfLoader = new GLTFLoader();
 
-  const glassTints = [0x1c3147, 0x8f7342, 0x263240, 0x4b5c6e]; // steel blue, signature Worli gold glass, charcoal, slate!
+  const glassTints = [0x1b344d, 0x8d7244, 0x253242, 0x3b596b, 0x566473, 0x223b4a]; // varied Mumbai steel blue, gold, charcoal, teal-slate!
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x353b45, roughness: 0.78, metalness: 0.25 });
+  const podiumGlowMat = new THREE.MeshBasicMaterial({ color: 0xffe4ad });
   gltfLoader.load('./models/mumbai_tower.glb', (gltf) => {
     const base = gltf.scene;
-    for (let i = 0; i < 22; i++) {
-      const z = -420 + i * 40 + (Math.random() - 0.5) * 14;
-      const x = -490 - Math.random() * 240;
+    for (let i = 0; i < 26; i++) {
+      const z = -440 + i * 35 + (Math.random() - 0.5) * 14;
+      const x = -490 - Math.random() * 250;
       const inst = base.clone(true);
-      const sx = 0.8 + Math.random() * 0.65;
-      const sy = 0.72 + Math.random() * (i > 5 && i < 16 ? 1.55 : 0.9);
+      const sx = 0.78 + Math.random() * 0.7;
+      const sy = 0.68 + Math.random() * (i > 5 && i < 19 ? 1.65 : 0.92);
       inst.scale.set(sx, sy, sx);
       inst.position.set(x, 6, z);
       inst.rotation.y = Math.random() * Math.PI * 2;
@@ -608,18 +612,33 @@ export function buildBridgeWorld(scene, preset) {
         }
       });
       group.add(inst);
-      if (sy > 1.35) {
+      // Distinct rooftop mechanical penthouse / AC structures & spires
+      if (i % 2 === 0) {
+        const ph = new THREE.Mesh(new THREE.BoxGeometry(sx * 9.5, 4.5 + (i % 3) * 2.2, sx * 8.5), roofMat);
+        ph.position.set(x, 6 + sy * 98, z);
+        group.add(ph);
+      }
+      if (sy > 1.25) {
+        const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.55, 16, 6), roofMat);
+        spire.position.set(x, 6 + sy * 102 + 8, z);
+        group.add(spire);
         const b = new THREE.Mesh(new THREE.SphereGeometry(1.15, 6, 6), beaconMat);
-        b.position.set(x, 6 + sy * 106, z);
+        b.position.set(x, 6 + sy * 102 + 16, z);
         group.add(b);
+      }
+      // Subtle warm street-level lobby/podium lighting
+      if (i % 3 === 0) {
+        const lobby = new THREE.Mesh(new THREE.BoxGeometry(sx * 16, 1.4, sx * 14), podiumGlowMat);
+        lobby.position.set(x, 7.6, z);
+        group.add(lobby);
       }
     }
     // North Bandra Reclamation landmark towers
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 12; i++) {
       const inst = base.clone(true);
-      const sy = 0.65 + Math.random() * 1.1;
+      const sy = 0.65 + Math.random() * 1.15;
       inst.scale.set(0.95, sy, 0.95);
-      inst.position.set(-280 + i * 68, 8, -680 - Math.random() * 80);
+      inst.position.set(-300 + i * 62, 8, -680 - Math.random() * 80);
       inst.rotation.y = Math.random() * Math.PI;
       group.add(inst);
     }
@@ -816,7 +835,12 @@ export function buildBridgeWorld(scene, preset) {
     group.add(bg); buoys.push(bg);
   }
 
-  return { group, bayWaterUniforms, foamRingUniforms, westernGhats, cityFillMat, cityBeaconMat, lighthouseBeam, boats, barges, ferries, buoys, pedestrians, coastalTraffic };
+  // Rich instanced tropical flora (banyan/rain trees, shrubs, bougainvillea flowers, grass, boulders!)
+  const flora = buildMumbaiFlora(group);
+  // Expanded realistic Mumbai harbour fleet (fishing boats, speedboats, yachts, cargo ships, piers, seagulls, aircraft!)
+  const marine = buildMumbaiMarine(group);
+
+  return { group, bayWaterUniforms, foamRingUniforms, westernGhats, flora, marine, cityFillMat, cityBeaconMat, lighthouseBeam, boats, barges, ferries, buoys, pedestrians, coastalTraffic };
 }
 
 export function updateBridgeWorld(bw, timeSec, dt) {
@@ -824,6 +848,8 @@ export function updateBridgeWorld(bw, timeSec, dt) {
   if (bw.bayWaterUniforms) bw.bayWaterUniforms.time.value = timeSec;
   if (bw.foamRingUniforms) bw.foamRingUniforms.time.value = timeSec;
   if (bw.westernGhats) updateWesternGhats(bw.westernGhats, timeSec);
+  if (bw.flora) updateMumbaiFlora(bw.flora, timeSec);
+  if (bw.marine) updateMumbaiMarine(bw.marine, timeSec);
   if (bw.lighthouseBeam) bw.lighthouseBeam.rotation.y = timeSec * 0.75;
 
   for (const b of bw.boats) {

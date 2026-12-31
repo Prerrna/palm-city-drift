@@ -41,8 +41,8 @@ export const TIME_PRESETS = {
     dirIntensity: 1.85,
     lampGlow: 0.35,
     windowGlow: 0.22,
-    waterColor: 0x165664,
-    waterDeep: 0x0f2d42,
+    waterColor: 0x0f4d66,
+    waterDeep: 0x0a253d,
     roadRoughness: 0.88,
     roadMetalness: 0.04
   },
@@ -89,8 +89,8 @@ export const TIME_PRESETS = {
     dirIntensity: 1.85,
     lampGlow: 0.04,
     windowGlow: 0.03,
-    waterColor: 0x009dc4,
-    waterDeep: 0x004c73,
+    waterColor: 0x0b739c,
+    waterDeep: 0x043456,
     roadRoughness: 0.94,
     roadMetalness: 0.02
   }

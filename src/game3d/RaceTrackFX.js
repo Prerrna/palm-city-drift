@@ -272,7 +272,7 @@ export function buildNFSRaceTrackFX(scene, waypoints, opts = {}) {
     const bInfo = fullBridge ? sampleBridgeHeight(wp.x, wp.z) : null;
     const angle = bInfo ? Math.atan2(bInfo.tx, bInfo.tz) : Math.atan2(next.x - wp.x, next.z - wp.z);
     const isStart = idx === 0;
-    const baseCol = isStart ? 0x39ff14 : 0x00f0ff;
+    const baseCol = isStart ? 0xf2d282 : 0x38bdf8;
     const gateY = bInfo ? bInfo.y : 0;
     const curSpan = fullBridge ? DECK_HALF_W * 2 + 0.8 : gateSpan;
 
@@ -301,11 +301,11 @@ export function buildNFSRaceTrackFX(scene, waypoints, opts = {}) {
       led.position.set(px - side * 0.42, gateH * 0.5, 0);
       g.add(led);
 
-      // Towering glowing vertical sky-laser beam so gates pop from 500m away!
+      // Subtle vertical laser beacons on outer pillars (zero glare wash over the car/road!)
       const beamMat = new THREE.MeshBasicMaterial({
         color: baseCol,
         transparent: true,
-        opacity: isStart ? 0.45 : 0.22,
+        opacity: isStart ? 0.14 : 0.08,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide
@@ -336,11 +336,11 @@ export function buildNFSRaceTrackFX(scene, waypoints, opts = {}) {
       flares.push(fSprite);
     }
 
-    // Translucent holographic portal curtain inside the archway!
+    // Translucent archway veil kept ultra-subtle (0.0 on Start Gate so camera NEVER sees a green wall!)
     const curtainMat = new THREE.MeshBasicMaterial({
       color: baseCol,
       transparent: true,
-      opacity: isStart ? 0.18 : 0.11,
+      opacity: isStart ? 0.0 : 0.025,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide
@@ -482,26 +482,26 @@ export function updateNFSRaceTrackFX(fx, dt, tSec, activeGateIdx) {
   fx.gates.forEach((g, idx) => {
     const isActive = idx === activeGateIdx;
     if (isActive) {
-      g.stripMat.color.setHex(0xffd166);
+      g.stripMat.color.setHex(0xf5d487);
       g.bannerMat.map = g.activeTex;
-      g.floorLine.material.color.setHex(0xffd166);
-      g.floorLine.material.opacity = 0.72 + Math.sin(tSec * 8) * 0.25;
-      g.curtainMat.color.setHex(0xffd166);
-      g.curtainMat.opacity = 0.18 + Math.sin(tSec * 6) * 0.08;
-      g.beacons.forEach((bm) => { bm.color.setHex(0xffd166); bm.opacity = 0.5 + Math.sin(tSec * 5) * 0.18; });
+      g.floorLine.material.color.setHex(0xf5d487);
+      g.floorLine.material.opacity = 0.65 + Math.sin(tSec * 6) * 0.15;
+      g.curtainMat.color.setHex(0xf5d487);
+      g.curtainMat.opacity = 0.03 + Math.sin(tSec * 5) * 0.015;
+      g.beacons.forEach((bm) => { bm.color.setHex(0xf5d487); bm.opacity = 0.22 + Math.sin(tSec * 4) * 0.08; });
       g.marker.visible = true;
       g.marker.position.y = 13.0 + Math.sin(tSec * 4.5) * 1.2;
       g.marker.rotation.y = tSec * 2.8;
       g.group.scale.setScalar(1.0 + Math.sin(tSec * 5) * 0.012);
     } else {
-      const col = g.isStart ? 0x39ff14 : 0x00f0ff;
+      const col = g.isStart ? 0xf2d282 : 0x38bdf8;
       g.stripMat.color.setHex(col);
       g.bannerMat.map = g.defaultTex;
       g.floorLine.material.color.setHex(col);
-      g.floorLine.material.opacity = g.isStart ? 0.78 : 0.42;
+      g.floorLine.material.opacity = g.isStart ? 0.72 : 0.36;
       g.curtainMat.color.setHex(col);
-      g.curtainMat.opacity = g.isStart ? 0.16 : 0.09;
-      g.beacons.forEach((bm) => { bm.color.setHex(col); bm.opacity = g.isStart ? 0.34 : 0.16; });
+      g.curtainMat.opacity = g.isStart ? 0.0 : 0.025;
+      g.beacons.forEach((bm) => { bm.color.setHex(col); bm.opacity = g.isStart ? 0.12 : 0.06; });
       g.marker.visible = false;
       g.group.scale.setScalar(1);
     }
