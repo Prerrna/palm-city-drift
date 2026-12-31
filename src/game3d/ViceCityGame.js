@@ -1035,17 +1035,23 @@ export class ViceCityGame {
       </div>
 
       <div class="vc-hud-bl">
-        <div class="vc-glass" style="display:flex;flex-direction:column;gap:4px;min-width:190px;">
-          <div class="vc-nfs-stats">
+        <div class="vc-glass vc-tel-card">
+          <div class="vc-tel-top">
             <span class="vc-cash" id="hud-cash">$0</span>
-            <span class="vc-rep" id="hud-rep">★ 0 REP</span>
+            <span class="vc-rep" id="hud-rep">0 REP</span>
           </div>
-          <div style="font-size:12px;font-weight:800;color:#ffd166;"><span id="hud-score">DRIFT 0</span><span class="vc-combo-badge hidden" id="hud-combo">x2</span></div>
+          <div class="vc-tel-drift">
+            <span class="vc-tel-label">DRIFT</span>
+            <span class="vc-tel-drift-right"><span id="hud-score">0</span><span class="vc-combo-badge hidden" id="hud-combo">x2</span></span>
+          </div>
           <div class="vc-hp-wrap">
-            <div class="vc-nitro-label"><span>ARMOR HP</span><span id="hud-hp-pct">100%</span></div>
+            <div class="vc-tel-meta"><span>ARMOR</span><span id="hud-hp-pct">100%</span></div>
             <div class="vc-hp-bar"><div class="vc-hp-fill" id="hud-hp-fill" style="width:100%;"></div></div>
           </div>
-          <div class="vc-emp-pill" id="hud-emp-pill">⚡ EMP [E]: 1</div>
+          <div class="vc-emp-pill" id="hud-emp-pill">
+            <span class="vc-emp-left"><span class="vc-emp-dot"></span><span>EMP</span><kbd class="vc-emp-key">E</kbd></span>
+            <span class="vc-emp-count" id="hud-emp-count">1</span>
+          </div>
         </div>
       </div>
 
@@ -1163,19 +1169,20 @@ export class ViceCityGame {
     this.resultsEl.className = 'vc-results-modal hidden';
     this.resultsEl.innerHTML = `
       <div class="vc-results-card">
-        <div class="vc-results-title" id="res-title">🏆 VICTORY!</div>
-        <div class="vc-results-sub" id="res-sub">WINNER: YOU</div>
+        <div class="vc-results-eyebrow">RACE COMPLETE</div>
+        <div class="vc-results-title" id="res-title">VICTORY</div>
+        <div class="vc-results-sub" id="res-sub">WINNER · YOU</div>
         <div class="vc-pinkslip-win hidden" id="res-pinkslip"></div>
         <div class="vc-standings" id="res-standings"></div>
         <div class="vc-results-rewards">
-          <div><span style="color:#9eb5d8;">TIME</span><br/><b id="res-time">00:00.00</b></div>
-          <div><span style="color:#9eb5d8;">DRIFT</span><br/><b id="res-drift" style="color:#ffd166;">0</b></div>
-          <div><span style="color:#9eb5d8;">CASH</span><br/><b id="res-cash" style="color:#4dff88;">+$0</b></div>
-          <div><span style="color:#9eb5d8;">REP</span><br/><b id="res-rep" style="color:#ff4fa3;">+0</b></div>
+          <div class="vc-res-stat"><span class="vc-res-stat-lbl">TIME</span><b class="vc-res-stat-val" id="res-time">00:00.00</b></div>
+          <div class="vc-res-stat"><span class="vc-res-stat-lbl">DRIFT</span><b class="vc-res-stat-val is-gold" id="res-drift">0</b></div>
+          <div class="vc-res-stat"><span class="vc-res-stat-lbl">CASH</span><b class="vc-res-stat-val is-green" id="res-cash">+$0</b></div>
+          <div class="vc-res-stat"><span class="vc-res-stat-lbl">REP</span><b class="vc-res-stat-val is-cyan" id="res-rep">+0</b></div>
         </div>
         <div class="vc-results-actions">
-          <button class="vc-play-btn" id="btn-res-again" style="font-size:14px;padding:12px 14px;">RACE AGAIN</button>
-          <button class="vc-modal-btn" id="btn-res-menu">GARAGE</button>
+          <button class="vc-res-btn primary" id="btn-res-again">RACE AGAIN</button>
+          <button class="vc-res-btn secondary" id="btn-res-menu">GARAGE</button>
         </div>
       </div>
     `;
@@ -2668,19 +2675,25 @@ export class ViceCityGame {
 
     const ord = (n) => (n === 1 ? '1ST' : n === 2 ? '2ND' : n === 3 ? '3RD' : `${n}TH`);
     this.resultsEl.querySelector('#res-title').textContent =
-      myRank === 1 ? '🏆 VICTORY!' : `FINISHED ${ord(myRank)}`;
+      myRank === 1 ? 'VICTORY' : `FINISHED ${ord(myRank)}`;
     this.resultsEl.querySelector('#res-sub').textContent =
-      `WINNER: ${winner.name}`;
+      `WINNER · ${winner.name}`;
 
     const listEl = this.resultsEl.querySelector('#res-standings');
     listEl.innerHTML = '';
     entries.forEach((e, idx) => {
       const row = document.createElement('div');
+      const rankCls = idx === 0 ? 'p1' : idx === 1 ? 'p2' : idx === 2 ? 'p3' : '';
       row.className = `vc-standing-row ${e.isMe ? 'me' : ''} ${idx === 0 ? 'winner' : ''}`;
       const status = e.finished ? formatTime(e.finishTime) : 'DNF';
+      const youTag = e.isMe ? '<span class="vc-row-you">YOU</span>' : '';
       row.innerHTML = `
-        <span>${idx === 0 ? '👑' : `${idx + 1}.`} ${e.name}</span>
-        <span style="color:${e.finished ? '#4dff88' : '#ff6b81'};font-family:ui-monospace,Menlo,monospace;">${status}</span>
+        <span class="vc-row-left">
+          <span class="vc-row-pos ${rankCls}">${idx + 1}</span>
+          <span class="vc-row-name">${e.name}</span>
+          ${youTag}
+        </span>
+        <span class="vc-row-time ${e.finished ? 'is-ok' : 'is-dnf'}">${status}</span>
       `;
       listEl.appendChild(row);
     });
@@ -2786,10 +2799,10 @@ export class ViceCityGame {
     const repGain = won ? 4000 : 1200;
     this.addReward(prize, repGain);
 
-    this.resultsEl.querySelector('#res-title').textContent = won ? '🏆 APEX CHAMPION!' : `ELIMINATED #${aliveRivals + 1}`;
-    this.resultsEl.querySelector('#res-sub').textContent = won ? 'LAST CAR STANDING!' : `TAKEDOWNS: ${this.takedowns}`;
+    this.resultsEl.querySelector('#res-title').textContent = won ? 'APEX CHAMPION' : `ELIMINATED · #${aliveRivals + 1}`;
+    this.resultsEl.querySelector('#res-sub').textContent = won ? 'LAST CAR STANDING' : `TAKEDOWNS · ${this.takedowns}`;
     const listEl = this.resultsEl.querySelector('#res-standings');
-    listEl.innerHTML = `<div class="vc-standing-row ${won ? 'winner' : 'me'}"><span>${won ? '👑' : '💀'} YOU (${this.playerDef.shortName})</span><span>${this.takedowns} KO</span></div>`;
+    listEl.innerHTML = `<div class="vc-standing-row ${won ? 'winner' : 'me'}"><span class="vc-row-left"><span class="vc-row-pos ${won ? 'p1' : ''}">${won ? '1' : aliveRivals + 1}</span><span class="vc-row-name">${this.playerDef.shortName}</span><span class="vc-row-you">YOU</span></span><span class="vc-row-time ${won ? 'is-ok' : 'is-dnf'}">${this.takedowns} KO</span></div>`;
     this.resultsEl.querySelector('#res-time').textContent = formatTime(this.raceElapsedMs);
     this.resultsEl.querySelector('#res-drift').textContent = Math.floor(this.driftScore).toLocaleString();
     this.resultsEl.querySelector('#res-cash').textContent = `+$${prize.toLocaleString()}`;
@@ -3687,8 +3700,8 @@ export class ViceCityGame {
     this.hudEl.querySelector('#hud-nitro-pct').textContent = `${Math.floor(p.boostCharge)}%`;
     this.hudEl.querySelector('#hud-nitro-fill').style.width = `${p.boostCharge}%`;
     this.hudEl.querySelector('#hud-cash').textContent = `$${this.cash.toLocaleString()}`;
-    this.hudEl.querySelector('#hud-rep').textContent = `★ ${this.rep.toLocaleString()} REP`;
-    this.hudEl.querySelector('#hud-score').textContent = `DRIFT ${Math.floor(this.driftScore).toLocaleString()}`;
+    this.hudEl.querySelector('#hud-rep').textContent = `${this.rep.toLocaleString()} REP`;
+    this.hudEl.querySelector('#hud-score').textContent = Math.floor(this.driftScore).toLocaleString();
     const comboEl = this.hudEl.querySelector('#hud-combo');
     if (this.stuntCombo > 1 && this.stuntComboTimer > 0) {
       comboEl.classList.remove('hidden');
@@ -3696,9 +3709,16 @@ export class ViceCityGame {
     } else {
       comboEl.classList.add('hidden');
     }
-    this.hudEl.querySelector('#hud-hp-pct').textContent = `${Math.round(p.hp)}%`;
-    this.hudEl.querySelector('#hud-hp-fill').style.width = `${p.hp}%`;
-    this.hudEl.querySelector('#hud-emp-pill').textContent = `⚡ EMP [E]: ${p.empCharges}`;
+    const hpPct = Math.round(p.hp);
+    this.hudEl.querySelector('#hud-hp-pct').textContent = `${hpPct}%`;
+    const hpFill = this.hudEl.querySelector('#hud-hp-fill');
+    hpFill.style.width = `${p.hp}%`;
+    hpFill.classList.toggle('is-mid', hpPct <= 60 && hpPct > 30);
+    hpFill.classList.toggle('is-low', hpPct <= 30);
+    const empEl = this.hudEl.querySelector('#hud-emp-pill');
+    const empCountEl = this.hudEl.querySelector('#hud-emp-count');
+    if (empCountEl) empCountEl.textContent = String(p.empCharges);
+    if (empEl) empEl.classList.toggle('is-empty', p.empCharges <= 0);
 
     // Heat pursuit HUD bar
     const heatBar = this.hudEl.querySelector('#hud-heat-bar');
