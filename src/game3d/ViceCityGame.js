@@ -18,6 +18,16 @@ import { MobileControls } from './MobileControls.js';
 import { CrazyGamesSDK } from './CrazyGamesSDK.js';
 import { getCarEnvMap } from './EnvMap.js';
 import { IntroCutscene } from './IntroCutscene.js';
+import {
+  MISSIONS,
+  CHAMPIONSHIP_POINTS,
+  getMissionById,
+  loadMissionProgress,
+  getPlayerLevelInfo,
+  isMissionUnlocked,
+  evaluateMissionResult,
+  recordMissionResult
+} from './MissionSystem.js';
 import { buildShowroomBay, SHOWROOM_POS } from './ShowroomBay.js';
 import { DriftSparksFX } from './DriftSparksFX.js';
 import { RaceFXPlus, CIRCUITS, BRIDGE_CITY_WAYPOINTS, FLAT_CITY_WAYPOINTS } from './RaceFXPlus.js';
@@ -308,6 +318,18 @@ export class ViceCityGame {
 
     // Driver profile
     this.playerName = CrazyGamesSDK.getItem('vice_driver_name') || `DRIVER ${Math.floor(10 + Math.random() * 89)}`;
+    this.missionProgress = loadMissionProgress();
+    this.activeMission = null;
+    this.missionCollisions = 0;
+    this.missionCollisionCooldown = 0;
+    this.missionIntegrity = 100;
+    this.missionTimerRemaining = 0;
+    this.missionTokens = [];
+    this.missionTokensCollected = 0;
+    this.missionTraffic = [];
+    this.missionPropsGroup = new THREE.Group();
+    this.scene.add(this.missionPropsGroup);
+    this.championshipState = null;
 
     // Build crisp HTML/CSS Showroom Menu + In-Game HUD
     this.buildUI();
@@ -917,6 +939,7 @@ export class ViceCityGame {
         <div class="vc-dock-mid">
           <div class="vc-swatch-list" id="menu-swatches"></div>
           <div class="vc-dock-actions">
+            <button class="vc-dock-btn gold" id="btn-open-missions">MISSIONS <span class="vc-lvl-pill" id="menu-lvl-pill">LV 1</span></button>
             <button class="vc-dock-btn cyan" id="btn-all-cars">GARAGE &amp; TUNE</button>
           </div>
         </div>
@@ -1211,19 +1234,21 @@ export class ViceCityGame {
     this.resultsEl.className = 'vc-results-modal hidden';
     this.resultsEl.innerHTML = `
       <div class="vc-results-card">
-        <div class="vc-results-eyebrow">RACE COMPLETE</div>
+        <div class="vc-results-eyebrow" id="res-eyebrow">RACE COMPLETE</div>
+        <div class="vc-medal-pill hidden" id="res-medal">GOLD</div>
         <div class="vc-results-title" id="res-title">VICTORY</div>
         <div class="vc-results-sub" id="res-sub">WINNER · YOU</div>
         <div class="vc-pinkslip-win hidden" id="res-pinkslip"></div>
         <div class="vc-standings" id="res-standings"></div>
         <div class="vc-results-rewards">
           <div class="vc-res-stat"><span class="vc-res-stat-lbl">TIME</span><b class="vc-res-stat-val" id="res-time">00:00.00</b></div>
-          <div class="vc-res-stat"><span class="vc-res-stat-lbl">DRIFT</span><b class="vc-res-stat-val is-gold" id="res-drift">0</b></div>
+          <div class="vc-res-stat"><span class="vc-res-stat-lbl" id="res-s2-lbl">DRIFT</span><b class="vc-res-stat-val is-gold" id="res-drift">0</b></div>
           <div class="vc-res-stat"><span class="vc-res-stat-lbl">CASH</span><b class="vc-res-stat-val is-green" id="res-cash">+$0</b></div>
-          <div class="vc-res-stat"><span class="vc-res-stat-lbl">REP</span><b class="vc-res-stat-val is-cyan" id="res-rep">+0</b></div>
+          <div class="vc-res-stat"><span class="vc-res-stat-lbl" id="res-s4-lbl">REP</span><b class="vc-res-stat-val is-cyan" id="res-rep">+0</b></div>
         </div>
-        <div class="vc-results-actions">
+        <div class="vc-results-actions is-three">
           <button class="vc-res-btn primary" id="btn-res-again">RACE AGAIN</button>
+          <button class="vc-res-btn secondary" id="btn-res-next">MISSIONS</button>
           <button class="vc-res-btn secondary" id="btn-res-menu">GARAGE</button>
         </div>
         <button class="vc-res-btn vc-res-reward hidden" id="btn-res-double">▶ WATCH AD · 2× CASH</button>
@@ -1231,6 +1256,28 @@ export class ViceCityGame {
       </div>
     `;
     this.container.appendChild(this.resultsEl);
+
+    // 4c. Luxury Mission Select Modal (8 playable missions + Level/XP/Medals/Trophies!)
+    this.missionsEl = document.createElement('div');
+    this.missionsEl.className = 'vc-missions-modal hidden';
+    this.missionsEl.innerHTML = `
+      <div class="vc-missions-card">
+        <div class="vc-missions-head">
+          <div>
+            <div class="vc-garage-eyebrow">OPEN-WORLD CAREER</div>
+            <div class="vc-missions-title">COASTAL MISSIONS</div>
+          </div>
+          <div class="vc-missions-stats" id="missions-profile-bar"></div>
+          <button class="vc-help-close" id="btn-missions-close" title="Close">✕</button>
+        </div>
+        <div class="vc-missions-grid" id="missions-grid"></div>
+      </div>
+    `;
+    this.container.appendChild(this.missionsEl);
+    this.missionsEl.querySelector('#btn-missions-close').onclick = () => {
+      SoundManager.playClick();
+      this.missionsEl.classList.add('hidden');
+    };
 
     // 5. How to Play Guide Modal (available anytime via ? button; no blocking wall on first visit!)
     this.helpEl = document.createElement('div');
@@ -1287,13 +1334,37 @@ export class ViceCityGame {
         onDone: () => {
           setResultsBusy(false);
           this.resultsEl.classList.add('hidden');
+          if (this._pendingChampNext && this.championshipState && this.activeMission?.isChampionship) {
+            this._pendingChampNext = false;
+            this.startChampionshipRound();
+            return;
+          }
+          if (this.activeMission) {
+            this.startMission(this.activeMission.id);
+            return;
+          }
           this.mode = 'race';
           this.startSession();
         }
       });
     };
+    this.resultsEl.querySelector('#btn-res-next').onclick = () => {
+      this.resultsEl.classList.add('hidden');
+      if (this._nextMissionId) {
+        this.startMission(this._nextMissionId);
+      } else {
+        this.activeMission = null;
+        this.championshipState = null;
+        this.cleanupMissionProps();
+        this.returnToMenu();
+        this.openMissionSelect();
+      }
+    };
     this.resultsEl.querySelector('#btn-res-menu').onclick = () => {
       this.resultsEl.classList.add('hidden');
+      this.activeMission = null;
+      this.championshipState = null;
+      this.cleanupMissionProps();
       this.returnToMenu();
     };
     const doubleBtn = this.resultsEl.querySelector('#btn-res-double');
@@ -1411,6 +1482,15 @@ export class ViceCityGame {
       nameInput.addEventListener('keyup', (e) => e.stopPropagation());
     }
 
+    const missionsBtn = this.menuEl.querySelector('#btn-open-missions');
+    if (missionsBtn) {
+      missionsBtn.onclick = () => {
+        SoundManager.unlock();
+        SoundManager.playClick();
+        this.openMissionSelect();
+      };
+    }
+
     this.menuEl.querySelector('#btn-play').onclick = () => {
       if (!this.isCarOwned(this.carIndex)) {
         const car = CARS[this.carIndex];
@@ -1419,6 +1499,9 @@ export class ViceCityGame {
         });
         return;
       }
+      this.activeMission = null;
+      this.championshipState = null;
+      this.cleanupMissionProps();
       this.startSession();
     };
     this.menuEl.querySelector('#btn-lap-1').onclick = () => { this.raceTotalLaps = 1; this.refreshMenuUI(); };
@@ -1922,6 +2005,11 @@ export class ViceCityGame {
 
     const walletEl = this.menuEl.querySelector('#menu-wallet');
     if (walletEl) walletEl.textContent = `$${this.cash.toLocaleString()} · ★ ${this.rep.toLocaleString()}`;
+    const lvlInfo = getPlayerLevelInfo(this.missionProgress?.xp || 0);
+    const lvlPill = this.menuEl.querySelector('#menu-lvl-pill');
+    if (lvlPill) {
+      lvlPill.textContent = `LV ${lvlInfo.level} · ${this.missionProgress?.totalCleared || 0}/${MISSIONS.length}`;
+    }
 
     this.menuEl.querySelector('#btn-lap-1').classList.toggle('active', this.raceTotalLaps === 1);
     this.menuEl.querySelector('#btn-lap-2').classList.toggle('active', this.raceTotalLaps === 2);
@@ -2270,6 +2358,7 @@ export class ViceCityGame {
       return;
     }
     if (this.mode !== 'race') return;
+    if (this.activeMission && !this.activeMission.hasRivals) return;
     const wps = this.world.raceWaypoints;
     const onFullBridge = this.isFullBridgeActive();
     for (const r of this.rivals) {
@@ -2278,12 +2367,26 @@ export class ViceCityGame {
       let tx = target.x;
       let tz = target.z;
       if (onFullBridge) {
-        // Exact spline-station lookahead steering with lane offset so rivals race side-by-side cleanly!
+        // Intelligent spline lookahead + dynamic lane-change overtaking!
         const info = sampleBridgeHeight(r.x, r.z);
         const look = sampleBridgeStation(info.idx + 12);
-        const lane = r.laneOff || 0;
-        tx = look.x + look.nx * lane;
-        tz = look.z + look.nz * lane;
+        let desiredLane = r.laneOff || 0;
+        for (const other of this.rivals) {
+          if (other === r) continue;
+          const odx = other.x - r.x;
+          const odz = other.z - r.z;
+          const odist = Math.hypot(odx, odz);
+          if (odist > 0.5 && odist < 18) {
+            const ahead = odx * Math.sin(r.yaw) + odz * Math.cos(r.yaw);
+            if (ahead > 2) {
+              desiredLane = (r.laneOff || 0) >= 0 ? -3.8 : 3.8;
+              break;
+            }
+          }
+        }
+        r.activeLane = (r.activeLane ?? desiredLane) + (desiredLane - (r.activeLane ?? desiredLane)) * Math.min(1, dt * 2.5);
+        tx = look.x + look.nx * r.activeLane;
+        tz = look.z + look.nz * r.activeLane;
       }
       const dx = tx - r.x;
       const dz = tz - r.z;
@@ -2590,7 +2693,258 @@ export class ViceCityGame {
     this.refreshMenuUI();
   }
 
+  openMissionSelect() {
+    if (!this.missionsEl) return;
+    this.renderMissionGrid();
+    this.missionsEl.classList.remove('hidden');
+  }
+
+  renderMissionGrid() {
+    const bar = this.missionsEl.querySelector('#missions-profile-bar');
+    const grid = this.missionsEl.querySelector('#missions-grid');
+    if (!bar || !grid) return;
+    const prog = this.missionProgress;
+    const lvl = getPlayerLevelInfo(prog.xp);
+    const goldCount = Object.values(prog.completed).filter((e) => e.medal === 'gold').length;
+    bar.innerHTML = `
+      <div class="vc-mp-chip"><strong>LV ${lvl.level}</strong><span>${lvl.xp} XP</span></div>
+      <div class="vc-mp-chip"><strong>${prog.totalCleared}/${MISSIONS.length}</strong><span>CLEARED</span></div>
+      <div class="vc-mp-chip is-gold"><strong>★ ${goldCount}</strong><span>GOLD</span></div>
+      ${prog.trophies > 0 ? `<div class="vc-mp-chip is-gold"><strong>🏆 ${prog.trophies}</strong><span>TROPHY</span></div>` : ''}
+    `;
+
+    grid.innerHTML = '';
+    const diffClass = (d) => d === 'EASY' ? 'easy' : d === 'MEDIUM' ? 'med' : d === 'HARD' ? 'hard' : 'vhard';
+    for (const m of MISSIONS) {
+      const unlocked = isMissionUnlocked(m, prog);
+      const rec = prog.completed[m.id];
+      const medal = rec?.medal && rec.medal !== 'none' ? rec.medal.toUpperCase() : '';
+      const card = document.createElement('div');
+      card.className = `vc-mcard${unlocked ? '' : ' is-locked'}${medal ? ` has-${rec.medal}` : ''}`;
+      card.innerHTML = `
+        <div class="vc-mcard-top">
+          <span class="vc-mcard-num">0${m.num}</span>
+          <span class="vc-mcard-diff ${diffClass(m.difficulty)}">${m.difficulty}</span>
+          ${medal ? `<span class="vc-mcard-medal ${rec.medal}">${medal}</span>` : ''}
+        </div>
+        <div class="vc-mcard-title">${m.title}</div>
+        <div class="vc-mcard-loc">${m.location} · ${m.estimatedTime}</div>
+        <div class="vc-mcard-desc">${m.description}</div>
+        <div class="vc-mcard-foot">
+          <span class="vc-mcard-reward">+$${m.rewardCash.toLocaleString()} · +${m.rewardXp} XP</span>
+          ${unlocked
+    ? `<button class="vc-mcard-btn" data-mid="${m.id}">${medal ? 'REPLAY' : 'START'}</button>`
+    : `<span class="vc-mcard-lock">🔒 ${m.unlockLabel}</span>`
+}
+        </div>
+      `;
+      const btn = card.querySelector('.vc-mcard-btn');
+      if (btn) {
+        btn.onclick = () => {
+          SoundManager.unlock();
+          SoundManager.playClick();
+          this.missionsEl.classList.add('hidden');
+          this.startMission(m.id);
+        };
+      }
+      grid.appendChild(card);
+    }
+  }
+
+  cleanupMissionProps() {
+    while (this.missionPropsGroup.children.length > 0) {
+      this.missionPropsGroup.remove(this.missionPropsGroup.children[0]);
+    }
+    this.missionTokens = [];
+    this.missionTraffic = [];
+    this.missionTokensCollected = 0;
+  }
+
+  spawnMissionProps(mission) {
+    this.cleanupMissionProps();
+    if (!mission) return;
+    if (mission.hasTrafficObstacles) {
+      const count = mission.trafficCount || 6;
+      const colors = [0x38bdf8, 0xf59e0b, 0xe2e8f0, 0xef4444, 0x10b981, 0x6366f1];
+      const lanes = [-4.2, -1.8, 1.8, 4.2];
+      for (let i = 0; i < count; i++) {
+        const idx = 22 + Math.floor((i / count) * 165);
+        const st = sampleBridgeStation(idx);
+        const lane = lanes[i % lanes.length];
+        const mesh = buildTrafficCar(colors[i % colors.length]);
+        const x = st.x + st.nx * lane;
+        const z = st.z + st.nz * lane;
+        const yaw = Math.atan2(st.tx, st.tz);
+        mesh.position.set(x, st.y, z);
+        mesh.rotation.y = yaw;
+        this.missionPropsGroup.add(mesh);
+        this.missionTraffic.push({ mesh, station: idx, lane, speed: 12 + (i % 3) * 4.5, x, z, y: st.y, yaw });
+      }
+    }
+    if (mission.hasCollectibles) {
+      const count = mission.collectibleCount || 10;
+      const torusGeo = new THREE.TorusGeometry(2.1, 0.34, 10, 24);
+      const torusMat = new THREE.MeshStandardMaterial({ color: 0xf5c84c, emissive: 0xd49b1e, emissiveIntensity: 0.65, metalness: 0.85, roughness: 0.2 });
+      const lanes = [-3.0, 0, 3.0];
+      for (let i = 0; i < count; i++) {
+        const st = sampleBridgeStation(16 + Math.floor((i / count) * 175));
+        const lane = lanes[i % lanes.length];
+        const mesh = new THREE.Mesh(torusGeo, torusMat);
+        const x = st.x + st.nx * lane;
+        const z = st.z + st.nz * lane;
+        mesh.position.set(x, st.y + 2.0, z);
+        this.missionPropsGroup.add(mesh);
+        this.missionTokens.push({ mesh, x, z, y: st.y + 2.0, collected: false });
+      }
+    }
+  }
+
+  startMission(id) {
+    const mission = getMissionById(id);
+    if (!mission) return;
+    this.activeMission = mission;
+    this.missionCollisions = 0;
+    this.missionCollisionCooldown = 0;
+    this.missionIntegrity = 100;
+    this.missionTimerRemaining = mission.timeLimitSec || 0;
+    this.missionTokensCollected = 0;
+    this._pendingChampNext = false;
+    this._nextMissionId = null;
+    this.mode = 'race';
+    if (mission.isChampionship) {
+      this.championshipState = { roundIdx: 0, points: {}, totalCollisions: 0, totalTimeSec: 0 };
+      this.startChampionshipRound();
+      return;
+    }
+    this.championshipState = null;
+    this.raceTotalLaps = mission.laps || 1;
+    this.timeKey = mission.timeKey || 'day';
+    CityBuilder.applyTimePreset(this.scene, this.world, this.timeKey);
+    this.scene.environment = getCarEnvMap(this.renderer, this.timeKey);
+    this.rainEnabled = Boolean(mission.rain);
+    if (this.rainLines) this.rainLines.visible = this.rainEnabled;
+    this.startSession();
+    this.setRivalsVisible(Boolean(mission.hasRivals));
+    this.spawnMissionProps(mission);
+    this.updateMission(0);
+    this.showCallout(`${mission.title.toUpperCase()}`, 2.0);
+  }
+
+  startChampionshipRound() {
+    const cs = this.championshipState;
+    const m = this.activeMission;
+    if (!cs || !m?.championshipRounds) return;
+    const round = m.championshipRounds[cs.roundIdx];
+    this.missionCollisions = 0;
+    this.missionCollisionCooldown = 0;
+    this.missionIntegrity = 100;
+    this.raceTotalLaps = m.laps || 1;
+    this.timeKey = round.timeKey || 'day';
+    CityBuilder.applyTimePreset(this.scene, this.world, this.timeKey);
+    this.scene.environment = getCarEnvMap(this.renderer, this.timeKey);
+    this.rainEnabled = Boolean(round.rain);
+    if (this.rainLines) this.rainLines.visible = this.rainEnabled;
+    this.startSession();
+    this.setRivalsVisible(true);
+    this.cleanupMissionProps();
+    this.showCallout(round.label, 2.2);
+  }
+
   updateMission(dt) {
+    if (this.missionCollisionCooldown > 0) this.missionCollisionCooldown = Math.max(0, this.missionCollisionCooldown - dt);
+    if (this.activeMission) {
+      const m = this.activeMission;
+      const p = this.playerState;
+      const tEl = this.hudEl?.querySelector('#hud-mission-title');
+      const fEl = this.hudEl?.querySelector('#hud-mission-fill');
+      const pEl = this.hudEl?.querySelector('#hud-mission-prog');
+      const rEl = this.hudEl?.querySelector('#hud-mission-reward');
+
+      for (const tc of this.missionTraffic) {
+        tc.station = (tc.station + tc.speed * dt * 0.16) % 210;
+        const st = sampleBridgeStation(Math.floor(tc.station));
+        tc.x = st.x + st.nx * tc.lane;
+        tc.z = st.z + st.nz * tc.lane;
+        tc.y = st.y;
+        tc.yaw = Math.atan2(st.tx, st.tz);
+        tc.mesh.position.set(tc.x, tc.y, tc.z);
+        tc.mesh.rotation.y = tc.yaw;
+        const d = Math.hypot(p.x - tc.x, p.z - tc.z);
+        if (d < 3.7 && this.phase === 'playing') {
+          const nx = (p.x - tc.x) / (d || 1);
+          const nz = (p.z - tc.z) / (d || 1);
+          p.x += nx * (3.7 - d);
+          p.z += nz * (3.7 - d);
+          p.vx *= 0.72;
+          p.vz *= 0.72;
+          if (this.missionCollisionCooldown <= 0) {
+            this.missionCollisions++;
+            this.missionIntegrity = Math.max(0, this.missionIntegrity - 12);
+            this.missionCollisionCooldown = 0.55;
+            SoundManager.playBump(0.8);
+            this.shake = Math.max(this.shake, 0.45);
+          }
+        }
+      }
+      for (const tk of this.missionTokens) {
+        if (tk.collected) continue;
+        tk.mesh.rotation.y += dt * 2.4;
+        if (Math.hypot(p.x - tk.x, p.z - tk.z) < 6.2 && this.phase === 'playing') {
+          tk.collected = true;
+          tk.mesh.visible = false;
+          this.missionTokensCollected++;
+          SoundManager.playSectorSplit(true);
+          this.addReward(250, 80);
+          this.showCallout(`TOKEN ${this.missionTokensCollected}/${this.missionTokens.length}  +$250`, 1.0);
+        }
+      }
+
+      if (m.timeLimitSec > 0 && this.phase === 'playing') {
+        this.missionTimerRemaining = Math.max(0, this.missionTimerRemaining - dt);
+        if (this.missionTimerRemaining <= 0) {
+          this.endRaceWithResults(false, true);
+          return;
+        }
+      }
+      if (m.type === 'precision' && this.missionCollisions > m.collisionLimit && this.phase === 'playing') {
+        this.endRaceWithResults(false, false);
+        return;
+      }
+      if (m.type === 'delivery' && this.missionIntegrity < (m.minIntegrity || 50) && this.phase === 'playing') {
+        this.endRaceWithResults(false, false);
+        return;
+      }
+      if (m.type === 'drift' && this.driftScore >= m.goldDrift && this.phase === 'playing') {
+        this.endRaceWithResults(true, false);
+        return;
+      }
+
+      let pct = Math.min(100, (p.totalProgress / Math.max(1, this.raceTotalLaps)) * 100);
+      let meta = `${Math.round(pct)}%`;
+      const timerTxt = m.timeLimitSec > 0 ? ` · ${this.missionTimerRemaining.toFixed(1)}s` : '';
+      if (m.type === 'drift') {
+        pct = Math.min(100, (this.driftScore / m.driftTarget) * 100);
+        meta = `${Math.floor(this.driftScore)}/${m.driftTarget} PTS${timerTxt}`;
+      } else if (m.type === 'precision' || m.type === 'traffic') {
+        meta = `HITS ${this.missionCollisions}/${m.collisionLimit}${timerTxt}`;
+      } else if (m.type === 'delivery') {
+        meta = `INT ${Math.round(this.missionIntegrity)}%${timerTxt}`;
+      } else if (m.type === 'explorer') {
+        pct = Math.min(100, (this.missionTokensCollected / Math.max(1, this.missionTokens.length)) * 100);
+        meta = `TOKENS ${this.missionTokensCollected}/${this.missionTokens.length}`;
+      } else if (m.type === 'championship' && this.championshipState) {
+        meta = `RD ${this.championshipState.roundIdx + 1}/${m.championshipRounds.length} · ${Math.round(pct)}%`;
+      } else {
+        meta = `${Math.round(pct)}%${timerTxt}`;
+      }
+
+      if (tEl) tEl.textContent = m.title.toUpperCase();
+      if (fEl) fEl.style.width = `${pct}%`;
+      if (pEl) pEl.textContent = meta;
+      if (rEl) rEl.textContent = `+$${m.rewardCash.toLocaleString()}`;
+      return;
+    }
+
     const m = MISSION_DEFS[this.missionIdx % MISSION_DEFS.length];
     const p = this.playerState;
     if (m.id === 'speed_200') {
@@ -2735,14 +3089,13 @@ export class ViceCityGame {
     });
   }
 
-  endRaceWithResults(completedCourse = true) {
+  endRaceWithResults(completedCourse = true, timedOut = false) {
     const p = this.playerState;
     p.finished = true;
     p.finishTime = this.raceElapsedMs;
     if (this.checkpointBeacon) this.checkpointBeacon.visible = false;
     this.hideRivalBadges();
 
-    // Build full standings list (player + unique AI rivals / Boss)
     const displayName = (this.playerName || 'YOU').trim() || 'YOU';
     const entries = [
       {
@@ -2755,15 +3108,17 @@ export class ViceCityGame {
       }
     ];
 
-    for (const r of this.rivals) {
-      entries.push({
-        name: r.label || r.def.shortName,
-        car: r.def.engine,
-        isMe: false,
-        finished: r.finished,
-        finishTime: r.finishTime,
-        progress: r.totalProgress
-      });
+    if (!this.activeMission || this.activeMission.hasRivals) {
+      for (const r of this.rivals) {
+        entries.push({
+          name: r.label || r.def.shortName,
+          car: r.def.engine,
+          isMe: false,
+          finished: r.finished,
+          finishTime: r.finishTime,
+          progress: r.totalProgress
+        });
+      }
     }
 
     entries.sort((a, b) => {
@@ -2774,20 +3129,19 @@ export class ViceCityGame {
     });
 
     const myRank = entries.findIndex((e) => e.isMe) + 1;
-    // Dramatic finish-line slow-mo + neon fireworks celebration when winning 1st!
-    if (myRank === 1 && !this.pendingResults && completedCourse) {
+    if (myRank === 1 && !this.pendingResults && completedCourse && !timedOut) {
       this.phase = 'slowmo';
       this.slowMoTimer = 1.25;
       this.fwPulseTimer = 0.01;
-      this.pendingResults = { entries, myRank, completedCourse };
+      this.pendingResults = { entries, myRank, completedCourse, timedOut };
       this.showCallout(this.bossMode ? 'PINK SLIP VICTORY!' : 'WINNER!', 1.2);
       SoundManager.playFinish(true);
       return;
     }
-    this.finalizeRaceResults(entries, myRank);
+    this.finalizeRaceResults(entries, myRank, completedCourse, timedOut);
   }
 
-  finalizeRaceResults(entries, myRank) {
+  finalizeRaceResults(entries, myRank, completedCourse = true, timedOut = false) {
     const p = this.playerState;
     this.phase = 'finished';
     this.pendingResults = null;
@@ -2798,15 +3152,120 @@ export class ViceCityGame {
     SoundManager.silenceContinuous();
     CrazyGamesSDK.gameplayStop();
 
+    const eyebrowEl = this.resultsEl.querySelector('#res-eyebrow');
+    const medalEl = this.resultsEl.querySelector('#res-medal');
+    const s2Lbl = this.resultsEl.querySelector('#res-s2-lbl');
+    const s4Lbl = this.resultsEl.querySelector('#res-s4-lbl');
+    const againBtn = this.resultsEl.querySelector('#btn-res-again');
+    const nextBtn = this.resultsEl.querySelector('#btn-res-next');
     const winner = entries[0];
-    const prize = myRank === 1 ? (this.bossMode ? 12000 : 5000) : myRank === 2 ? 2500 : myRank === 3 ? 1200 : 500;
-    const repGain = Math.round(prize * 0.4);
-    this.addReward(prize, repGain);
-    if (myRank === 1) {
-      this.raceWins++;
-      CrazyGamesSDK.setItem('palm_race_wins', String(this.raceWins));
-      CrazyGamesSDK.happytime();
+
+    let prize = myRank === 1 ? (this.bossMode ? 12000 : 5000) : myRank === 2 ? 2500 : myRank === 3 ? 1200 : 500;
+    let repGain = Math.round(prize * 0.4);
+    this._pendingChampNext = false;
+    this._nextMissionId = null;
+
+    if (this.activeMission) {
+      const m = this.activeMission;
+      const elapsedSec = (p.finishTime || this.raceElapsedMs) / 1000;
+      if (m.isChampionship && this.championshipState) {
+        const cs = this.championshipState;
+        entries.forEach((e, idx) => {
+          const pts = CHAMPIONSHIP_POINTS[idx] || 0;
+          cs.points[e.name] = (cs.points[e.name] || 0) + pts;
+        });
+        cs.totalCollisions += this.missionCollisions;
+        cs.totalTimeSec += elapsedSec;
+        if (cs.roundIdx + 1 < m.championshipRounds.length) {
+          this._pendingChampNext = true;
+          if (eyebrowEl) eyebrowEl.textContent = `ROUND ${cs.roundIdx + 1} / ${m.championshipRounds.length} COMPLETE`;
+          if (medalEl) medalEl.classList.add('hidden');
+          this.resultsEl.querySelector('#res-title').textContent = `P${myRank} · +${CHAMPIONSHIP_POINTS[myRank - 1] || 0} PTS`;
+          this.resultsEl.querySelector('#res-sub').textContent = `LEADER: ${Object.entries(cs.points).sort((a, b) => b[1] - a[1])[0][0]}`;
+          if (againBtn) againBtn.textContent = `ROUND ${cs.roundIdx + 2}`;
+          if (nextBtn) nextBtn.textContent = 'MISSIONS';
+          cs.roundIdx++;
+          this.addReward(1500, 120);
+          prize = 1500;
+          repGain = 120;
+        } else {
+          const sortedChamp = Object.entries(cs.points).sort((a, b) => b[1] - a[1]);
+          const myChampName = (this.playerName || 'YOU').trim() || 'YOU';
+          const champRank = sortedChamp.findIndex(([nm]) => nm === myChampName) + 1 || myRank;
+          const ev = evaluateMissionResult(m, { completedCourse: true, champRank, collisions: cs.totalCollisions, elapsedSec: cs.totalTimeSec });
+          const lv = recordMissionResult(this.missionProgress, m, ev, { elapsedSec: cs.totalTimeSec, driftScore: this.driftScore });
+          prize = ev.totalCash;
+          repGain = ev.xpReward;
+          this.addReward(prize, repGain);
+          if (ev.passed) CrazyGamesSDK.happytime();
+          if (eyebrowEl) eyebrowEl.textContent = 'CHAMPIONSHIP FINALE';
+          if (medalEl) {
+            medalEl.textContent = ev.passed ? `${ev.medal.toUpperCase()}${ev.trophyAwarded ? ' · 🏆 TROPHY' : ''}` : 'FAILED';
+            medalEl.className = `vc-medal-pill ${ev.passed ? ev.medal : 'fail'}`;
+          }
+          this.resultsEl.querySelector('#res-title').textContent = ev.passed ? 'CHAMPION!' : 'SERIES OVER';
+          this.resultsEl.querySelector('#res-sub').textContent = `${lv.leveledUp ? `LEVEL UP -> LV ${lv.newLevel} · ` : ''}${ev.passed ? `P${champRank} OVERALL` : ev.failReason}`;
+          if (againBtn) againBtn.textContent = 'RETRY';
+          if (nextBtn) nextBtn.textContent = 'MISSIONS';
+          this.cleanupMissionProps();
+          this.championshipState = null;
+        }
+      } else {
+        const ev = evaluateMissionResult(m, {
+          completedCourse,
+          timedOut,
+          elapsedSec,
+          collisions: this.missionCollisions,
+          driftScore: this.driftScore,
+          integrity: this.missionIntegrity,
+          rank: myRank,
+          tokensCollected: this.missionTokensCollected
+        });
+        const lv = recordMissionResult(this.missionProgress, m, ev, { elapsedSec, driftScore: this.driftScore });
+        prize = ev.totalCash;
+        repGain = ev.xpReward;
+        this.addReward(prize, repGain);
+        if (ev.passed && ev.medal === 'gold') CrazyGamesSDK.happytime();
+        if (eyebrowEl) eyebrowEl.textContent = `MISSION 0${m.num} · ${m.title.toUpperCase()}`;
+        if (medalEl) {
+          medalEl.textContent = ev.passed ? `${ev.medal.toUpperCase()}${ev.cleanBonus > 0 ? ' · CLEAN' : ''}` : 'FAILED';
+          medalEl.className = `vc-medal-pill ${ev.passed ? ev.medal : 'fail'}`;
+        }
+        this.resultsEl.querySelector('#res-title').textContent = ev.passed ? 'MISSION COMPLETE' : 'MISSION FAILED';
+        this.resultsEl.querySelector('#res-sub').textContent = ev.passed
+          ? `${lv.leveledUp ? `LEVEL UP -> LV ${lv.newLevel} · ` : ''}${ev.cleanBonus > 0 ? `CLEAN BONUS +$${ev.cleanBonus.toLocaleString()}` : `${m.location}`}`
+          : ev.failReason;
+        if (s2Lbl) s2Lbl.textContent = m.type === 'delivery' ? 'INTEGRITY' : m.type === 'precision' || m.type === 'traffic' ? 'HITS' : m.type === 'explorer' ? 'TOKENS' : 'DRIFT';
+        if (s4Lbl) s4Lbl.textContent = 'XP';
+        if (againBtn) againBtn.textContent = 'RETRY';
+        const curIdx = MISSIONS.findIndex((x) => x.id === m.id);
+        const nxt = curIdx >= 0 && curIdx + 1 < MISSIONS.length ? MISSIONS[curIdx + 1] : null;
+        if (nxt && isMissionUnlocked(nxt, this.missionProgress)) {
+          this._nextMissionId = nxt.id;
+          if (nextBtn) nextBtn.textContent = 'NEXT MISSION';
+        } else if (nextBtn) {
+          nextBtn.textContent = 'MISSIONS';
+        }
+        this.cleanupMissionProps();
+      }
+    } else {
+      if (eyebrowEl) eyebrowEl.textContent = 'RACE COMPLETE';
+      if (medalEl) medalEl.classList.add('hidden');
+      if (s2Lbl) s2Lbl.textContent = 'DRIFT';
+      if (s4Lbl) s4Lbl.textContent = 'REP';
+      if (againBtn) againBtn.textContent = 'RACE AGAIN';
+      if (nextBtn) nextBtn.textContent = 'MISSIONS';
+      this.addReward(prize, repGain);
+      if (myRank === 1) {
+        this.raceWins++;
+        CrazyGamesSDK.setItem('palm_race_wins', String(this.raceWins));
+        CrazyGamesSDK.happytime();
+      }
+      const ord = (n) => (n === 1 ? '1ST' : n === 2 ? '2ND' : n === 3 ? '3RD' : `${n}TH`);
+      this.resultsEl.querySelector('#res-title').textContent = myRank === 1 ? 'VICTORY' : `FINISHED ${ord(myRank)}`;
+      this.resultsEl.querySelector('#res-sub').textContent = `WINNER · ${winner.name}`;
     }
+
     this._lastRacePrize = prize;
     this._doubleClaimed = false;
     const doubleBtn = this.resultsEl.querySelector('#btn-res-double');
@@ -2840,12 +3299,6 @@ export class ViceCityGame {
     this.bossMode = false;
     SoundManager.playFinish(myRank === 1);
 
-    const ord = (n) => (n === 1 ? '1ST' : n === 2 ? '2ND' : n === 3 ? '3RD' : `${n}TH`);
-    this.resultsEl.querySelector('#res-title').textContent =
-      myRank === 1 ? 'VICTORY' : `FINISHED ${ord(myRank)}`;
-    this.resultsEl.querySelector('#res-sub').textContent =
-      `WINNER · ${winner.name}`;
-
     const listEl = this.resultsEl.querySelector('#res-standings');
     listEl.innerHTML = '';
     entries.forEach((e, idx) => {
@@ -2866,7 +3319,14 @@ export class ViceCityGame {
     });
 
     this.resultsEl.querySelector('#res-time').textContent = formatTime(p.finishTime);
-    this.resultsEl.querySelector('#res-drift').textContent = Math.floor(this.driftScore).toLocaleString();
+    const stat2 = this.activeMission?.type === 'delivery'
+      ? `${Math.round(this.missionIntegrity)}%`
+      : (this.activeMission?.type === 'precision' || this.activeMission?.type === 'traffic')
+        ? `${this.missionCollisions}`
+        : this.activeMission?.type === 'explorer'
+          ? `${this.missionTokensCollected}/${this.activeMission.collectibleCount}`
+          : Math.floor(this.driftScore).toLocaleString();
+    this.resultsEl.querySelector('#res-drift').textContent = stat2;
     this.resultsEl.querySelector('#res-cash').textContent = `+$${prize.toLocaleString()}`;
     this.resultsEl.querySelector('#res-rep').textContent = `+${repGain.toLocaleString()}`;
     this.resultsEl.classList.remove('hidden');
@@ -3535,6 +3995,11 @@ export class ViceCityGame {
           this.showCallout('NITRO!', 0.9);
         },
         onHit: (intensity) => {
+          if (intensity > 0.25 && this.missionCollisionCooldown <= 0) {
+            this.missionCollisions++;
+            this.missionIntegrity = Math.max(0, this.missionIntegrity - Math.round(6 + intensity * 14));
+            this.missionCollisionCooldown = 0.55;
+          }
           if (intensity > 0.32) {
             this.lapClean = false;
             this.missionCleanSec = 0;
@@ -3928,14 +4393,20 @@ export class ViceCityGame {
 
     const navArrow = this.hudEl.querySelector('#hud-nav-arrow');
     if (this.mode === 'race') {
+    const soloMission = Boolean(this.activeMission && !this.activeMission.hasRivals);
+    if (soloMission) {
+      const posEl = this.hudEl.querySelector('#hud-pos');
+      if (posEl) posEl.innerHTML = `<span class="vc-pos-big">01</span><span class="vc-pos-tot"> / 01</span>`;
+    } else {
       const pos = this.playerPosCached || this.getPlayerPosition();
       const total = this.rivals.length + 1;
       const pStr = String(pos).padStart(2, '0');
       const tStr = String(total).padStart(2, '0');
-      const bossTag = this.bossMode ? ` · BOSS` : '';
       const posEl = this.hudEl.querySelector('#hud-pos');
       if (posEl) posEl.innerHTML = `<span class="vc-pos-big">${pStr}</span><span class="vc-pos-tot"> / ${tStr}</span>`;
-      this.hudEl.querySelector('#hud-lap').textContent = `LAP ${Math.min(p.lap, this.raceTotalLaps)}/${this.raceTotalLaps} · ${formatTime(this.raceElapsedMs)}${bossTag}`;
+    }
+    const bossTag = this.bossMode ? ` · BOSS` : '';
+    this.hudEl.querySelector('#hud-lap').textContent = `LAP ${Math.min(p.lap, this.raceTotalLaps)}/${this.raceTotalLaps} · ${formatTime(this.raceElapsedMs)}${bossTag}`;
 
       // Live directional checkpoint arrow + exact distance in meters!
       const wps = this.world.raceWaypoints;

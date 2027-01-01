@@ -4074,3 +4074,232 @@ body.vc-is-touch .vc-mob-only {
   font-variant-numeric: tabular-nums;
 }
 
+
+/* ─── Luxury Open-World Mission Select Modal & Career Badges ─── */
+.vc-dock-btn.gold {
+  border-color: rgba(242, 210, 130, 0.55);
+  background: linear-gradient(180deg, rgba(242, 210, 130, 0.2) 0%, rgba(168, 128, 48, 0.14) 100%);
+  color: #f8e3a8;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vc-dock-btn.gold:hover {
+  border-color: rgba(242, 210, 130, 0.9);
+  background: linear-gradient(180deg, rgba(242, 210, 130, 0.3) 0%, rgba(168, 128, 48, 0.22) 100%);
+}
+
+.vc-lvl-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(242, 210, 130, 0.45);
+  color: #fde68a;
+  letter-spacing: 0.04em;
+}
+
+.vc-results-actions.is-three {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.vc-medal-pill {
+  display: inline-block;
+  margin: 4px auto 8px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+.vc-medal-pill.gold { background: rgba(245, 200, 76, 0.2); border: 1px solid rgba(245, 200, 76, 0.7); color: #fde68a; }
+.vc-medal-pill.silver { background: rgba(203, 213, 225, 0.2); border: 1px solid rgba(203, 213, 225, 0.65); color: #e2e8f0; }
+.vc-medal-pill.bronze { background: rgba(217, 119, 6, 0.2); border: 1px solid rgba(217, 119, 6, 0.65); color: #fdba74; }
+.vc-medal-pill.fail { background: rgba(239, 68, 68, 0.2); border: 1px solid rgba(239, 68, 68, 0.6); color: #fca5a5; }
+
+.vc-missions-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 48;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: rgba(6, 9, 16, 0.8);
+  backdrop-filter: blur(12px);
+  pointer-events: auto;
+}
+
+.vc-missions-card {
+  width: min(980px, 100%);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 22px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(16, 20, 30, 0.96) 0%, rgba(10, 13, 20, 0.98) 100%);
+  border: 1px solid rgba(242, 210, 130, 0.28);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+}
+
+.vc-missions-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.vc-missions-title {
+  font-family: var(--ui-font, 'Manrope', 'Inter', sans-serif);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #f8fafc;
+}
+
+.vc-missions-stats {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vc-mp-chip {
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+.vc-mp-chip strong { color: #f8fafc; font-weight: 800; }
+.vc-mp-chip.is-gold { border-color: rgba(245, 200, 76, 0.45); background: rgba(245, 200, 76, 0.1); }
+.vc-mp-chip.is-gold strong { color: #fde68a; }
+
+.vc-missions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 11px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.vc-mcard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 13px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  transition: transform 0.15s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+.vc-mcard:not(.is-locked):hover {
+  transform: translateY(-2px);
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.06);
+}
+
+.vc-mcard.has-gold { border-color: rgba(245, 200, 76, 0.45); }
+.vc-mcard.is-locked { opacity: 0.62; }
+
+.vc-mcard-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vc-mcard-num {
+  font-size: 11px;
+  font-weight: 800;
+  color: rgba(203, 213, 225, 0.65);
+}
+
+.vc-mcard-diff {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  letter-spacing: 0.05em;
+}
+.vc-mcard-diff.easy { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+.vc-mcard-diff.med { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
+.vc-mcard-diff.hard { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+.vc-mcard-diff.vhard { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
+
+.vc-mcard-medal {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+.vc-mcard-medal.gold { background: rgba(245, 200, 76, 0.22); color: #fde68a; }
+.vc-mcard-medal.silver { background: rgba(203, 213, 225, 0.2); color: #e2e8f0; }
+.vc-mcard-medal.bronze { background: rgba(217, 119, 6, 0.22); color: #fdba74; }
+
+.vc-mcard-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.vc-mcard-loc {
+  font-size: 11px;
+  color: #7dd3fc;
+  font-weight: 600;
+}
+
+.vc-mcard-desc {
+  font-size: 11px;
+  line-height: 1.45;
+  color: rgba(203, 213, 225, 0.8);
+  flex: 1;
+}
+
+.vc-mcard-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.vc-mcard-reward {
+  font-size: 11px;
+  font-weight: 700;
+  color: #86efac;
+}
+
+.vc-mcard-btn {
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: linear-gradient(180deg, #f3f6fa 0%, #cbd5e1 100%);
+  color: #0b0d12;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.vc-mcard-btn:hover {
+  background: linear-gradient(180deg, #ffffff 0%, #e2e8f0 100%);
+}
+
+.vc-mcard-lock {
+  font-size: 11px;
+  color: rgba(203, 213, 225, 0.65);
+  font-weight: 600;
+}
