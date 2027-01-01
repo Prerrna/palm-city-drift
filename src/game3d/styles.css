@@ -4303,3 +4303,181 @@ body.vc-is-touch .vc-mob-only {
   color: rgba(203, 213, 225, 0.65);
   font-weight: 600;
 }
+
+/* ─── Modern In-Game PalmRadio Player Widget ─── */
+.vc-radio-widget {
+  margin-top: 6px;
+  width: 212px;
+  border-radius: 10px;
+  background: rgba(12, 16, 26, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  backdrop-filter: blur(10px);
+  padding: 5px 8px;
+  pointer-events: auto;
+  color: #f1f5f9;
+}
+
+.vc-radio-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.vc-radio-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.vc-radio-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: #38bdf8;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.vc-radio-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.18;
+}
+
+.vc-radio-meta strong {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vc-radio-meta span {
+  font-size: 11px;
+  color: rgba(203, 213, 225, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vc-radio-btns {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.vc-radio-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.vc-radio-btn:hover {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.vc-radio-drawer {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vc-radio-vol-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vc-radio-slider {
+  flex: 1;
+  accent-color: #38bdf8;
+  cursor: pointer;
+  height: 4px;
+}
+
+.vc-radio-auto {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.vc-radio-auto.active {
+  background: rgba(52, 211, 153, 0.2);
+  border-color: rgba(52, 211, 153, 0.7);
+  color: #6ee7b7;
+}
+
+.vc-radio-stations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.vc-radio-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.vc-radio-chip.active {
+  border-color: rgba(56, 189, 248, 0.8);
+  background: rgba(56, 189, 248, 0.22);
+  color: #e0f2fe;
+}
+
+/* Keep short viewports / mobile landscape compact & overlap-free */
+@media (max-height: 540px) and (orientation: landscape) {
+  .vc-hud .vc-radio-widget {
+    display: none;
+  }
+  body.vc-is-touch .vc-hud .vc-radio-widget {
+    display: block;
+    position: fixed;
+    left: 50%;
+    top: calc(max(8px, env(safe-area-inset-top)) + 34px);
+    transform: translateX(-50%);
+    width: auto;
+    max-width: 240px;
+    margin-top: 0;
+    padding: 3px 7px;
+  }
+  body.vc-is-touch .vc-radio-meta span {
+    display: none;
+  }
+}

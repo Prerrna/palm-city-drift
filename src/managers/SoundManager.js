@@ -1,5 +1,6 @@
-// Procedural Web Audio synth sound manager with speed-reactive synthwave music,
+// Procedural Web Audio synth sound manager with gapless 5-station PalmRadio,
 // virtual 6-gear engine resonance, tire screech, and crisp racing SFX.
+import { PalmRadio } from '../game3d/PalmRadio.js';
 
 class SoundManagerImpl {
   constructor() {
@@ -147,6 +148,8 @@ class SoundManagerImpl {
       this.windSource.start();
 
       this.initialized = true;
+      PalmRadio.attach(this.ctx, this.master, this.noiseBuffer);
+      if (this.musicActive) PalmRadio.start();
     } catch {
       // Web Audio blocked or unavailable
     }
@@ -173,6 +176,9 @@ class SoundManagerImpl {
   }
 
   updateContinuous(speedRatio, isDrifting, isBoosting) {
+    this.currentSpeedRatio = Math.max(0, Math.min(1, speedRatio || 0));
+    PalmRadio.setSpeedRatio(this.currentSpeedRatio);
+    PalmRadio.setDucking(Boolean(isDrifting || isBoosting || this.currentSpeedRatio > 0.72));
     this.currentSpeedRatio = Math.max(0, Math.min(1.5, speedRatio));
     if (!this.initialized || !this.ctx) return;
     if (this.ctx.state === 'suspended' && !this.muted) {
@@ -389,95 +395,16 @@ class SoundManagerImpl {
   }
 
   startMusic() {
-    if (this.musicActive) return;
     this.musicActive = true;
-    // Head-nodding 86 BPM Miami / West Coast Rap & 808 Trap instrumental (C minor -> Ab -> Fm -> G)
-    const bass808 = [65.41, 51.91, 43.65, 49.0]; // C2, Ab1, F1, G1
-    const chords = [
-      [261.63, 311.13, 392.0], // Cm
-      [207.65, 261.63, 311.13], // Ab
-      [174.61, 207.65, 261.63], // Fm
-      [196.0, 246.94, 293.66] // G
-    ];
-    // Iconic laid-back minor piano / Rhodes riff (null = rest for groove pocket!)
-    const keysBarA = [
-      523.25, null, null, 622.25, null, 587.33, null, null,
-      523.25, null, 466.16, null, 392.0, null, null, null
-    ];
-    const keysBarB = [
-      415.3, null, null, 523.25, null, 466.16, null, null,
-      392.0, null, 349.23, null, 311.13, null, 392.0, null
-    ];
-    // High West-Coast style smooth sine whistle accent on bar transitions
-    const whistleLead = [null, null, null, null, null, null, null, null, 783.99, null, null, null, 622.25, null, 587.33, null];
-
-    this.beatTimer = setInterval(() => {
-      if (!this.initialized || !this.ctx || this.ctx.state !== 'running' || this.muted || !this.musicActive) return;
-      const step = this.beatStep % 16;
-      const bar = Math.floor((this.beatStep % 64) / 16);
-      const isAltBar = bar % 2 === 1;
-      const root808 = bass808[bar % bass808.length];
-
-      // 1. Punchy booming 808 kick/bass pattern (classic laid-back trap bounce)
-      if (step === 0) {
-        this.play808(root808, 0.72, 0.34);
-      } else if (step === 6 && !isAltBar) {
-        this.play808(root808 * 1.12, 0.42, 0.25);
-      } else if (step === 7 && isAltBar) {
-        this.play808(root808, 0.4, 0.26);
-      } else if (step === 10) {
-        this.play808(root808, 0.52, 0.3);
-      } else if (step === 14 && isAltBar) {
-        this.play808(root808 * 1.19, 0.28, 0.22);
-      }
-
-      // 2. Crisp layered clap + snare on beats 2 & 4
-      if (step === 4 || step === 12) {
-        this.playTrapClap(0.16);
-      }
-
-      // 3. Steady trap hi-hats + crisp triplet roll into the turnaround!
-      if (step === 14 || step === 15) {
-        // Rapid signature trap hi-hat roll
-        [0, 58, 116].forEach((ms) => {
-          setTimeout(() => this.playHiHat(false, 0.044), ms);
-        });
-      } else if (step === 8 && isAltBar) {
-        this.playHiHat(true, 0.055);
-      } else if (step % 2 === 0 || (step === 11 && !isAltBar)) {
-        this.playHiHat(false, step % 4 === 0 ? 0.058 : 0.036);
-      }
-
-      // 4. Warm moody Rhodes minor chord stabs on beat 1 (soft, low-passed!)
-      if (step === 0) {
-        const chord = chords[bar % chords.length];
-        chord.forEach((freq) => {
-          this.playTone(freq, 2.2, 'triangle', 0.032, null, 980);
-        });
-      }
-
-      // 5. Laid-back minor piano riff
-      const riffNote = (isAltBar ? keysBarB : keysBarA)[step];
-      if (riffNote) {
-        this.playTone(riffNote, 0.42, 'triangle', 0.055, null, 1380 + this.currentSpeedRatio * 750);
-      }
-
-      // 6. Subtle West-Coast smooth whistle glide on bar 4
-      if (bar === 3) {
-        const w = whistleLead[step];
-        if (w) this.playTone(w, 0.48, 'sine', 0.028, w * 0.985, 1900);
-      }
-
-      this.beatStep++;
-    }, 174); // ~86 BPM 16th-note groove (perfect laid-back cruising rap tempo!)
+    if (this.initialized && this.ctx && this.master) {
+      PalmRadio.attach(this.ctx, this.master, this.noiseBuffer);
+    }
+    PalmRadio.start();
   }
 
   stopMusic() {
     this.musicActive = false;
-    if (this.beatTimer) {
-      clearInterval(this.beatTimer);
-      this.beatTimer = null;
-    }
+    PalmRadio.stop();
   }
 }
 

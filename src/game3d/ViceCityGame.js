@@ -28,6 +28,7 @@ import {
   evaluateMissionResult,
   recordMissionResult
 } from './MissionSystem.js';
+import { PalmRadio, RADIO_STATIONS } from './PalmRadio.js';
 import { buildShowroomBay, SHOWROOM_POS } from './ShowroomBay.js';
 import { DriftSparksFX } from './DriftSparksFX.js';
 import { RaceFXPlus, CIRCUITS, BRIDGE_CITY_WAYPOINTS, FLAT_CITY_WAYPOINTS } from './RaceFXPlus.js';
@@ -612,6 +613,7 @@ export class ViceCityGame {
     SoundManager.unlock();
     SoundManager.setMuted(this.prefs.muted);
     SoundManager.playClick();
+    PalmRadio.applyContext({ phase: 'playing', mode: this.mode, timeKey: this.timeKey, missionType: this.activeMission?.type });
     SoundManager.startMusic();
     CrazyGamesSDK.gameplayStart();
     this.mobileControls?.tryLockLandscape();
@@ -1036,6 +1038,30 @@ export class ViceCityGame {
           <div class="vc-mission-bar"><div class="vc-mission-fill" id="hud-mission-fill" style="width:0%;"></div></div>
           <div class="vc-mission-meta"><span id="hud-mission-prog">0 / 200 KM/H</span><span id="hud-mission-reward" style="color:#4dff88;">+$800</span></div>
         </div>
+        <div class="vc-radio-widget" id="hud-radio">
+          <div class="vc-radio-row">
+            <button class="vc-radio-info" id="btn-radio-expand" title="Open Radio Deck">
+              <span class="vc-radio-dot" id="radio-dot"></span>
+              <span class="vc-radio-meta">
+                <strong id="radio-station">SEA LINK FM</strong>
+                <span id="radio-track">Coastal Mirage</span>
+              </span>
+            </button>
+            <div class="vc-radio-btns">
+              <button class="vc-radio-btn" id="btn-radio-prev" title="Previous Station">‹</button>
+              <button class="vc-radio-btn" id="btn-radio-play" title="Play / Pause [U]">⏸</button>
+              <button class="vc-radio-btn" id="btn-radio-next" title="Next Station [N]">›</button>
+            </div>
+          </div>
+          <div class="vc-radio-drawer hidden" id="radio-drawer">
+            <div class="vc-radio-vol-row">
+              <button class="vc-radio-btn" id="btn-radio-mute" title="Mute Music">🔊</button>
+              <input type="range" class="vc-radio-slider" id="radio-vol" min="0" max="100" value="65" aria-label="Radio Volume" />
+              <button class="vc-radio-auto" id="btn-radio-auto" title="Auto-Switch by Mood">AUTO</button>
+            </div>
+            <div class="vc-radio-stations" id="radio-stations"></div>
+          </div>
+        </div>
       </div>
 
       <div class="vc-heat-bar hidden" id="hud-heat-bar">
@@ -1211,6 +1237,60 @@ export class ViceCityGame {
     }
     if (this.mobileControls.settingsEl) {
       this.container.appendChild(this.mobileControls.settingsEl);
+    }
+
+    // Wire PalmRadio UI controls + live station sync
+    const radioEl = this.hudEl.querySelector('#hud-radio');
+    if (radioEl) {
+      const rDot = radioEl.querySelector('#radio-dot');
+      const rSt = radioEl.querySelector('#radio-station');
+      const rTr = radioEl.querySelector('#radio-track');
+      const rPlay = radioEl.querySelector('#btn-radio-play');
+      const rMute = radioEl.querySelector('#btn-radio-mute');
+      const rVol = radioEl.querySelector('#radio-vol');
+      const rAuto = radioEl.querySelector('#btn-radio-auto');
+      const rDrawer = radioEl.querySelector('#radio-drawer');
+      const rList = radioEl.querySelector('#radio-stations');
+
+      rList.innerHTML = '';
+      RADIO_STATIONS.forEach((st, idx) => {
+        const b = document.createElement('button');
+        b.className = 'vc-radio-chip';
+        b.dataset.idx = String(idx);
+        b.textContent = st.genre.split(' ')[0];
+        b.title = `${st.name} · ${st.genre}`;
+        b.onclick = () => { SoundManager.unlock(); PalmRadio.setStation(idx, false); };
+        rList.appendChild(b);
+      });
+
+      const syncRadio = (info) => {
+        const st = info.station;
+        if (rDot) rDot.style.background = st.accent;
+        if (rSt) rSt.textContent = st.name;
+        if (rTr) rTr.textContent = `${st.track} · ${st.genre}`;
+        if (rPlay) rPlay.textContent = info.paused ? '▶' : '⏸';
+        if (rMute) rMute.textContent = info.muted || info.volume <= 0 ? '🔇' : '🔊';
+        if (rVol) rVol.value = String(Math.round(info.volume * 100));
+        if (rAuto) rAuto.classList.toggle('active', info.autoMode);
+        rList.querySelectorAll('.vc-radio-chip').forEach((c) => {
+          c.classList.toggle('active', Number(c.dataset.idx) === info.stationIdx);
+        });
+      };
+      PalmRadio.onChange(syncRadio);
+      syncRadio({ station: PalmRadio.getStation(), ...PalmRadio.prefs });
+
+      radioEl.querySelector('#btn-radio-expand').onclick = () => rDrawer.classList.toggle('hidden');
+      radioEl.querySelector('#btn-radio-prev').onclick = () => { SoundManager.unlock(); PalmRadio.prevStation(); };
+      radioEl.querySelector('#btn-radio-next').onclick = () => { SoundManager.unlock(); PalmRadio.nextStation(); };
+      rPlay.onclick = () => { SoundManager.unlock(); PalmRadio.togglePause(); };
+      rMute.onclick = () => { SoundManager.unlock(); PalmRadio.toggleMute(); };
+      rVol.oninput = () => { SoundManager.unlock(); PalmRadio.setVolume(Number(rVol.value) / 100); };
+      rAuto.onclick = () => {
+        PalmRadio.setAutoMode(!PalmRadio.prefs.autoMode);
+        if (PalmRadio.prefs.autoMode) {
+          PalmRadio.applyContext({ phase: this.phase, mode: this.mode, timeKey: this.timeKey, missionType: this.activeMission?.type });
+        }
+      };
     }
 
     this.hudEl.querySelector('#btn-hud-weather').onclick = () => this.cycleTimeOfDay();
@@ -2128,6 +2208,16 @@ export class ViceCityGame {
       if (code === 'KeyC') this.cycleCamera();
       else if (code === 'KeyF' && this.phase === 'playing') this.togglePhotoMode();
       else if (code === 'KeyT') this.cycleTimeOfDay();
+      else if (code === 'KeyN') {
+        SoundManager.unlock();
+        PalmRadio.nextStation();
+        const st = PalmRadio.getStation();
+        this.showCallout(`♪ ${st.name} · ${st.genre}`, 1.2);
+      } else if (code === 'KeyU') {
+        SoundManager.unlock();
+        PalmRadio.togglePause();
+        this.showCallout(PalmRadio.prefs.paused ? 'RADIO PAUSED' : `♪ ${PalmRadio.getStation().name}`, 1.0);
+      }
       else if (code === 'KeyG') {
         this.rainEnabled = !this.rainEnabled;
         if (this.rainLines) this.rainLines.visible = this.rainEnabled;
