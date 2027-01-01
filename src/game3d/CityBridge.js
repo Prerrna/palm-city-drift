@@ -128,12 +128,24 @@ export function constrainToBridge(state, radius = 1.85, events = {}) {
 
     const vn = state.vx * inX + state.vz * inZ;
     if (vn < 0) {
-      state.vx -= inX * vn * 1.12;
-      state.vz -= inZ * vn * 1.12;
-      state.vx *= 0.88;
-      state.vz *= 0.88;
-      if (events.onHit && Math.abs(vn) > 3.8) {
-        events.onHit(Math.min(1, Math.abs(vn) / 34));
+      // Forgiving glancing wall-glide: remove inward velocity cleanly instead of harsh pinball bounce!
+      state.vx -= inX * vn * 1.02;
+      state.vz -= inZ * vn * 1.02;
+      state.vx *= 0.94;
+      state.vz *= 0.94;
+      // Gently align car heading parallel to bridge tangent so players never get stuck grinding walls
+      if (typeof state.yaw === 'number') {
+        const fwdDot = Math.sin(state.yaw) * info.tx + Math.cos(state.yaw) * info.tz;
+        const tSign = fwdDot >= 0 ? 1 : -1;
+        const roadYaw = Math.atan2(info.tx * tSign, info.tz * tSign);
+        let diff = roadYaw - state.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        state.yaw += diff * 0.28;
+        if (typeof state.yawVel === 'number') state.yawVel *= 0.25;
+      }
+      if (events.onHit && Math.abs(vn) > 5.0) {
+        events.onHit(Math.min(1, Math.abs(vn) / 36));
       }
     }
   }

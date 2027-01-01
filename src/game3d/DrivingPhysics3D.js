@@ -89,7 +89,7 @@ export const DrivingPhysics3D = {
     const isAWD = drivetrain === 'AWD';
 
     // Car-specific baseline turn rate (AWD slightly calmer entry, RWD slightly sharper bite)
-    const handlingNorm = (stats.handling || 3.3) * (isAWD ? 0.315 : 0.34);
+    const handlingNorm = (stats.handling || 3.3) * (isAWD ? 0.355 : 0.38);
 
     const fwdX = Math.sin(state.yaw);
     const fwdZ = Math.cos(state.yaw);
@@ -123,8 +123,8 @@ export const DrivingPhysics3D = {
     const isCounterSteering = Math.sign(rawSteer) !== 0 && Math.sign(rawSteer) !== Math.sign(state.smoothSteer || 0);
 
     // Higher smoothness => gentler turn-in; release/counter-steer stays crisp & responsive
-    const turnInRate = 11.2 - smooth * 6.8;
-    const returnRate = 15.8 - smooth * 6.2;
+    const turnInRate = 12.8 - smooth * 6.2;
+    const returnRate = 17.0 - smooth * 5.8;
     const steerRate = isReleasing || isCounterSteering ? returnRate : turnInRate;
     const steerAlpha = 1 - Math.exp(-steerRate * safeDt);
     state.smoothSteer = (state.smoothSteer || 0) + (rawSteer - (state.smoothSteer || 0)) * steerAlpha;
@@ -134,7 +134,7 @@ export const DrivingPhysics3D = {
 
     // Visual front wheel steer angle
     const speedRatio = clamp(speed / Math.max(20, maxSpeedMs), 0, 1);
-    const speedCurve = 1.0 - 0.44 * Math.pow(speedRatio, 0.92); // 100% low -> ~78% mid -> ~56% high
+    const speedCurve = 1.0 - 0.34 * Math.pow(speedRatio, 0.92); // 100% low -> ~83% mid -> ~66% high (easier highway turns!)
     state.steerAngle = state.smoothSteer * (0.36 * (0.68 + 0.32 * speedCurve));
 
     // ─── 2. Progressive drift blend (smooth grip loss & recovery — zero binary snap!) ───
@@ -261,8 +261,8 @@ export const DrivingPhysics3D = {
 
     // ─── 6. Lateral tire friction, progressive drift slip & recovery ───
     const gripMult = events.gripMult || 1.0;
-    const baseGrip = (isAWD ? 10.6 : 9.8) + (stats.grip || 60) * 0.055;
-    const driftGrip = ds.driftAssist ? (isAWD ? 3.5 : 3.0) : (isAWD ? 2.8 : 2.3);
+    const baseGrip = (isAWD ? 12.0 : 11.0) + (stats.grip || 60) * 0.065;
+    const driftGrip = ds.driftAssist ? (isAWD ? 3.8 : 3.2) : (isAWD ? 2.8 : 2.3);
     const grip = (baseGrip * (1 - db) + driftGrip * db) * gripMult;
 
     // Gentle slip-driven lateral kick during active drift (never throws the car into a wild spin!)

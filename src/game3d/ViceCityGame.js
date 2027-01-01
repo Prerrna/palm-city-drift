@@ -54,10 +54,11 @@ import {
 const CAMERA_MODES = ['CHASE', 'WIDE', 'COCKPIT', 'HOOD', 'AERIAL'];
 const TIME_KEYS = ['sunset', 'night', 'day'];
 const BOSS_DEFS = [
-  { name: 'VIPER', speedMult: 1.04 },
-  { name: 'PHANTOM', speedMult: 1.07 },
-  { name: 'APEX KING', speedMult: 1.1 }
+  { name: 'VIPER', speedMult: 0.96 },
+  { name: 'PHANTOM', speedMult: 1.0 },
+  { name: 'APEX KING', speedMult: 1.04 }
 ];
+const RIVAL_DRIVER_NAMES = ['ROHAN', 'KABIR', 'ZARA', 'ARJUN', 'VIKRAM', 'MIRA', 'DEV', 'AARAV'];
 
 function normalizeAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -424,7 +425,7 @@ export class ViceCityGame {
         z: -250 - i * 10,
         yaw: 0,
         speed: 0,
-        maxSpeed: 53 + i * 2.4,
+        maxSpeed: 39 + i * 2.1,
         nextGate: 1,
         lap: 1,
         wheelSpin: 0,
@@ -530,7 +531,7 @@ export class ViceCityGame {
           r.totalProgress = 0;
           r.finished = false;
           r.isBoss = false;
-          r.label = r.def.shortName;
+          r.label = RIVAL_DRIVER_NAMES[i % RIVAL_DRIVER_NAMES.length];
           r.model.root.position.set(r.x, r.y, r.z);
           r.model.root.rotation.y = c.startYaw;
         });
@@ -877,6 +878,15 @@ export class ViceCityGame {
           </div>
         </div>
         <div class="vc-top-hud">
+          <input
+            type="text"
+            class="vc-driver-input"
+            id="input-driver-name"
+            maxlength="14"
+            placeholder="YOUR NAME"
+            aria-label="Driver name"
+            value="${String(this.playerName || '').replace(/"/g, '&quot;')}"
+          />
           <div class="vc-wallet-clean" id="menu-wallet">$${this.cash.toLocaleString()} · ★ ${this.rep.toLocaleString()}</div>
           <div class="vc-sky-tabs">
             <button class="vc-sky-tab" id="btn-tod-sunset">DUSK</button>
@@ -1380,6 +1390,27 @@ export class ViceCityGame {
     this.garageEl.querySelectorAll('[data-cat]').forEach((btn) => {
       btn.onclick = () => this.setGarageCategory(btn.dataset.cat);
     });
+    const nameInput = this.menuEl.querySelector('#input-driver-name');
+    if (nameInput) {
+      const saveName = () => {
+        const clean = nameInput.value.replace(/[^a-zA-Z0-9 _.-]/g, '').trim().slice(0, 14).toUpperCase();
+        if (clean) {
+          this.playerName = clean;
+          CrazyGamesSDK.setItem('vice_driver_name', clean);
+        }
+      };
+      nameInput.addEventListener('input', saveName);
+      nameInput.addEventListener('blur', () => {
+        saveName();
+        nameInput.value = this.playerName;
+      });
+      nameInput.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') nameInput.blur();
+      });
+      nameInput.addEventListener('keyup', (e) => e.stopPropagation());
+    }
+
     this.menuEl.querySelector('#btn-play').onclick = () => {
       if (!this.isCarOwned(this.carIndex)) {
         const car = CARS[this.carIndex];
@@ -2260,7 +2291,15 @@ export class ViceCityGame {
       const desiredYaw = Math.atan2(dx, dz);
       const err = normalizeAngle(desiredYaw - r.yaw);
       r.yaw = normalizeAngle(r.yaw + Math.max(-2.8, Math.min(2.8, err * 3.4)) * dt);
-      const targetSpd = r.maxSpeed * (Math.abs(err) > 0.45 ? 0.68 : 1.0);
+      // Fair rubber-band pacing so races stay exciting and winnable for the player!
+      const progGap = (r.totalProgress || 0) - (this.playerState?.totalProgress || 0);
+      let paceMult = 1.0;
+      if (progGap > 0.03) {
+        paceMult = Math.max(0.76, 1.0 - progGap * 1.4);
+      } else if (progGap < -0.14) {
+        paceMult = Math.min(1.08, 1.0 + Math.abs(progGap) * 0.45);
+      }
+      const targetSpd = r.maxSpeed * paceMult * (Math.abs(err) > 0.35 ? 0.62 : 1.0);
       r.speed += (targetSpd - r.speed) * Math.min(1, dt * 1.8);
       r.x += Math.sin(r.yaw) * r.speed * dt;
       r.z += Math.cos(r.yaw) * r.speed * dt;
@@ -2330,7 +2369,7 @@ export class ViceCityGame {
             r.finished = true;
             r.finishTime = this.raceElapsedMs;
             if (!this.winnerName) {
-              this.winnerName = r.def.shortName;
+              this.winnerName = r.label || r.def.shortName;
               this.showCallout(`${this.winnerName} FINISHED 1ST! 10s LEFT!`, 2.6);
               if (this.finishCountdown < 0) this.finishCountdown = 10;
             }
@@ -2688,7 +2727,7 @@ export class ViceCityGame {
       const rank = rankOf.get(it.r) || 1;
       const ahead = it.r.totalProgress >= p.totalProgress;
       const gapSec = (it.dist / approxSpd).toFixed(1);
-      const shortLabel = it.r.isBoss ? `BOSS ${this.bossDef?.name || 'RIVAL'}` : it.r.def.shortName.split(' ')[0];
+      const shortLabel = it.r.isBoss ? `BOSS ${this.bossDef?.name || 'RIVAL'}` : (it.r.label || it.r.def.shortName.split(' ')[0]);
       it.badge.textContent = `#${rank} ${shortLabel} · ${ahead ? '-' : '+'}${gapSec}s`;
       it.badge.className = `vc-rival-badge${rank === 1 ? ' leader' : ''}${it.r.isBoss ? ' boss' : ''}`;
       it.badge.style.zIndex = String(Math.max(14, 30 - Math.round(it.dist * 0.05)));
@@ -2703,10 +2742,11 @@ export class ViceCityGame {
     if (this.checkpointBeacon) this.checkpointBeacon.visible = false;
     this.hideRivalBadges();
 
-    // Build full standings list (player + AI rivals / Boss)
+    // Build full standings list (player + unique AI rivals / Boss)
+    const displayName = (this.playerName || 'YOU').trim() || 'YOU';
     const entries = [
       {
-        name: `YOU (${this.playerDef.shortName})`,
+        name: displayName,
         car: this.playerDef.shortName,
         isMe: true,
         finished: completedCourse,
