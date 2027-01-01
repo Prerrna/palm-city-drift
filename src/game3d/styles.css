@@ -2690,6 +2690,33 @@ body {
   transform: scale(0.985);
 }
 
+.vc-res-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.vc-res-reward {
+  width: 100%;
+  margin-top: 8px;
+  border: 1px solid rgba(242, 210, 130, 0.45);
+  background: rgba(242, 210, 130, 0.12);
+  color: #f5d487;
+}
+
+.vc-res-reward:hover:not(:disabled) {
+  background: rgba(242, 210, 130, 0.22);
+  border-color: rgba(242, 210, 130, 0.72);
+}
+
+.vc-res-ad-note {
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-align: center;
+  color: rgba(226, 232, 240, 0.75);
+}
+
 .vc-res-btn.primary {
   border: 1px solid rgba(255, 255, 255, 0.25);
   background: linear-gradient(180deg, #f3f6fa 0%, #d4dce8 100%);

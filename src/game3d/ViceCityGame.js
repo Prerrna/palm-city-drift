@@ -1216,6 +1216,8 @@ export class ViceCityGame {
           <button class="vc-res-btn primary" id="btn-res-again">RACE AGAIN</button>
           <button class="vc-res-btn secondary" id="btn-res-menu">GARAGE</button>
         </div>
+        <button class="vc-res-btn vc-res-reward hidden" id="btn-res-double">▶ WATCH AD · 2× CASH</button>
+        <div class="vc-res-ad-note hidden" id="res-ad-note"></div>
       </div>
     `;
     this.container.appendChild(this.resultsEl);
@@ -1256,16 +1258,71 @@ export class ViceCityGame {
     `;
     this.container.appendChild(this.helpEl);
 
-    // Race Results Modal buttons
+    // Race Results Modal buttons (with CrazyGames-compliant Midgame & Rewarded Ad hooks)
+    const setResultsBusy = (busy) => {
+      this.resultsEl.querySelectorAll('button').forEach((b) => { b.disabled = busy; });
+    };
+    const withAdAudioMute = (muted) => {
+      if (muted) {
+        this._preAdMuted = SoundManager.muted;
+        SoundManager.setMuted(true);
+      } else {
+        SoundManager.setMuted(Boolean(this._preAdMuted || CrazyGamesSDK.platformMuted));
+      }
+    };
     this.resultsEl.querySelector('#btn-res-again').onclick = () => {
-      this.resultsEl.classList.add('hidden');
-      this.mode = 'race';
-      this.startSession();
+      setResultsBusy(true);
+      CrazyGamesSDK.requestMidgameAd({
+        onMute: withAdAudioMute,
+        onDone: () => {
+          setResultsBusy(false);
+          this.resultsEl.classList.add('hidden');
+          this.mode = 'race';
+          this.startSession();
+        }
+      });
     };
     this.resultsEl.querySelector('#btn-res-menu').onclick = () => {
       this.resultsEl.classList.add('hidden');
       this.returnToMenu();
     };
+    const doubleBtn = this.resultsEl.querySelector('#btn-res-double');
+    const adNoteEl = this.resultsEl.querySelector('#res-ad-note');
+    if (doubleBtn) {
+      doubleBtn.onclick = () => {
+        if (!this._lastRacePrize || this._doubleClaimed) return;
+        setResultsBusy(true);
+        if (adNoteEl) adNoteEl.classList.add('hidden');
+        CrazyGamesSDK.requestRewardedAd({
+          onMute: withAdAudioMute,
+          onReward: () => {
+            this._doubleClaimed = true;
+            const bonus = this._lastRacePrize;
+            this.addReward(bonus, 0);
+            this.resultsEl.querySelector('#res-cash').textContent = `+$${(bonus * 2).toLocaleString()} (2×)`;
+            SoundManager.playFinish(true);
+            doubleBtn.classList.add('hidden');
+            if (adNoteEl) {
+              adNoteEl.textContent = `2× BONUS CLAIMED · +$${bonus.toLocaleString()}`;
+              adNoteEl.classList.remove('hidden');
+            }
+          },
+          onError: (err) => {
+            const code = String(err?.code || '').toLowerCase();
+            if (adNoteEl) {
+              adNoteEl.textContent = code.includes('adblock')
+                ? 'Ad unavailable (adblocker active)'
+                : 'No ad available right now';
+              adNoteEl.classList.remove('hidden');
+            }
+            if (code !== 'adcooldown') {
+              doubleBtn.classList.add('hidden');
+            }
+          },
+          onDone: () => setResultsBusy(false)
+        });
+      };
+    }
 
     // How to Play modal actions
     const closeHelp = () => {
@@ -2708,6 +2765,21 @@ export class ViceCityGame {
     if (myRank === 1) {
       this.raceWins++;
       CrazyGamesSDK.setItem('palm_race_wins', String(this.raceWins));
+      CrazyGamesSDK.happytime();
+    }
+    this._lastRacePrize = prize;
+    this._doubleClaimed = false;
+    const doubleBtn = this.resultsEl.querySelector('#btn-res-double');
+    const adNoteEl = this.resultsEl.querySelector('#res-ad-note');
+    if (adNoteEl) adNoteEl.classList.add('hidden');
+    if (doubleBtn) {
+      if (CrazyGamesSDK.isAdReady()) {
+        doubleBtn.textContent = `▶ WATCH AD · +$${prize.toLocaleString()} (2×)`;
+        doubleBtn.classList.remove('hidden');
+        doubleBtn.disabled = false;
+      } else {
+        doubleBtn.classList.add('hidden');
+      }
     }
 
     // Pink Slip car unlock reward if player beat the Boss!

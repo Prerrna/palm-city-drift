@@ -121,6 +121,102 @@ class CrazyGamesSDKWrapper {
   }
 
   /**
+   * Celebratory CrazyGames moment (confetti/highlight) on 1st-place race win.
+   */
+  happytime() {
+    try {
+      this.sdk?.game?.happytime?.();
+    } catch {
+      // Ignore
+    }
+  }
+
+  isAdReady() {
+    return Boolean(this.sdk?.ad && typeof this.sdk.ad.requestAd === 'function');
+  }
+
+  async hasAdblock() {
+    try {
+      if (this.sdk?.ad && typeof this.sdk.ad.hasAdblock === 'function') {
+        return Boolean(await this.sdk.ad.hasAdblock());
+      }
+    } catch {
+      // Ignore
+    }
+    return false;
+  }
+
+  /**
+   * Requests a CrazyGames Midgame Ad between races.
+   * Safe for Basic Launch: silently calls onDone() if ads are unavailable, disabled, or on cooldown.
+   */
+  requestMidgameAd({ onMute, onDone } = {}) {
+    if (!this.isAdReady()) {
+      onDone?.();
+      return;
+    }
+    let settled = false;
+    let started = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (started) onMute?.(false);
+      onDone?.();
+    };
+    try {
+      this.sdk.ad.requestAd('midgame', {
+        adStarted: () => {
+          started = true;
+          onMute?.(true);
+        },
+        adFinished: () => finish(),
+        adError: () => finish()
+      });
+    } catch {
+      finish();
+    }
+  }
+
+  /**
+   * Requests a CrazyGames Rewarded Ad (e.g. 2x race cash).
+   * Strictly grants reward ONLY inside adFinished; never rewards on adError or adblock.
+   */
+  requestRewardedAd({ onMute, onReward, onError, onDone } = {}) {
+    if (!this.isAdReady()) {
+      onError?.({ code: 'unavailable' });
+      onDone?.();
+      return;
+    }
+    let settled = false;
+    let started = false;
+    const cleanup = () => {
+      if (settled) return;
+      settled = true;
+      if (started) onMute?.(false);
+      onDone?.();
+    };
+    try {
+      this.sdk.ad.requestAd('rewarded', {
+        adStarted: () => {
+          started = true;
+          onMute?.(true);
+        },
+        adFinished: () => {
+          if (!settled) onReward?.();
+          cleanup();
+        },
+        adError: (err) => {
+          if (!settled) onError?.(err);
+          cleanup();
+        }
+      });
+    } catch (err) {
+      onError?.(err);
+      cleanup();
+    }
+  }
+
+  /**
    * Uses CrazyGames SDK systemInfo.device.type ('mobile' | 'tablet' | 'desktop')
    * so touchscreen laptops are never misclassified as mobile devices.
    */
