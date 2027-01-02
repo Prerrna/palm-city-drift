@@ -70,17 +70,17 @@ export function buildShowroomBay(scene) {
   deck.receiveShadow = true;
   turntable.add(deck);
 
-  // Glowing cyan outer LED turntable ring + magenta inner pulse ring
+  // Glowing electric-blue outer LED turntable ring + hot-pink inner pulse ring
   const outerLed = new THREE.Mesh(
-    new THREE.TorusGeometry(4.24, 0.045, 10, 72),
-    new THREE.MeshBasicMaterial({ color: 0x00f0ff })
+    new THREE.TorusGeometry(4.24, 0.04, 10, 72),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
   );
   outerLed.rotation.x = Math.PI / 2;
   outerLed.position.y = -0.02;
   turntable.add(outerLed);
 
   const innerLed = new THREE.Mesh(
-    new THREE.TorusGeometry(3.45, 0.022, 8, 64),
+    new THREE.TorusGeometry(3.48, 0.024, 8, 64),
     new THREE.MeshBasicMaterial({ color: 0xff2ea6 })
   );
   innerLed.rotation.x = Math.PI / 2;
@@ -114,13 +114,13 @@ export function buildShowroomBay(scene) {
   wall.position.y = 5.4;
   group.add(wall);
 
-  const ribCount = 10;
+  const ribCount = 12;
   for (let i = 0; i < ribCount; i++) {
     const a = (i / ribCount) * Math.PI * 2;
-    const isAccent = i % 2 === 0;
+    const isAccent = i % 3 === 0 ? 0xff2ea6 : i % 3 === 1 ? 0x38bdf8 : 0x9b5de5;
     const rib = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 7.6, 0.14),
-      new THREE.MeshBasicMaterial({ color: isAccent ? 0x00f0ff : 0xff2ea6 })
+      new THREE.BoxGeometry(0.11, 7.6, 0.11),
+      new THREE.MeshBasicMaterial({ color: isAccent })
     );
     rib.position.set(Math.cos(a) * 14.1, 3.6, Math.sin(a) * 14.1);
     rib.lookAt(0, 3.6, 0);
@@ -144,16 +144,18 @@ export function buildShowroomBay(scene) {
     group.add(panel);
   }
 
-  // Balanced studio 3-point automotive lighting rig inside the bay (no glare blowouts!)
-  const key = new THREE.PointLight(0xfff4e6, 14, 28, 1.5);
+  // Balanced studio 3-point automotive lighting rig inside the bay (hot-pink + electric-blue rims!)
+  const key = new THREE.PointLight(0xfff5ea, 16, 28, 1.45);
   key.position.set(5.4, 5.4, 5.8);
-  const cyanRim = new THREE.PointLight(0x3af0ff, 10, 26, 1.5);
-  cyanRim.position.set(-6.2, 3.8, -4.8);
-  const pinkRim = new THREE.PointLight(0xff3ea5, 8, 24, 1.5);
-  pinkRim.position.set(5.8, 2.8, -5.2);
-  const overhead = new THREE.PointLight(0xeef6ff, 6, 22, 1.6);
+  const blueRim = new THREE.PointLight(0x38bdf8, 13, 26, 1.45);
+  blueRim.position.set(-6.2, 3.8, -4.6);
+  const pinkRim = new THREE.PointLight(0xff2ea6, 12, 26, 1.45);
+  pinkRim.position.set(5.8, 2.9, -5.0);
+  const fill = new THREE.PointLight(0xc4b5fd, 7, 24, 1.55);
+  fill.position.set(-4.5, 2.2, 5.4);
+  const overhead = new THREE.PointLight(0xeef6ff, 6.5, 22, 1.6);
   overhead.position.set(0, 5.0, 0);
-  group.add(key, cyanRim, pinkRim, overhead);
+  group.add(key, blueRim, pinkRim, fill, overhead);
 
   return { group, turntable, outerLed, innerLed };
 }

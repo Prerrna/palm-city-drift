@@ -59,6 +59,12 @@ export const ACCESSORY_OPTIONS = {
     { id: 'pink', label: 'MAGENTA', color: 0xff33aa, price: 700 },
     { id: 'lime', label: 'TOXIC', color: 0x4dff33, price: 900 }
   ],
+  tint: [
+    { id: 'clear', label: 'FACTORY', color: null, opacity: null, price: 0 },
+    { id: 'smoke', label: 'SMOKE 35%', color: 0x1a1e28, opacity: 0.62, price: 500 },
+    { id: 'dark', label: 'DARK 15%', color: 0x0d1018, opacity: 0.82, price: 850 },
+    { id: 'limo', label: 'LIMO 5%', color: 0x05060a, opacity: 0.94, price: 1200 }
+  ],
   tune: [
     { id: 'stock', label: 'STOCK', mult: 1.0, price: 0 },
     { id: 'stage1', label: 'STAGE 1', mult: 1.12, price: 1000 },
@@ -67,11 +73,95 @@ export const ACCESSORY_OPTIONS = {
   ]
 };
 
+export const UPGRADE_CATEGORIES = [
+  {
+    id: 'engine',
+    name: 'ENGINE',
+    desc: 'Top speed & peak horsepower',
+    icon: 'flame',
+    maxLevel: 3,
+    prices: [0, 1200, 2600, 4800],
+    labels: ['STOCK', 'STREET', 'SPORT', 'RACE']
+  },
+  {
+    id: 'transmission',
+    name: 'TRANSMISSION',
+    desc: 'Acceleration & shift pull',
+    icon: 'zap',
+    maxLevel: 3,
+    prices: [0, 1000, 2200, 4200],
+    labels: ['STOCK', 'SHORT', 'SEQUENTIAL', 'GT3 SPEC']
+  },
+  {
+    id: 'brakes',
+    name: 'BRAKES',
+    desc: 'Stopping force & trail stability',
+    icon: 'disc',
+    maxLevel: 3,
+    prices: [0, 800, 1800, 3400],
+    labels: ['STOCK', 'SLOTTED', 'CARBON', 'ENDURANCE']
+  },
+  {
+    id: 'suspension',
+    name: 'SUSPENSION',
+    desc: 'Corner response & turn-in',
+    icon: 'sliders',
+    maxLevel: 3,
+    prices: [0, 900, 2000, 3800],
+    labels: ['STOCK', 'LOWERED', 'COILOVER', 'TRACK']
+  },
+  {
+    id: 'tires',
+    name: 'TIRES',
+    desc: 'Lateral grip & drift control',
+    icon: 'wind',
+    maxLevel: 3,
+    prices: [0, 950, 2100, 3900],
+    labels: ['STREET', 'SPORT', 'SEMI-SLICK', 'PRO SLICK']
+  }
+];
+
+export const DEFAULT_UPGRADES = {
+  engine: 0,
+  transmission: 0,
+  brakes: 0,
+  suspension: 0,
+  tires: 0
+};
+
+export function applyUpgradesToStats(baseStats, baseRatings, upgrades = DEFAULT_UPGRADES, tuneMult = 1.0) {
+  const u = { ...DEFAULT_UPGRADES, ...(upgrades || {}) };
+  const eng = Math.max(0, Math.min(3, Number(u.engine) || 0));
+  const trn = Math.max(0, Math.min(3, Number(u.transmission) || 0));
+  const brk = Math.max(0, Math.min(3, Number(u.brakes) || 0));
+  const sus = Math.max(0, Math.min(3, Number(u.suspension) || 0));
+  const tir = Math.max(0, Math.min(3, Number(u.tires) || 0));
+
+  const stats = {
+    ...baseStats,
+    maxSpeed: baseStats.maxSpeed * tuneMult * (1 + eng * 0.045),
+    accel: baseStats.accel * (1 + (tuneMult - 1) * 0.85) * (1 + trn * 0.055),
+    handling: baseStats.handling * (1 + sus * 0.045),
+    grip: baseStats.grip + tir * 6,
+    drift: baseStats.drift + tir * 4 + sus * 2,
+    brakeMult: 1 + brk * 0.14
+  };
+  const clamp100 = (n) => Math.max(0, Math.min(100, Math.round(n)));
+  const tuneBoost = Math.round((tuneMult - 1) * 18);
+  const ratings = {
+    speed: clamp100((baseRatings?.speed ?? 85) + eng * 2 + tuneBoost * 0.4),
+    accel: clamp100((baseRatings?.accel ?? 85) + trn * 2 + tuneBoost * 0.3),
+    drift: clamp100((baseRatings?.drift ?? 80) + tir * 3 + sus * 2),
+    grip: clamp100((baseRatings?.grip ?? 85) + tir * 2 + brk * 2 + sus * 1)
+  };
+  return { stats, ratings };
+}
+
 export const SPECIAL_PERKS = [
-  { id: 'twin_nos', name: 'TWIN NOS TANK', desc: '+45% Nitro duration & faster charge', price: 1800, icon: '⚡' },
-  { id: 'drift_pro', name: 'DRIFT PRO TIRES', desc: '+35% Drift score & cash payout', price: 1500, icon: '💨' },
-  { id: 'armor', name: 'ARMOR CHASSIS', desc: 'Minimal slowdown on crashes/bumps', price: 2200, icon: '🛡' },
-  { id: 'cash_magnet', name: 'BOUNTY BOOST', desc: '+50% Cash & REP from everything', price: 2800, icon: '💰' }
+  { id: 'twin_nos', name: 'TWIN NOS TANK', desc: '+45% Nitro duration & faster charge', price: 1800, icon: 'zap' },
+  { id: 'drift_pro', name: 'DRIFT PRO TIRES', desc: '+35% Drift score & cash payout', price: 1500, icon: 'wind' },
+  { id: 'armor', name: 'ARMOR CHASSIS', desc: 'Minimal slowdown on crashes/bumps', price: 2200, icon: 'shield' },
+  { id: 'cash_magnet', name: 'BOUNTY BOOST', desc: '+50% Cash & REP from everything', price: 2800, icon: 'dollar' }
 ];
 
 export const DEFAULT_CUSTOM = {
@@ -81,6 +171,7 @@ export const DEFAULT_CUSTOM = {
   rims: 'factory',
   underglow: 'off',
   headlights: 'white',
+  tint: 'clear',
   flames: 'blue',
   tune: 'stock'
 };
@@ -89,6 +180,7 @@ export const CARS = [
   {
     id: 'red-wing-rs',
     price: 0,
+    manufacturer: 'STUTTGART RS',
     name: 'RED WING RS',
     shortName: 'RED WING RS',
     tagline: 'Track Spec · Swan-Neck Aero',
@@ -96,22 +188,25 @@ export const CARS = [
     engine: '4.0L FLAT-6 · 518 HP',
     drivetrain: 'RWD',
     zeroTo100: '3.0s',
+    previewUrl: './ui/preview_redwing.jpg',
     primaryColor: 0xc92228,
     secondaryColor: 0x16181e,
     accentColor: 0xd9a841,
     factoryRim: 0xd9a841,
     factoryCaliper: 0xff2238,
-    glowColor: '#ff2b3a',
+    glowColor: '#ff2ea6',
     pitchMult: 1.24,
     style: 'redwing',
     supportsPaint: true,
+    supportsWindowTint: true,
     supportsSpoilerToggle: false,
     stats: { maxSpeed: 615, accel: 628, handling: 3.50, drift: 62, grip: 78, boostPower: 1.68 },
-    ratings: { speed: 98, accel: 99, drift: 84, grip: 100 }
+    ratings: { speed: 92, accel: 94, drift: 84, grip: 90 }
   },
   {
     id: 'cyber-wedge',
     price: 0,
+    manufacturer: 'PALM LABS',
     name: 'CYBER WEDGE',
     shortName: 'CYBER WEDGE',
     tagline: 'Neon Prototype · Custom Aero',
@@ -119,16 +214,18 @@ export const CARS = [
     engine: 'ELECTRIC AWD · 1,100 HP',
     drivetrain: 'AWD',
     zeroTo100: '2.3s',
+    previewUrl: './ui/preview_cyber.jpg',
     primaryColor: 0x1e222b,
     secondaryColor: 0x0a0d14,
     accentColor: 0xff2ea6,
-    glowColor: '#00f0ff',
+    glowColor: '#38bdf8',
     pitchMult: 1.38,
     style: 'cyber',
     supportsPaint: false,
+    supportsWindowTint: false,
     supportsSpoilerToggle: true,
     stats: { maxSpeed: 605, accel: 625, handling: 3.34, drift: 66, grip: 72, boostPower: 1.66 },
-    ratings: { speed: 96, accel: 99, drift: 86, grip: 92 }
+    ratings: { speed: 90, accel: 95, drift: 86, grip: 88 }
   }
 ];
 

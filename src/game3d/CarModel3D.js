@@ -391,6 +391,7 @@ export function buildCarModel3D(carDef, options = {}) {
   const rimOpt = findOpt(ACCESSORY_OPTIONS.rims, custom.rims);
   const glowOpt = findOpt(ACCESSORY_OPTIONS.underglow, custom.underglow);
   const headOpt = findOpt(ACCESSORY_OPTIONS.headlights, custom.headlights);
+  const tintOpt = findOpt(ACCESSORY_OPTIONS.tint, custom.tint);
   const flameOpt = findOpt(ACCESSORY_OPTIONS.flames, custom.flames);
 
   const style = carDef.style === 'cyber' ? 'cyber' : 'redwing';
@@ -525,6 +526,13 @@ export function buildCarModel3D(carDef, options = {}) {
               }
             } else if (mName === 'glass_clear' || mName === 'glass_tint') {
               m.envMapIntensity = 0.85;
+              if (options.isPlayer && tintOpt.color !== null) {
+                m.transparent = true;
+                m.color.setHex(tintOpt.color);
+                m.opacity = tintOpt.opacity ?? 0.78;
+                m.roughness = 0.08;
+                m.metalness = 0.45;
+              }
             } else if (mName === 'emit_red') {
               carObj.tailMat = m;
             } else if (mName === 'brake_disc') {

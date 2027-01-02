@@ -3,6 +3,9 @@ import {
   CARS,
   PAINT_SWATCHES,
   ACCESSORY_OPTIONS,
+  UPGRADE_CATEGORIES,
+  DEFAULT_UPGRADES,
+  applyUpgradesToStats,
   SPECIAL_PERKS,
   DEFAULT_CUSTOM,
   resolveCarPaint,
@@ -365,12 +368,8 @@ export class ViceCityGame {
     }
     const base = resolveCarPaint(CARS[this.carIndex], this.paintIndex);
     const tuneObj = ACCESSORY_OPTIONS.tune.find((t) => t.id === this.custom.tune) || ACCESSORY_OPTIONS.tune[0];
-    const tunedStats = {
-      ...base.stats,
-      maxSpeed: base.stats.maxSpeed * tuneObj.mult,
-      accel: base.stats.accel * (1 + (tuneObj.mult - 1) * 0.85)
-    };
-    this.playerDef = { ...base, stats: tunedStats };
+    const upgraded = applyUpgradesToStats(base.stats, base.ratings, this.owned?.upgrades, tuneObj.mult);
+    this.playerDef = { ...base, stats: upgraded.stats, ratings: upgraded.ratings };
     this.playerModel = buildCarModel3D(base, { isPlayer: true, custom: this.custom });
     const headOpt = ACCESSORY_OPTIONS.headlights.find((h) => h.id === this.custom.headlights);
     this.headlightCones = buildHeadlightCones(this.playerModel.root, headOpt?.color ?? 0xeef8ff);
@@ -802,8 +801,9 @@ export class ViceCityGame {
     const starterCars = CARS.filter((c) => !c.price).map((c) => c.id);
     const defaults = {
       cars: starterCars,
-      items: ['spoiler:stock', 'spoiler:none', 'rims:silver', 'underglow:off', 'tint:clear', 'headlights:white', 'flames:blue', 'tune:stock'],
-      perks: []
+      items: ['spoiler:stock', 'spoiler:none', 'rims:factory', 'rims:silver', 'calipers:factory', 'paintFinish:metallic', 'underglow:off', 'tint:clear', 'headlights:white', 'flames:blue', 'tune:stock'],
+      perks: [],
+      upgrades: { ...DEFAULT_UPGRADES }
     };
     try {
       const raw = CrazyGamesSDK.getItem('vice_owned_v1');
@@ -812,7 +812,8 @@ export class ViceCityGame {
       return {
         cars: [...new Set([...starterCars, ...(p.cars || [])])],
         items: [...new Set([...defaults.items, ...(p.items || [])])],
-        perks: [...new Set(p.perks || [])]
+        perks: [...new Set(p.perks || [])],
+        upgrades: { ...DEFAULT_UPGRADES, ...(p.upgrades || {}) }
       };
     } catch {
       return defaults;
@@ -879,9 +880,9 @@ export class ViceCityGame {
     CrazyGamesSDK.setItem('vice_cash', String(this.cash));
     CrazyGamesSDK.setItem('vice_rep', String(this.rep));
     const w = this.menuEl?.querySelector('#menu-wallet');
-    if (w) w.innerHTML = `<span class="vc-w-cash">$${this.cash.toLocaleString()}</span><span class="vc-w-sep"></span><span class="vc-w-rep">${this.rep.toLocaleString()} REP</span>`;
+    if (w) w.innerHTML = `<span class="vc-w-cash">$${this.cash.toLocaleString()}</span><span class="vc-w-sep"></span><span class="vc-w-rep">${ICON.star(12)} ${this.rep.toLocaleString()}</span>`;
     const gw = this.garageEl?.querySelector('#garage-wallet');
-    if (gw) gw.innerHTML = `<span class="vc-w-cash">$${this.cash.toLocaleString()}</span><span class="vc-w-sep"></span><span class="vc-w-rep">${this.rep.toLocaleString()} REP</span>`;
+    if (gw) gw.innerHTML = `<span class="vc-w-cash">$${this.cash.toLocaleString()}</span><span class="vc-w-sep"></span><span class="vc-w-rep">${ICON.star(12)} ${this.rep.toLocaleString()}</span>`;
   }
 
   cycleCamera() {
@@ -890,73 +891,111 @@ export class ViceCityGame {
   }
 
   buildUI() {
-    // 1. Showroom Menu
+    // 1. Reference-Matched AAA Showroom Menu (Left Graphite Sidebar + Profile Pill + Bottom Carousel Dock)
+    const initChar = String(this.playerName || 'P').trim().charAt(0).toUpperCase() || 'P';
     this.menuEl = document.createElement('div');
     this.menuEl.className = 'vc-menu';
     this.menuEl.innerHTML = `
-      <div class="vc-menu-top">
-        <div class="vc-brand">
-          <div class="vc-brand-title">PALM CITY DRIFT</div>
-          <div class="vc-brand-slash"></div>
-          <div class="vc-biome-bar" id="menu-biome-bar">
-            <button class="vc-biome-btn active" data-biome="0">CITY · SEA LINK</button>
-          </div>
+      <aside class="vc-sidebar" aria-label="Main navigation">
+        <div class="vc-sb-brand">
+          <span class="vc-sb-slashes"><i></i><i></i></span>
+          <div class="vc-sb-mark"><b>PALM CITY</b><em>DRIFT</em></div>
         </div>
-        <div class="vc-top-hud">
-          <input
-            type="text"
-            class="vc-driver-input"
-            id="input-driver-name"
-            maxlength="14"
-            placeholder="DRIVER NAME"
-            aria-label="Driver name"
-            value="${String(this.playerName || '').replace(/"/g, '&quot;')}"
-          />
-          <div class="vc-wallet-clean" id="menu-wallet"><span class="vc-w-cash">$${this.cash.toLocaleString()}</span><span class="vc-w-sep"></span><span class="vc-w-rep">${this.rep.toLocaleString()} REP</span></div>
-          <div class="vc-sky-tabs">
-            <button class="vc-sky-tab" id="btn-tod-sunset">DUSK</button>
-            <button class="vc-sky-tab" id="btn-tod-night">NIGHT</button>
-            <button class="vc-sky-tab" id="btn-tod-day">DAY</button>
-          </div>
-          <button class="vc-icon-sq" id="btn-help" title="Controls">${ICON.help(15)}</button>
-          <button class="vc-icon-sq" id="btn-audio" title="Toggle Audio">${this.prefs.muted ? ICON.volumeOff(15) : ICON.volumeOn(15)}</button>
+        <nav class="vc-sb-nav">
+          <button class="vc-sb-item active" id="sb-home" title="Home">${ICON.home(17)}<span>Home</span></button>
+          <button class="vc-sb-item" id="sb-missions" title="Missions">${ICON.missions(17)}<span>Missions</span></button>
+          <button class="vc-sb-item" id="sb-garage" title="Garage">${ICON.car(17)}<span>Garage</span></button>
+          <button class="vc-sb-item" id="sb-settings" title="Controls & Settings">${ICON.settings(17)}<span>Settings</span></button>
+        </nav>
+        <div class="vc-sb-foot">
+          <div class="vc-sb-skyline" aria-hidden="true"></div>
+          <div class="vc-sb-tagline">DRIVE · EXPLORE · UNLOCK</div>
         </div>
-      </div>
+      </aside>
 
-      <div class="vc-dock">
-        <div class="vc-dock-car">
-          <button class="vc-arrow" id="btn-prev-car" title="Previous car">${ICON.prev(16)}</button>
-          <div class="vc-dock-info">
-            <div class="vc-car-name" id="menu-car-name"></div>
-            <div class="vc-car-spec" id="menu-car-spec"></div>
-            <div class="vc-stats">
-              <div class="vc-stat-row"><span>SPD</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="st-spd"></div></div></div>
-              <div class="vc-stat-row"><span>ACC</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="st-acc"></div></div></div>
-              <div class="vc-stat-row"><span>DRF</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="st-drf"></div></div></div>
-              <div class="vc-stat-row"><span>GRP</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="st-grp"></div></div></div>
+      <div class="vc-main-shell">
+        <div class="vc-menu-top">
+          <div class="vc-hero-brand">
+            <div class="vc-hero-wordmark"><span>PALM CITY</span><em>DRIFT</em></div>
+            <div class="vc-hero-sub">Feel the freedom. Race without limits.</div>
+          </div>
+
+          <div class="vc-top-right-stack">
+            <div class="vc-profile-pill">
+              <div class="vc-avatar" id="menu-avatar">${initChar}</div>
+              <div class="vc-prof-meta">
+                <input
+                  type="text"
+                  class="vc-driver-input"
+                  id="input-driver-name"
+                  maxlength="14"
+                  placeholder="DRIVER NAME"
+                  aria-label="Driver name"
+                  value="${String(this.playerName || '').replace(/"/g, '&quot;')}"
+                />
+                <div class="vc-prof-lvrow">
+                  <span id="menu-lvl-pill">LV. 1</span>
+                  <div class="vc-xp-bar"><div class="vc-xp-fill" id="menu-xp-fill" style="width:12%"></div></div>
+                </div>
+              </div>
+              <span class="vc-prof-div"></span>
+              <div class="vc-wallet-clean" id="menu-wallet"><span class="vc-w-cash">$${this.cash.toLocaleString()}</span><span class="vc-w-sep"></span><span class="vc-w-rep">${ICON.star(12)} ${this.rep.toLocaleString()}</span></div>
+              <button class="vc-icon-sq" id="btn-audio" title="Toggle Audio">${this.prefs.muted ? ICON.volumeOff(15) : ICON.volumeOn(15)}</button>
+              <button class="vc-icon-sq" id="btn-help" title="Controls & Help">${ICON.settings(15)}</button>
+            </div>
+
+            <div class="vc-sky-tabs" role="group" aria-label="Time of day">
+              <button class="vc-sky-tab" id="btn-tod-day">${ICON.sun(14)}<span>DAY</span></button>
+              <button class="vc-sky-tab" id="btn-tod-night">${ICON.moon(14)}<span>NIGHT</span></button>
+              <button class="vc-sky-tab" id="btn-tod-sunset">${ICON.cloudSun(14)}<span>DUSK</span></button>
             </div>
           </div>
-          <button class="vc-arrow" id="btn-next-car" title="Next car">${ICON.next(16)}</button>
         </div>
 
-        <div class="vc-dock-mid">
-          <div class="vc-swatch-list" id="menu-swatches"></div>
-          <div class="vc-dock-actions">
-            <button class="vc-dock-btn gold" id="btn-open-missions">${ICON.flag(13)}<span>MISSIONS</span><span class="vc-lvl-pill" id="menu-lvl-pill">LV 1</span></button>
-            <button class="vc-dock-btn cyan" id="btn-all-cars">${ICON.wrench(13)}<span>GARAGE</span></button>
-          </div>
-        </div>
+        <div class="vc-dock">
+          <div class="vc-dock-upper">
+            <div class="vc-dock-car">
+              <div class="vc-car-head">
+                <div class="vc-car-badge" aria-hidden="true">${ICON.shield(18)}</div>
+                <div>
+                  <div class="vc-car-name" id="menu-car-name"></div>
+                  <div class="vc-car-spec" id="menu-car-spec"></div>
+                </div>
+              </div>
+              <div class="vc-stats">
+                <div class="vc-stat-row"><span>SPEED</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="st-spd"></div></div><b id="st-spd-v">0</b></div>
+                <div class="vc-stat-row"><span>ACCELERATION</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="st-acc"></div></div><b id="st-acc-v">0</b></div>
+                <div class="vc-stat-row"><span>DRIFT</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="st-drf"></div></div><b id="st-drf-v">0</b></div>
+                <div class="vc-stat-row"><span>GRIP</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="st-grp"></div></div><b id="st-grp-v">0</b></div>
+              </div>
+            </div>
 
-        <div class="vc-dock-launch">
-          <div class="vc-lap-wrap">
-            <div class="vc-lap-label">LAPS</div>
-            <div class="vc-lap-seg">
-              <button class="vc-seg-btn" id="btn-lap-1">1</button>
-              <button class="vc-seg-btn active" id="btn-lap-2">2</button>
-              <button class="vc-seg-btn" id="btn-lap-3">3</button>
+            <div class="vc-carousel-wrap">
+              <button class="vc-arrow" id="btn-prev-car" title="Previous car">${ICON.prev(16)}</button>
+              <div class="vc-menu-carousel" id="menu-carousel"></div>
+              <button class="vc-arrow" id="btn-next-car" title="Next car">${ICON.next(16)}</button>
             </div>
           </div>
-          <button class="vc-play-btn vc-dock-race" id="btn-play">START RACE</button>
+
+          <div class="vc-dock-lower">
+            <div class="vc-dock-colors">
+              <span class="vc-colors-lbl" id="menu-colors-lbl">COLORS:</span>
+              <div class="vc-swatch-list" id="menu-swatches"></div>
+            </div>
+
+            <div class="vc-dock-actions">
+              <div class="vc-lap-seg" aria-label="Race laps">
+                <span class="vc-lap-lbl">LAPS</span>
+                <button class="vc-seg-btn" id="btn-lap-1">1</button>
+                <button class="vc-seg-btn active" id="btn-lap-2">2</button>
+                <button class="vc-seg-btn" id="btn-lap-3">3</button>
+              </div>
+              <button class="vc-dock-btn" id="btn-open-missions">${ICON.missions(13)}<span>MISSIONS</span></button>
+              <button class="vc-dock-btn" id="btn-all-cars">${ICON.wrench(13)}<span>CUSTOMIZE</span></button>
+              <button class="vc-dock-btn" id="btn-open-upgrade">${ICON.chevUp(13)}<span>UPGRADE</span></button>
+              <button class="vc-play-btn vc-dock-race" id="btn-play"><span>START RACE</span>${ICON.next(16)}</button>
+            </div>
+          </div>
         </div>
       </div>
     `;
@@ -980,37 +1019,63 @@ export class ViceCityGame {
     this.garageEl = document.createElement('div');
     this.garageEl.className = 'vc-garage-modal hidden';
     this.garageEl.innerHTML = `
-      <div class="vc-bay-topbar">
-        <div>
-          <div class="vc-garage-eyebrow">PALM CITY STUDIO GARAGE</div>
-          <div class="vc-bay-carname" id="bay-car-name">R-34 GT</div>
-          <div class="vc-bay-spec" id="bay-car-spec">2.6L RB26 I6 · 0-100 4.1s · AWD</div>
+      <aside class="vc-sidebar" aria-label="Garage navigation">
+        <div class="vc-sb-brand">
+          <span class="vc-sb-slashes"><i></i><i></i></span>
+          <div class="vc-sb-mark"><b>PALM CITY</b><em>DRIFT</em></div>
         </div>
-        <div class="vc-top-hud">
-          <div class="vc-wallet-clean" id="garage-wallet"><span class="vc-w-cash">$3,500</span><span class="vc-w-sep"></span><span class="vc-w-rep">0 REP</span></div>
-          <button class="vc-dock-btn cyan" id="btn-close-garage">${ICON.back(13)}<span>BACK</span></button>
-          <button class="vc-play-btn vc-dock-race" id="btn-bay-race">RACE</button>
+        <nav class="vc-sb-nav">
+          <button class="vc-sb-item" id="gsb-home" title="Home">${ICON.home(17)}<span>Home</span></button>
+          <button class="vc-sb-item" id="gsb-missions" title="Missions">${ICON.missions(17)}<span>Missions</span></button>
+          <button class="vc-sb-item active-blue" id="gsb-garage" title="Garage">${ICON.car(17)}<span>Garage</span></button>
+          <button class="vc-sb-item" id="gsb-settings" title="Controls & Settings">${ICON.settings(17)}<span>Settings</span></button>
+        </nav>
+        <div class="vc-sb-foot">
+          <div class="vc-sb-skyline" aria-hidden="true"></div>
+          <div class="vc-sb-tagline">BUILD · TUNE · DOMINATE</div>
         </div>
-      </div>
+      </aside>
 
-      <div class="vc-bay-bottom">
-        <div class="vc-bay-tabs-row">
-          <div class="vc-bay-tabs" id="bay-cat-tabs">
-            <button class="vc-bay-tab active" data-cat="cars">CARS</button>
-            <button class="vc-bay-tab" data-cat="paint">PAINT</button>
-            <button class="vc-bay-tab" data-cat="wheels">WHEELS &amp; BRAKES</button>
-            <button class="vc-bay-tab" data-cat="rear">REAR &amp; GLOW</button>
-            <button class="vc-bay-tab" data-cat="front">HEADLIGHTS</button>
-            <button class="vc-bay-tab" data-cat="perf">PERFORMANCE</button>
+      <div class="vc-bay-shell">
+        <div class="vc-bay-topbar">
+          <div>
+            <div class="vc-garage-eyebrow">SHOWROOM GARAGE</div>
+            <div class="vc-bay-carname" id="bay-car-name">RED WING RS</div>
+            <div class="vc-bay-spec" id="bay-car-spec">4.0L FLAT-6 · 518 HP · RWD</div>
           </div>
-          <div style="display:flex;gap:8px;flex-shrink:0;">
+          <div class="vc-top-hud">
+            <div class="vc-profile-pill compact">
+              <div class="vc-wallet-clean" id="garage-wallet"><span class="vc-w-cash">$${this.cash.toLocaleString()}</span><span class="vc-w-sep"></span><span class="vc-w-rep">${ICON.star(12)} ${this.rep.toLocaleString()}</span></div>
+            </div>
             <button class="vc-icon-sq vc-rev-pill" id="btn-bay-rev" title="Hold to Rev Engine [SPACE]">${ICON.flame(13)}<span>REV</span></button>
-            <button class="vc-icon-sq vc-spin-pill" id="btn-bay-spin" title="Toggle Turntable Auto-Spin">⟳ SPIN</button>
+            <button class="vc-icon-sq vc-spin-pill active" id="btn-bay-spin" title="Toggle Turntable Auto-Spin">${ICON.spin(14)}</button>
+            <button class="vc-dock-btn" id="btn-close-garage">${ICON.back(13)}<span>BACK</span></button>
+            <button class="vc-play-btn vc-dock-race" id="btn-bay-race"><span>SELECT CAR</span>${ICON.next(15)}</button>
           </div>
         </div>
 
-        <div class="vc-bay-strip-wrap">
-          <div class="vc-bay-carousel" id="garage-grid"></div>
+        <div class="vc-bay-stat-float" id="bay-stat-float">
+          <div class="vc-stats">
+            <div class="vc-stat-row"><span>SPEED</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="gst-spd"></div></div><b id="gst-spd-v">0</b></div>
+            <div class="vc-stat-row"><span>ACCELERATION</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="gst-acc"></div></div><b id="gst-acc-v">0</b></div>
+            <div class="vc-stat-row"><span>DRIFT</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="gst-drf"></div></div><b id="gst-drf-v">0</b></div>
+            <div class="vc-stat-row"><span>GRIP</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="gst-grp"></div></div><b id="gst-grp-v">0</b></div>
+          </div>
+        </div>
+
+        <div class="vc-bay-bottom">
+          <div class="vc-bay-tabs-row">
+            <div class="vc-bay-tabs" id="bay-cat-tabs">
+              <button class="vc-bay-tab active" data-cat="cars">${ICON.car(13)}<span>CARS</span></button>
+              <button class="vc-bay-tab" data-cat="customize">${ICON.wrench(13)}<span>CUSTOMIZE</span></button>
+              <button class="vc-bay-tab" data-cat="upgrade">${ICON.chevUp(13)}<span>UPGRADE</span></button>
+            </div>
+            <div class="vc-bay-subtabs hidden" id="bay-subtabs"></div>
+          </div>
+
+          <div class="vc-bay-strip-wrap">
+            <div class="vc-bay-carousel" id="garage-grid"></div>
+          </div>
         </div>
       </div>
     `;
@@ -1389,7 +1454,7 @@ export class ViceCityGame {
           </div>
         </div>
         <div class="vc-help-tip">
-          <b>Auto-adapts to AZERTY / QWERTY layouts!</b> Follow the glowing <b>neon racing chevrons</b> through every portal gate (cyan = flat out, amber/red = drift!). Win races to earn <b>$ Cash &amp; REP</b>, unlock all 10 supercars, and upgrade performance. Press <b>P</b> to pause.
+          <b>Auto-adapts to AZERTY / QWERTY layouts!</b> Follow the glowing racing chevrons through every gate. Win races and master all <b>8 coastal missions</b> to earn <b>$ Cash, XP &amp; REP</b>, and upgrade Engine, Transmission, Brakes, Suspension &amp; Tires. Press <b>P</b> to pause.
         </div>
         <button class="vc-play-btn" id="btn-help-gotit" style="width:100%;font-size:17px;padding:12px 24px;">GOT IT · LET'S RACE</button>
       </div>
@@ -1499,10 +1564,38 @@ export class ViceCityGame {
     this.helpEl.querySelector('#btn-help-close').onclick = closeHelp;
     this.helpEl.querySelector('#btn-help-gotit').onclick = closeHelp;
 
+    // Sidebar actions (Home + Garage)
+    this.menuEl.querySelector('#sb-home')?.addEventListener('click', () => {
+      SoundManager.unlock();
+      SoundManager.playClick();
+    });
+    this.menuEl.querySelector('#sb-missions')?.addEventListener('click', () => {
+      SoundManager.unlock();
+      SoundManager.playClick();
+      this.openMissionSelect();
+    });
+    this.menuEl.querySelector('#sb-garage')?.addEventListener('click', () => this.openGarageModal('cars'));
+    this.menuEl.querySelector('#sb-settings')?.addEventListener('click', () => {
+      SoundManager.unlock();
+      SoundManager.playClick();
+      this.helpEl.classList.remove('hidden');
+    });
+    this.garageEl.querySelector('#gsb-home')?.addEventListener('click', () => this.closeGarageBay());
+    this.garageEl.querySelector('#gsb-missions')?.addEventListener('click', () => {
+      this.closeGarageBay();
+      this.openMissionSelect();
+    });
+    this.garageEl.querySelector('#gsb-settings')?.addEventListener('click', () => {
+      SoundManager.unlock();
+      SoundManager.playClick();
+      this.helpEl.classList.remove('hidden');
+    });
+
     // Menu actions
     this.menuEl.querySelector('#btn-prev-car').onclick = () => this.selectCar((this.carIndex - 1 + CARS.length) % CARS.length);
     this.menuEl.querySelector('#btn-next-car').onclick = () => this.selectCar((this.carIndex + 1) % CARS.length);
-    this.menuEl.querySelector('#btn-all-cars').onclick = () => this.openGarageModal('cars');
+    this.menuEl.querySelector('#btn-all-cars').onclick = () => this.openGarageModal('customize');
+    this.menuEl.querySelector('#btn-open-upgrade')?.addEventListener('click', () => this.openGarageModal('upgrade'));
     this.garageEl.querySelector('#btn-close-garage').onclick = () => this.closeGarageBay();
     this.garageEl.querySelector('#btn-bay-race').onclick = () => {
       if (!this.isCarOwned(this.carIndex)) {
@@ -1549,6 +1642,8 @@ export class ViceCityGame {
         if (clean) {
           this.playerName = clean;
           CrazyGamesSDK.setItem('vice_driver_name', clean);
+          const av = this.menuEl.querySelector('#menu-avatar');
+          if (av) av.textContent = clean.charAt(0).toUpperCase() || 'P';
         }
       };
       nameInput.addEventListener('input', saveName);
@@ -1715,10 +1810,27 @@ export class ViceCityGame {
     this.orbitPitch = this.targetOrbitPitch;
   }
 
-  setGarageCategory(cat) {
+  setGarageCategory(cat, sub) {
     SoundManager.unlock();
     SoundManager.playClick();
-    this.garageCat = cat || 'cars';
+    // Normalize legacy calls
+    let topCat = cat || 'cars';
+    if (['paint', 'wheels', 'rear', 'front', 'tint'].includes(topCat)) {
+      sub = topCat;
+      topCat = 'customize';
+    } else if (topCat === 'perf') {
+      topCat = 'upgrade';
+    }
+    this.garageCat = topCat;
+    const raw = CARS[this.carIndex];
+    if (topCat === 'customize') {
+      const availSubs = this.getCustomizeSubtabs(raw);
+      if (sub && availSubs.some((s) => s.id === sub)) {
+        this.garageSub = sub;
+      } else if (!this.garageSub || !availSubs.some((s) => s.id === this.garageSub)) {
+        this.garageSub = availSubs[0]?.id || 'wheels';
+      }
+    }
     this.garageEl.querySelectorAll('[data-cat]').forEach((b) => {
       b.classList.toggle('active', b.dataset.cat === this.garageCat);
     });
@@ -1728,18 +1840,53 @@ export class ViceCityGame {
       wheels: 'wheels',
       rear: 'rear',
       front: 'front',
-      perf: 'hero'
+      tint: 'side',
+      upgrade: 'hero'
     };
-    this.setGarageCamPreset(camFor[this.garageCat] || 'hero');
+    const camKey = topCat === 'customize' ? this.garageSub : topCat;
+    this.setGarageCamPreset(camFor[camKey] || 'hero');
     this.renderGarageStrip();
+  }
+
+  getCustomizeSubtabs(raw) {
+    const subs = [];
+    if (raw.supportsPaint !== false) subs.push({ id: 'paint', label: 'PAINT' });
+    subs.push({ id: 'wheels', label: 'WHEELS & RIMS' });
+    subs.push({ id: 'rear', label: raw.supportsSpoilerToggle ? 'SPOILER & EXHAUST' : 'EXHAUST' });
+    subs.push({ id: 'front', label: 'LIGHTING & GLOW' });
+    if (raw.supportsWindowTint) subs.push({ id: 'tint', label: 'WINDOW TINT' });
+    return subs;
   }
 
   renderGarageStrip() {
     const walletEl = this.garageEl.querySelector('#garage-wallet');
-    if (walletEl) walletEl.textContent = `$${this.cash.toLocaleString()} · ★ ${this.rep.toLocaleString()}`;
+    if (walletEl) walletEl.innerHTML = `<span class="vc-w-cash">$${this.cash.toLocaleString()}</span><span class="vc-w-sep"></span><span class="vc-w-rep">${ICON.star(12)} ${this.rep.toLocaleString()}</span>`;
     const strip = this.garageEl.querySelector('#garage-grid');
+    const subWrap = this.garageEl.querySelector('#bay-subtabs');
     if (!strip) return;
     strip.innerHTML = '';
+
+    const raw = CARS[this.carIndex];
+    const cat = this.garageCat || 'cars';
+
+    if (subWrap) {
+      if (cat === 'customize') {
+        const subs = this.getCustomizeSubtabs(raw);
+        if (!subs.some((s) => s.id === this.garageSub)) this.garageSub = subs[0]?.id || 'wheels';
+        subWrap.classList.remove('hidden');
+        subWrap.innerHTML = '';
+        subs.forEach((s) => {
+          const btn = document.createElement('button');
+          btn.className = `vc-bay-subtab ${this.garageSub === s.id ? 'active' : ''}`;
+          btn.textContent = s.label;
+          btn.onclick = () => this.setGarageCategory('customize', s.id);
+          subWrap.appendChild(btn);
+        });
+      } else {
+        subWrap.classList.add('hidden');
+        subWrap.innerHTML = '';
+      }
+    }
 
     const buyOrEquip = (key, opt) => {
       const token = `${key}:${opt.id}`;
@@ -1760,16 +1907,18 @@ export class ViceCityGame {
       strip.appendChild(lbl);
     };
 
-    const addPartCard = (title, sub, active, owned, price, swatchHex, onClick) => {
+    const addPartCard = (title, sub, active, owned, price, swatchHex, onClick, iconSvg = '') => {
       const card = document.createElement('button');
-      card.className = `vc-part-card clickable ${active ? 'active' : ''}`;
+      card.className = `vc-part-card clickable ${active ? 'active' : ''} ${!owned && price > 0 ? 'is-locked' : ''}`;
       const swatchHtml = swatchHex !== undefined
         ? `<span class="vc-part-orb" style="background:${swatchHex === null ? '#1a1e2c' : swatchHex}">${swatchHex === null ? '×' : ''}</span>`
-        : '';
+        : iconSvg
+          ? `<span class="vc-part-icon">${iconSvg}</span>`
+          : '';
       const badgeText = active ? 'EQUIPPED' : owned ? 'OWNED' : `$${price.toLocaleString()}`;
       const badgeCls = active ? 'equipped' : owned ? '' : 'locked';
       card.innerHTML = `
-        <div class="vc-part-top">${swatchHtml}<span class="vc-price-tag ${badgeCls}">${badgeText}</span></div>
+        <div class="vc-part-top">${swatchHtml}<span class="vc-price-tag ${badgeCls}">${!owned && price > 0 ? `${ICON.lock(10)} ` : ''}${badgeText}</span></div>
         <div class="vc-part-title">${title}</div>
         <div class="vc-part-sub">${sub}</div>
       `;
@@ -1777,45 +1926,29 @@ export class ViceCityGame {
       strip.appendChild(card);
     };
 
-    const cat = this.garageCat || 'cars';
-
     if (cat === 'cars') {
-      const tierFor = (c) => {
-        if (c.style === 'redwing') return 'TRACK';
-        if (c.style === 'cyber') return 'CYBER';
-        return 'CUSTOM';
-      };
-      CARS.forEach((raw, idx) => {
-        const car = resolveCarPaint(raw, idx === this.carIndex ? this.paintIndex : 0);
+      CARS.forEach((cRaw, idx) => {
+        const car = resolveCarPaint(cRaw, idx === this.carIndex ? this.paintIndex : 0);
         const isOwned = this.isCarOwned(idx);
         const isActive = idx === this.carIndex;
         const tile = document.createElement('div');
         tile.className = `vc-car-tile vc-carousel-card clickable ${isActive ? 'active' : ''}`;
-        tile.style.setProperty('--accent', car.glowColor);
-        const stage = document.createElement('div');
-        stage.className = 'vc-tile-stage';
-        const tier = document.createElement('span');
-        tier.className = 'vc-tile-tier';
-        tier.textContent = tierFor(raw);
-        stage.appendChild(tier);
-        const img = document.createElement('img');
-        img.className = 'vc-tile-photo';
-        img.alt = raw.shortName;
-        img.src = this.renderGarageThumb(car, isActive ? this.custom : DEFAULT_CUSTOM);
-        stage.appendChild(img);
-        tile.appendChild(stage);
-        const meta = document.createElement('div');
-        meta.className = 'vc-tile-meta';
-        meta.innerHTML = `
-          <div class="vc-tile-toprow">
-            <div class="vc-tile-title" style="color:${car.glowColor}">${raw.shortName}</div>
-            <div class="vc-price-tag ${isActive ? 'equipped' : isOwned ? '' : 'locked'}">
-              ${isActive ? 'EQUIPPED' : isOwned ? 'OWNED' : `$${raw.price.toLocaleString()}`}
-            </div>
+        tile.innerHTML = `
+          <div class="vc-tile-stage">
+            <img class="vc-tile-photo" alt="${cRaw.shortName}" src="${cRaw.previewUrl || './ui/preview_redwing.jpg'}" />
+            <span class="vc-tile-tier">${cRaw.manufacturer || cRaw.origin}</span>
+            ${isActive ? `<span class="vc-tile-check" aria-label="Selected">${ICON.check(11)}</span>` : ''}
           </div>
-          <div class="vc-tile-sub">${raw.engine} · ${raw.drivetrain}</div>
+          <div class="vc-tile-meta">
+            <div class="vc-tile-toprow">
+              <div class="vc-tile-title">${cRaw.shortName}</div>
+              <div class="vc-price-tag ${isActive ? 'equipped' : isOwned ? '' : 'locked'}">
+                ${isActive ? 'ACTIVE' : isOwned ? 'OWNED' : `$${cRaw.price.toLocaleString()}`}
+              </div>
+            </div>
+            <div class="vc-tile-sub">${car.engine} · ${cRaw.drivetrain}</div>
+          </div>
         `;
-        tile.appendChild(meta);
         tile.onclick = () => {
           this.selectCar(idx);
           this.renderGarageStrip();
@@ -1825,15 +1958,10 @@ export class ViceCityGame {
       return;
     }
 
-    if (cat === 'paint') {
-      const raw = CARS[this.carIndex];
-      const canPaint = raw.supportsPaint !== false;
-      if (canPaint) {
-        addSectionLabel('FINISH');
-        ACCESSORY_OPTIONS.paintFinish.forEach((opt) => {
-          const owned = !opt.price || this.owned.items.includes(`paintFinish:${opt.id}`);
-          addPartCard(opt.label, 'PBR Coat', this.custom.paintFinish === opt.id, owned, opt.price, undefined, () => buyOrEquip('paintFinish', opt));
-        });
+    if (cat === 'customize') {
+      const sub = this.garageSub || 'wheels';
+
+      if (sub === 'paint' && raw.supportsPaint !== false) {
         addSectionLabel('COLOR');
         PAINT_SWATCHES.forEach((sw, idx) => {
           const hex = `#${(sw.primary === null ? raw.primaryColor : sw.primary).toString(16).padStart(6, '0')}`;
@@ -1850,81 +1978,131 @@ export class ViceCityGame {
             this.refreshMenuUI();
           });
         });
-      } else {
-        const note = document.createElement('div');
-        note.style.cssText = 'padding:12px 16px;color:rgba(255,255,255,0.72);font-size:12px;letter-spacing:0.06em;';
-        note.textContent = 'ORIGINAL TEXTURED FINISH · RIMS, CALIPERS & SPOILER CUSTOMIZABLE';
-        strip.appendChild(note);
-      }
-      return;
-    }
-
-    if (cat === 'wheels') {
-      addSectionLabel('RIM FINISH');
-      ACCESSORY_OPTIONS.rims.forEach((opt) => {
-        const owned = !opt.price || this.owned.items.includes(`rims:${opt.id}`);
-        const hex = opt.color === null ? '#7a8494' : `#${opt.color.toString(16).padStart(6, '0')}`;
-        addPartCard(opt.label, opt.color === null ? 'Original Wheel' : 'Forged Alloy', this.custom.rims === opt.id, owned, opt.price, hex, () => buyOrEquip('rims', opt));
-      });
-      addSectionLabel('CALIPERS');
-      ACCESSORY_OPTIONS.calipers.forEach((opt) => {
-        const owned = !opt.price || this.owned.items.includes(`calipers:${opt.id}`);
-        const hex = opt.color === null ? '#7a8494' : `#${opt.color.toString(16).padStart(6, '0')}`;
-        addPartCard(opt.label, opt.color === null ? 'Original Brake' : '6-Piston Brake', this.custom.calipers === opt.id, owned, opt.price, hex, () => buyOrEquip('calipers', opt));
-      });
-      return;
-    }
-
-    if (cat === 'rear') {
-      const raw = CARS[this.carIndex];
-      if (raw.supportsSpoilerToggle) {
-        addSectionLabel('SPOILER');
-        ACCESSORY_OPTIONS.spoilers.forEach((opt) => {
-          const owned = !opt.price || this.owned.items.includes(`spoiler:${opt.id}`);
-          addPartCard(opt.label, 'Rear Wing', this.custom.spoiler === opt.id, owned, opt.price, undefined, () => buyOrEquip('spoiler', opt));
+        addSectionLabel('FINISH');
+        ACCESSORY_OPTIONS.paintFinish.forEach((opt) => {
+          const owned = !opt.price || this.owned.items.includes(`paintFinish:${opt.id}`);
+          addPartCard(opt.label, 'PBR Clearcoat', this.custom.paintFinish === opt.id, owned, opt.price, undefined, () => buyOrEquip('paintFinish', opt));
         });
+        return;
       }
-      addSectionLabel('EXHAUST FLAMES');
-      ACCESSORY_OPTIONS.flames.forEach((opt) => {
-        const owned = !opt.price || this.owned.items.includes(`flames:${opt.id}`);
-        const hex = `#${opt.color.toString(16).padStart(6, '0')}`;
-        addPartCard(opt.label, 'Nitro Pop', this.custom.flames === opt.id, owned, opt.price, hex, () => buyOrEquip('flames', opt));
-      });
-      addSectionLabel('UNDERGLOW');
-      ACCESSORY_OPTIONS.underglow.forEach((opt) => {
-        const owned = !opt.price || this.owned.items.includes(`underglow:${opt.id}`);
-        const hex = opt.color === null ? null : `#${opt.color.toString(16).padStart(6, '0')}`;
-        addPartCard(opt.label, 'Neon Kit', this.custom.underglow === opt.id, owned, opt.price, hex, () => buyOrEquip('underglow', opt));
-      });
+
+      if (sub === 'wheels') {
+        addSectionLabel('RIMS');
+        ACCESSORY_OPTIONS.rims.forEach((opt) => {
+          const owned = !opt.price || this.owned.items.includes(`rims:${opt.id}`);
+          const hex = opt.color === null ? '#7a8494' : `#${opt.color.toString(16).padStart(6, '0')}`;
+          addPartCard(opt.label, opt.color === null ? 'Factory Wheel' : 'Forged Alloy', this.custom.rims === opt.id, owned, opt.price, hex, () => buyOrEquip('rims', opt));
+        });
+        addSectionLabel('CALIPERS');
+        ACCESSORY_OPTIONS.calipers.forEach((opt) => {
+          const owned = !opt.price || this.owned.items.includes(`calipers:${opt.id}`);
+          const hex = opt.color === null ? '#7a8494' : `#${opt.color.toString(16).padStart(6, '0')}`;
+          addPartCard(opt.label, opt.color === null ? 'Factory Brake' : '6-Piston Caliper', this.custom.calipers === opt.id, owned, opt.price, hex, () => buyOrEquip('calipers', opt));
+        });
+        return;
+      }
+
+      if (sub === 'rear') {
+        if (raw.supportsSpoilerToggle) {
+          addSectionLabel('SPOILER');
+          ACCESSORY_OPTIONS.spoilers.forEach((opt) => {
+            const owned = !opt.price || this.owned.items.includes(`spoiler:${opt.id}`);
+            addPartCard(opt.label, 'Rear Aero Wing', this.custom.spoiler === opt.id, owned, opt.price, undefined, () => buyOrEquip('spoiler', opt));
+          });
+        }
+        addSectionLabel('EXHAUST FLAMES');
+        ACCESSORY_OPTIONS.flames.forEach((opt) => {
+          const owned = !opt.price || this.owned.items.includes(`flames:${opt.id}`);
+          const hex = `#${opt.color.toString(16).padStart(6, '0')}`;
+          addPartCard(opt.label, 'Nitro Backfire', this.custom.flames === opt.id, owned, opt.price, hex, () => buyOrEquip('flames', opt));
+        });
+        return;
+      }
+
+      if (sub === 'front') {
+        addSectionLabel('HEADLIGHTS');
+        ACCESSORY_OPTIONS.headlights.forEach((opt) => {
+          const owned = !opt.price || this.owned.items.includes(`headlights:${opt.id}`);
+          const hex = `#${opt.color.toString(16).padStart(6, '0')}`;
+          addPartCard(opt.label, 'Projector LED', this.custom.headlights === opt.id, owned, opt.price, hex, () => buyOrEquip('headlights', opt));
+        });
+        addSectionLabel('UNDERGLOW');
+        ACCESSORY_OPTIONS.underglow.forEach((opt) => {
+          const owned = !opt.price || this.owned.items.includes(`underglow:${opt.id}`);
+          const hex = opt.color === null ? null : `#${opt.color.toString(16).padStart(6, '0')}`;
+          addPartCard(opt.label, 'Neon Underbody', this.custom.underglow === opt.id, owned, opt.price, hex, () => buyOrEquip('underglow', opt));
+        });
+        return;
+      }
+
+      if (sub === 'tint' && raw.supportsWindowTint) {
+        addSectionLabel('WINDOW TINT');
+        ACCESSORY_OPTIONS.tint.forEach((opt) => {
+          const owned = !opt.price || this.owned.items.includes(`tint:${opt.id}`);
+          const hex = opt.color === null ? '#7ea2bf' : `#${opt.color.toString(16).padStart(6, '0')}`;
+          addPartCard(opt.label, opt.color === null ? 'Factory Glass' : 'Privacy Glass', this.custom.tint === opt.id, owned, opt.price, hex, () => buyOrEquip('tint', opt));
+        });
+        return;
+      }
       return;
     }
 
-    if (cat === 'front') {
-      addSectionLabel('LED HEADLIGHTS');
-      ACCESSORY_OPTIONS.headlights.forEach((opt) => {
-        const owned = !opt.price || this.owned.items.includes(`headlights:${opt.id}`);
-        const hex = `#${opt.color.toString(16).padStart(6, '0')}`;
-        addPartCard(opt.label, 'Projector Beam', this.custom.headlights === opt.id, owned, opt.price, hex, () => buyOrEquip('headlights', opt));
+    if (cat === 'upgrade') {
+      if (!this.owned.upgrades) this.owned.upgrades = { ...DEFAULT_UPGRADES };
+      addSectionLabel('PERFORMANCE');
+      UPGRADE_CATEGORIES.forEach((up) => {
+        const curLv = Math.max(0, Math.min(up.maxLevel, Number(this.owned.upgrades[up.id]) || 0));
+        const isMax = curLv >= up.maxLevel;
+        const nextPrice = isMax ? 0 : up.prices[curLv + 1];
+        const canAfford = this.cash >= nextPrice;
+        const card = document.createElement('button');
+        card.className = `vc-upgrade-card clickable ${isMax ? 'is-max' : canAfford ? 'can-buy' : 'is-locked'}`;
+        const pips = Array.from({ length: up.maxLevel }, (_, i) => `<i class="${i < curLv ? 'on' : ''}"></i>`).join('');
+        const iconFn = ICON[up.icon] || ICON.gauge;
+        card.innerHTML = `
+          <div class="vc-up-top">
+            <span class="vc-up-icon">${iconFn(15)}</span>
+            <span class="vc-price-tag ${isMax ? 'equipped' : canAfford ? '' : 'locked'}">${isMax ? 'MAXED' : `${!canAfford ? `${ICON.lock(10)} ` : ''}$${nextPrice.toLocaleString()}`}</span>
+          </div>
+          <div class="vc-up-title">${up.name}</div>
+          <div class="vc-up-stage">${up.labels[curLv]}${isMax ? '' : ` → ${up.labels[curLv + 1]}`}</div>
+          <div class="vc-up-desc">${up.desc}</div>
+          <div class="vc-up-pips">${pips}</div>
+        `;
+        card.onclick = () => {
+          if (isMax) {
+            this.showShopToast(`${up.name} is already MAXED!`);
+            return;
+          }
+          this.tryPurchase(nextPrice, `${up.name} ${up.labels[curLv + 1]}`, () => {
+            this.owned.upgrades[up.id] = curLv + 1;
+            this.spawnPlayerCar();
+            this.placeCarOnTurntable();
+            this.refreshGarageHeader();
+            this.renderGarageStrip();
+            this.refreshMenuUI();
+          });
+        };
+        strip.appendChild(card);
       });
-      return;
-    }
 
-    if (cat === 'perf') {
-      addSectionLabel('ENGINE TUNE');
+      addSectionLabel('ECU TUNE');
       ACCESSORY_OPTIONS.tune.forEach((opt) => {
         const owned = !opt.price || this.owned.items.includes(`tune:${opt.id}`);
-        addPartCard(opt.label, `${Math.round((opt.mult - 1) * 100)}% Top Speed`, this.custom.tune === opt.id, owned, opt.price, undefined, () => buyOrEquip('tune', opt));
+        addPartCard(opt.label, `+${Math.round((opt.mult - 1) * 100)}% Top Speed`, this.custom.tune === opt.id, owned, opt.price, undefined, () => buyOrEquip('tune', opt), ICON.gauge(14));
       });
+
       addSectionLabel('PRO PERKS');
       SPECIAL_PERKS.forEach((perk) => {
         const owned = this.hasPerk(perk.id);
-        addPartCard(`${perk.icon} ${perk.name}`, perk.desc, owned, owned, perk.price, undefined, () => {
+        const iconFn = ICON[perk.icon] || ICON.zap;
+        addPartCard(perk.name, perk.desc, owned, owned, perk.price, undefined, () => {
           if (owned) return;
           this.tryPurchase(perk.price, perk.name, () => {
             this.owned.perks.push(perk.id);
             this.renderGarageStrip();
           });
-        });
+        }, iconFn(14));
       });
     }
   }
@@ -1965,19 +2143,28 @@ export class ViceCityGame {
   refreshGarageHeader() {
     const raw = CARS[this.carIndex];
     const car = resolveCarPaint(raw, this.paintIndex);
+    const tuneObj = ACCESSORY_OPTIONS.tune.find((t) => t.id === this.custom.tune) || ACCESSORY_OPTIONS.tune[0];
+    const { ratings } = applyUpgradesToStats(raw.stats, raw.ratings, this.owned?.upgrades, tuneObj.mult);
     const nameEl = this.garageEl.querySelector('#bay-car-name');
-    if (nameEl) {
-      nameEl.textContent = car.shortName;
-      nameEl.style.color = car.glowColor;
-    }
+    if (nameEl) nameEl.textContent = car.shortName;
     const specEl = this.garageEl.querySelector('#bay-car-spec');
-    if (specEl) specEl.textContent = `${raw.engine} · 0-100 ${raw.zeroTo100} · ${raw.drivetrain}`;
+    if (specEl) specEl.textContent = `${raw.manufacturer ? `${raw.manufacturer} · ` : ''}${raw.engine} · ${raw.drivetrain} · 0–100 ${raw.zeroTo100}`;
     const raceBtn = this.garageEl.querySelector('#btn-bay-race');
     if (raceBtn) {
-      raceBtn.textContent = this.isCarOwned(this.carIndex)
-        ? 'RACE THIS CAR'
-        : `BUY $${raw.price.toLocaleString()}`;
+      raceBtn.innerHTML = this.isCarOwned(this.carIndex)
+        ? `<span>SELECT &amp; RACE</span>${ICON.next(15)}`
+        : `<span>BUY $${raw.price.toLocaleString()}</span>${ICON.next(15)}`;
     }
+    const setBar = (id, val) => {
+      const f = this.garageEl.querySelector(`#gst-${id}`);
+      const t = this.garageEl.querySelector(`#gst-${id}-v`);
+      if (f) f.style.width = `${val}%`;
+      if (t) t.textContent = String(val);
+    };
+    setBar('spd', ratings.speed);
+    setBar('acc', ratings.accel);
+    setBar('drf', ratings.drift);
+    setBar('grp', ratings.grip);
   }
 
   renderGarageThumb(carDef, customCfg) {
@@ -2062,19 +2249,50 @@ export class ViceCityGame {
   refreshMenuUI() {
     const raw = CARS[this.carIndex];
     const car = resolveCarPaint(raw, this.paintIndex);
+    const tuneObj = ACCESSORY_OPTIONS.tune.find((t) => t.id === this.custom.tune) || ACCESSORY_OPTIONS.tune[0];
+    const { ratings } = applyUpgradesToStats(raw.stats, raw.ratings, this.owned?.upgrades, tuneObj.mult);
     this.menuEl.querySelector('#menu-car-name').textContent = car.shortName;
-    this.menuEl.querySelector('#menu-car-name').style.color = car.glowColor;
-    this.menuEl.querySelector('#menu-car-spec').textContent = `${car.engine}  ·  0-100 ${car.zeroTo100}  ·  ${car.drivetrain}`;
-    this.menuEl.querySelector('#st-spd').style.width = `${car.ratings.speed}%`;
-    this.menuEl.querySelector('#st-acc').style.width = `${car.ratings.accel}%`;
-    this.menuEl.querySelector('#st-drf').style.width = `${car.ratings.drift}%`;
-    this.menuEl.querySelector('#st-grp').style.width = `${car.ratings.grip}%`;
+    this.menuEl.querySelector('#menu-car-spec').textContent = `${car.engine} · ${car.drivetrain}`;
+    const setBar = (id, val) => {
+      const f = this.menuEl.querySelector(`#st-${id}`);
+      const t = this.menuEl.querySelector(`#st-${id}-v`);
+      if (f) f.style.width = `${val}%`;
+      if (t) t.textContent = String(val);
+    };
+    setBar('spd', ratings.speed);
+    setBar('acc', ratings.accel);
+    setBar('drf', ratings.drift);
+    setBar('grp', ratings.grip);
+
+    // Populate horizontal vehicle carousel with real Blender studio renders
+    const mCar = this.menuEl.querySelector('#menu-carousel');
+    if (mCar) {
+      mCar.innerHTML = '';
+      CARS.forEach((cRaw, idx) => {
+        const isActive = idx === this.carIndex;
+        const card = document.createElement('button');
+        card.className = `vc-mc-card ${isActive ? 'active' : ''}`;
+        card.type = 'button';
+        card.title = `${cRaw.shortName} · ${cRaw.engine}`;
+        card.innerHTML = `
+          <img src="${cRaw.previewUrl || './ui/preview_redwing.jpg'}" alt="${cRaw.shortName}" />
+          ${isActive ? `<span class="vc-tile-check" aria-label="Selected">${ICON.check(11)}</span>` : ''}
+          <span class="vc-mc-name">${cRaw.shortName}</span>
+        `;
+        card.onclick = () => this.selectCar(idx);
+        mCar.appendChild(card);
+      });
+    }
 
     const swWrap = this.menuEl.querySelector('#menu-swatches');
+    const cLbl = this.menuEl.querySelector('#menu-colors-lbl');
     const canPaint = raw.supportsPaint !== false;
     if (swWrap) {
       swWrap.classList.toggle('hidden', !canPaint);
       swWrap.style.display = canPaint ? '' : 'none';
+    }
+    if (cLbl) {
+      cLbl.textContent = canPaint ? 'COLORS:' : 'FACTORY LIVERY';
     }
     const swatches = this.menuEl.querySelectorAll('.vc-swatch');
     swatches.forEach((el, idx) => {
@@ -2085,11 +2303,15 @@ export class ViceCityGame {
     });
 
     const walletEl = this.menuEl.querySelector('#menu-wallet');
-    if (walletEl) walletEl.innerHTML = `<span class="vc-w-cash">$${this.cash.toLocaleString()}</span><span class="vc-w-sep"></span><span class="vc-w-rep">${this.rep.toLocaleString()} REP</span>`;
+    if (walletEl) walletEl.innerHTML = `<span class="vc-w-cash">$${this.cash.toLocaleString()}</span><span class="vc-w-sep"></span><span class="vc-w-rep">${ICON.star(12)} ${this.rep.toLocaleString()}</span>`;
     const lvlInfo = getPlayerLevelInfo(this.missionProgress?.xp || 0);
     const lvlPill = this.menuEl.querySelector('#menu-lvl-pill');
     if (lvlPill) {
-      lvlPill.textContent = `LV ${lvlInfo.level} · ${this.missionProgress?.totalCleared || 0}/${MISSIONS.length}`;
+      lvlPill.textContent = `LV. ${lvlInfo.level}`;
+    }
+    const xpFill = this.menuEl.querySelector('#menu-xp-fill');
+    if (xpFill) {
+      xpFill.style.width = `${Math.max(8, lvlInfo.pct)}%`;
     }
 
     this.menuEl.querySelector('#btn-lap-1').classList.toggle('active', this.raceTotalLaps === 1);
@@ -2100,11 +2322,11 @@ export class ViceCityGame {
     const ownedCar = this.isCarOwned(this.carIndex);
     const bossReady = ownedCar && this.isBossReady();
     const playBtn = this.menuEl.querySelector('#btn-play');
-    playBtn.textContent = !ownedCar
-      ? `BUY $${raw.price.toLocaleString()}`
+    playBtn.innerHTML = !ownedCar
+      ? `<span>BUY $${raw.price.toLocaleString()}</span>${ICON.next(16)}`
       : bossReady
-        ? 'BOSS DUEL · PINK SLIP'
-        : 'START RACE';
+        ? `<span>BOSS DUEL</span>${ICON.next(16)}`
+        : `<span>START RACE</span>${ICON.next(16)}`;
     playBtn.classList.toggle('boss-mode', bossReady);
     const dockEl = this.menuEl.querySelector('.vc-dock');
     if (dockEl) dockEl.style.setProperty('--car-accent', car.glowColor);

@@ -85,6 +85,7 @@ export const DrivingPhysics3D = {
 
     const maxSpeedMs = (stats.maxSpeed || 560) * 0.145;
     const accelMs = (stats.accel || 560) * 0.044;
+    const brakeMult = stats.brakeMult || 1.0;
     const drivetrain = events.drivetrain || stats.drivetrain || 'RWD';
     const isAWD = drivetrain === 'AWD';
 
@@ -209,10 +210,10 @@ export const DrivingPhysics3D = {
 
     if (isTouchBrake) {
       if (forwardSpeed > 1.8) {
-        forwardSpeed -= accelMs * (1.8 + 0.65 * state.smoothBrake) * safeDt;
+        forwardSpeed -= accelMs * brakeMult * (1.8 + 0.65 * state.smoothBrake) * safeDt;
         state.reverseHoldTimer = 0;
       } else if (forwardSpeed < -1.8) {
-        forwardSpeed += accelMs * (1.6 + 0.5 * state.smoothBrake) * safeDt;
+        forwardSpeed += accelMs * brakeMult * (1.6 + 0.5 * state.smoothBrake) * safeDt;
         state.reverseHoldTimer = 0;
       } else {
         forwardSpeed *= Math.pow(0.08, safeDt);
@@ -225,7 +226,7 @@ export const DrivingPhysics3D = {
     } else if (reverseHold) {
       state.reverseHoldTimer = 0;
       if (forwardSpeed > 1.8) {
-        forwardSpeed -= accelMs * (1.8 + 0.65 * state.smoothBrake) * safeDt;
+        forwardSpeed -= accelMs * brakeMult * (1.8 + 0.65 * state.smoothBrake) * safeDt;
       } else {
         state.gearMode = 'R';
         forwardSpeed -= accelMs * 0.88 * safeDt;
@@ -237,14 +238,14 @@ export const DrivingPhysics3D = {
         if (state.gearMode === 'R' && !input.autoForwardFromReverse) {
           forwardSpeed -= accelMs * 0.88 * Math.max(0.35, state.smoothThrottle) * safeDt;
         } else if (state.gearMode === 'R' && forwardSpeed < -1.6) {
-          forwardSpeed += accelMs * 2.4 * safeDt;
+          forwardSpeed += accelMs * 2.4 * brakeMult * safeDt;
         } else {
           state.gearMode = 'D';
           forwardSpeed += accelMs * effThrottle * safeDt;
         }
       } else if (rawThrottle < 0) {
         if (forwardSpeed > 1.8) {
-          forwardSpeed -= accelMs * 2.2 * safeDt;
+          forwardSpeed -= accelMs * 2.2 * brakeMult * safeDt;
         } else {
           state.gearMode = 'R';
           forwardSpeed -= accelMs * 0.86 * safeDt;
