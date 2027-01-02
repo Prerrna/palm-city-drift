@@ -188,3 +188,130 @@ export function computeEscapeReward(heatLevel = 1, unitsEvaded = 1) {
     heatLevel: cfg.level
   };
 }
+
+/**
+ * Solid 2-sphere capsule rigid-body collision between player vehicle and police cruiser.
+ * Covers full ~5.2m × 2.4m chassis orientation so cars NEVER pass through like ghosts,
+ * resolves overlap immediately, and applies real momentum impulse & deflection.
+ */
+export function resolvePlayerCopCollision(player, cop, opts = {}) {
+  const halfLen = opts.halfLen ?? 1.42;
+  const radius = opts.radius ?? 1.24;
+  const minDist = radius * 2;
+  const restitution = opts.restitution ?? 0.30;
+  const vertClear = opts.vertClear ?? 3.4;
+
+  const dy = Math.abs((player.y || 0) - (cop.y || 0));
+  if (dy > vertClear) return { hit: false };
+
+  const pfx = Math.sin(player.yaw || 0);
+  const pfz = Math.cos(player.yaw || 0);
+  const cfx = Math.sin(cop.yaw || 0);
+  const cfz = Math.cos(cop.yaw || 0);
+
+  const pSpheres = [
+    { x: player.x + pfx * halfLen, z: player.z + pfz * halfLen },
+    { x: player.x - pfx * halfLen, z: player.z - pfz * halfLen }
+  ];
+  const cSpheres = [
+    { x: cop.x + cfx * halfLen, z: cop.z + cfz * halfLen },
+    { x: cop.x - cfx * halfLen, z: cop.z - cfz * halfLen }
+  ];
+
+  let maxPen = 0;
+  let bestNx = 0;
+  let bestNz = 1;
+  let bestCx = (player.x + cop.x) * 0.5;
+  let bestCz = (player.z + cop.z) * 0.5;
+
+  for (const ps of pSpheres) {
+    for (const cs of cSpheres) {
+      const dx = ps.x - cs.x;
+      const dz = ps.z - cs.z;
+      const d = Math.hypot(dx, dz);
+      if (d < minDist) {
+        const pen = minDist - d;
+        if (pen > maxPen) {
+          maxPen = pen;
+          if (d > 0.0001) {
+            bestNx = dx / d;
+            bestNz = dz / d;
+          } else {
+            const cdx = player.x - cop.x;
+            const cdz = player.z - cop.z;
+            const cd = Math.hypot(cdx, cdz) || 1;
+            bestNx = cdx / cd;
+            bestNz = cdz / cd;
+          }
+          bestCx = (ps.x + cs.x) * 0.5;
+          bestCz = (ps.z + cs.z) * 0.5;
+        }
+      }
+    }
+  }
+
+  if (maxPen <= 0) return { hit: false };
+
+  // Hard positional separation so neither chassis can overlap or tunnel through
+  const playerShare = 0.48;
+  const copShare = 0.52;
+  player.x += bestNx * maxPen * playerShare;
+  player.z += bestNz * maxPen * playerShare;
+  cop.x -= bestNx * maxPen * copShare;
+  cop.z -= bestNz * maxPen * copShare;
+
+  // Relative-velocity impulse along contact normal
+  const pvx = Number.isFinite(player.vx) ? player.vx : Math.sin(player.yaw || 0) * (player.speed || 0);
+  const pvz = Number.isFinite(player.vz) ? player.vz : Math.cos(player.yaw || 0) * (player.speed || 0);
+  const cvx = Math.sin(cop.yaw || 0) * (cop.speed || 0);
+  const cvz = Math.cos(cop.yaw || 0) * (cop.speed || 0);
+
+  const rvx = pvx - cvx;
+  const rvz = pvz - cvz;
+  const relNormal = rvx * bestNx + rvz * bestNz;
+  const impactSpeed = Math.max(Math.abs(relNormal), Math.hypot(rvx, rvz) * 0.35);
+
+  if (relNormal < 0) {
+    const j = -(1 + restitution) * relNormal;
+    player.vx = pvx + bestNx * j * 0.58;
+    player.vz = pvz + bestNz * j * 0.58;
+
+    // Slight tangential friction & chassis yaw kick so impacts feel weighty and real
+    const tx = -bestNz;
+    const tz = bestNx;
+    const relTan = rvx * tx + rvz * tz;
+    player.vx -= tx * relTan * 0.08;
+    player.vz -= tz * relTan * 0.08;
+
+    const newSpd = Math.hypot(player.vx, player.vz);
+    if (Number.isFinite(player.speed)) {
+      const sign = player.speed < -0.5 ? -1 : 1;
+      player.speed = sign * newSpd;
+    }
+
+    // Apply reciprocal knockback impulse to the police car
+    const newCvx = cvx - bestNx * j * 0.42;
+    const newCvz = cvz - bestNz * j * 0.42;
+    cop.speed = Math.max(0, Math.min(68, Math.hypot(newCvx, newCvz) * 0.78));
+    const headDot = newCvx * cfx + newCvz * cfz;
+    if (headDot < -2) cop.speed *= 0.4;
+    if (Number.isFinite(cop.yaw)) {
+      const lateralKick = (bestNx * cfz - bestNz * cfx) * Math.min(0.28, impactSpeed * 0.009);
+      cop.yaw += lateralKick;
+    }
+  } else {
+    // Even if moving nearly parallel, gently separate velocities to stop sticky ghosting
+    player.vx = pvx + bestNx * 1.4;
+    player.vz = pvz + bestNz * 1.4;
+  }
+
+  return {
+    hit: true,
+    impactSpeed,
+    contactX: bestCx,
+    contactZ: bestCz,
+    nx: bestNx,
+    nz: bestNz,
+    penetration: maxPen
+  };
+}

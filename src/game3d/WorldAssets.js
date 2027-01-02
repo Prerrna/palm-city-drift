@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { sampleBridgeStation, isNearRoadCorridor } from './CityBridge.js';
+import { captureRigBindPose, applyRelaxedStandPose } from './RealisticPedestrians.js';
 
 /**
  * Reusable Asset Expansion Registry for PALM CITY DRIFT.
@@ -97,7 +98,7 @@ function findMixamoBones(root) {
   const bones = {};
   root.traverse((child) => {
     if (!child.isBone) return;
-    const n = child.name.replace(/^mixamorig[:_]?/i, '');
+    const n = child.name.replace(/^mixamorig\d*[:_]?/i, '');
     if (/^(Spine|Spine1|Neck|Head|LeftArm|RightArm|LeftForeArm|RightForeArm|Hips)$/i.test(n)) {
       bones[n] = child;
     }
@@ -105,12 +106,10 @@ function findMixamoBones(root) {
   return bones;
 }
 
-function poseHumanRelaxed(bones) {
-  // Lower Mixamo T-pose arms down cleanly to relaxed standing sides
-  if (bones.LeftArm) bones.LeftArm.rotation.z = -1.18;
-  if (bones.RightArm) bones.RightArm.rotation.z = 1.18;
-  if (bones.LeftForeArm) bones.LeftForeArm.rotation.z = -0.14;
-  if (bones.RightForeArm) bones.RightForeArm.rotation.z = 0.14;
+function poseHumanRelaxed(wrap, bones) {
+  const poseState = captureRigBindPose(wrap, bones);
+  applyRelaxedStandPose(poseState);
+  return poseState;
 }
 
 /**
@@ -237,8 +236,8 @@ export function createWorldAssetManager(scene, showroomPos, opts = {}) {
           group.add(wrap);
 
           const bones = findMixamoBones(clone);
-          poseHumanRelaxed(bones);
-          animatedChars.push({ wrap, bones, phase, baseY: showroomPos.y });
+          const poseState = poseHumanRelaxed(wrap, bones);
+          animatedChars.push({ wrap, bones, poseState, phase, baseY: showroomPos.y });
           status[key] = true;
         });
       };
@@ -279,15 +278,17 @@ export function createWorldAssetManager(scene, showroomPos, opts = {}) {
       for (const ch of animatedChars) {
         ch.wrap.visible = inGarage;
         if (!inGarage) continue;
-        const b = ch.bones;
+        // Keep exact relaxed arms-down bind pose (zero T-pose!) with subtle breathing & head turn
+        applyRelaxedStandPose(ch.poseState);
         const p = tSec * 1.35 + ch.phase;
-        if (b.Spine) b.Spine.rotation.x = Math.sin(p) * 0.025;
-        if (b.Head) {
-          b.Head.rotation.y = Math.sin(tSec * 0.55 + ch.phase) * 0.14;
-          b.Head.rotation.x = Math.sin(tSec * 0.8 + ch.phase) * 0.04;
+        if (ch.poseState?.Spine) {
+          ch.poseState.Spine.bone.quaternion.copy(ch.poseState.Spine.restQ);
+          ch.poseState.Spine.bone.rotateX(Math.sin(p) * 0.022);
         }
-        if (b.LeftArm) b.LeftArm.rotation.z = -1.18 + Math.sin(p) * 0.03;
-        if (b.RightArm) b.RightArm.rotation.z = 1.18 - Math.sin(p) * 0.03;
+        if (ch.poseState?.Head) {
+          ch.poseState.Head.bone.quaternion.copy(ch.poseState.Head.restQ);
+          ch.poseState.Head.bone.rotateY(Math.sin(tSec * 0.55 + ch.phase) * 0.14);
+        }
       }
 
       // Cycle glowing traffic signal light every 3.5 seconds (Green -> Amber -> Red)

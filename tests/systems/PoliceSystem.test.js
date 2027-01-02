@@ -10,7 +10,8 @@ import {
   clampHealth,
   computePoliceDamage,
   getDamageHandlingFactor,
-  computeEscapeReward
+  computeEscapeReward,
+  resolvePlayerCopCollision
 } from '../../src/game3d/PoliceSystem.js';
 
 describe('Advanced Police Heat & Pursuit System', () => {
@@ -83,5 +84,24 @@ describe('Advanced Police Heat & Pursuit System', () => {
     expect(Number.isFinite(sFloat.z)).toBe(true);
     expect(sNeg).toBeDefined();
     expect(Number.isFinite(sNeg.x)).toBe(true);
+  });
+
+  it('resolvePlayerCopCollision blocks ghosting, separates chassis, and transfers impulse', () => {
+    // Non-overlapping cruisers return hit: false
+    const clear = resolvePlayerCopCollision(
+      { x: 0, y: 0, z: 0, vx: 0, vz: 30, speed: 30, yaw: 0 },
+      { x: 10, y: 0, z: 0, speed: 15, yaw: 0 }
+    );
+    expect(clear.hit).toBe(false);
+
+    // Head-on rear-end ram separates both cars and reduces closing speed
+    const player = { x: 0, y: 0, z: -3.2, vx: 0, vz: 45, speed: 45, yaw: 0 };
+    const cop = { x: 0, y: 0, z: 0, speed: 12, yaw: 0 };
+    const hit = resolvePlayerCopCollision(player, cop);
+    expect(hit.hit).toBe(true);
+    expect(hit.impactSpeed).toBeGreaterThan(20);
+    expect(cop.z - player.z).toBeGreaterThan(3.2);
+    expect(player.vz).toBeLessThan(45);
+    expect(cop.speed).toBeGreaterThan(12);
   });
 });

@@ -59,7 +59,8 @@ import {
   clampHealth,
   computePoliceDamage,
   getDamageHandlingFactor,
-  computeEscapeReward
+  computeEscapeReward,
+  resolvePlayerCopCollision
 } from './PoliceSystem.js';
 import {
   CAR_FILTER_CATEGORIES,
@@ -5263,35 +5264,63 @@ export class ViceCityGame {
             }
           }
 
-          // Solid ram collision with player + fair bounded damage!
-          const ndx = p.x - c.x;
-          const ndz = p.z - c.z;
-          const ndist = Math.hypot(ndx, ndz);
+          // Solid rigid-body collision with BOTH patrolling & chasing police cruisers (zero ghosting!)
+          const ndist = Math.hypot(p.x - c.x, p.z - c.z);
           if (ndist < closestCop) closestCop = ndist;
-          if (this.phase === 'playing' && ndist < 3.9 && Math.abs((p.y || 0) - (c.y || 0)) < 3.5) {
-            const nx = ndx / (ndist || 0.001);
-            const nz = ndz / (ndist || 0.001);
-            const push = (3.9 - ndist) * 0.55;
-            p.x += nx * push;
-            p.z += nz * push;
-            c.x -= nx * push;
-            c.z -= nz * push;
-            p.vx += nx * (7 + this.heatLevel * 1.4);
-            p.vz += nz * (7 + this.heatLevel * 1.4);
-            c.speed *= 0.72;
-            if (this.copHitCooldown <= 0) {
-              this.copHitCooldown = 0.85;
-              const impact = Math.max(10, Math.abs(p.speed - c.speed) + c.speed * 0.45);
-              const dmg = computePoliceDamage(impact, this.heatLevel, this.hasPerk('armor'));
-              this.applyPlayerDamage(dmg, 'COP RAM');
-              this.missionCollisions++;
-              this.suspicion += 32;
-              this.shake = Math.max(this.shake, 0.55);
-              SoundManager.playBump(0.82);
-              this.driftSparks?.emitSparks((p.x + c.x) * 0.5, (p.z + c.z) * 0.5, nx, nz, 16, (p.y || 0) + 0.55);
+          if (this.phase === 'playing') {
+            const col = resolvePlayerCopCollision(p, c, { halfLen: 1.42, radius: 1.24, restitution: 0.30 });
+            if (col.hit) {
+              constrainToBridge(p, 2.0);
+              const cClamp = { x: c.x, z: c.z, vx: 0, vz: 0, yaw: c.yaw };
+              constrainToBridge(cClamp, 2.0);
+              c.x = cClamp.x;
+              c.z = cClamp.z;
+              c.y = sampleBridgeHeight(c.x, c.z).y;
+              if (!c.chasing) {
+                this.suspicion = Math.max(this.suspicion + 115, 115);
+                this.triggerPursuit(Math.max(1, this.heatLevel), 'POLICE COLLISION');
+                c.chasing = true;
+                c._bridgeInit = true;
+              }
+              if (this.copHitCooldown <= 0) {
+                this.copHitCooldown = 0.65;
+                const dmg = computePoliceDamage(Math.max(10, col.impactSpeed), Math.max(1, this.heatLevel), this.hasPerk('armor'));
+                this.applyPlayerDamage(dmg, 'COP COLLISION');
+                this.missionCollisions++;
+                this.suspicion += 34;
+                this.shake = Math.max(this.shake, Math.min(0.85, 0.35 + col.impactSpeed * 0.015));
+                SoundManager.playBump(Math.min(1.0, 0.55 + col.impactSpeed * 0.015));
+                this.driftSparks?.emitSparks(col.contactX, col.contactZ, col.nx, col.nz, 18, (p.y || 0) + 0.55);
+              }
             }
           }
           c.y = sampleBridgeHeight(c.x, c.z).y;
+        }
+
+        // Solid collision check when hitting a patrolling cruiser (BEFORE switching to chase!)
+        if (!c.chasing && this.phase === 'playing') {
+          const pCol = resolvePlayerCopCollision(p, c, { halfLen: 1.42, radius: 1.24, restitution: 0.30 });
+          if (pCol.hit) {
+            constrainToBridge(p, 2.0);
+            const cClamp = { x: c.x, z: c.z, vx: 0, vz: 0, yaw: c.yaw };
+            constrainToBridge(cClamp, 2.0);
+            c.x = cClamp.x;
+            c.z = cClamp.z;
+            c.y = sampleBridgeHeight(c.x, c.z).y;
+            this.suspicion = Math.max(this.suspicion + 115, 115);
+            this.triggerPursuit(Math.max(1, this.heatLevel), 'POLICE COLLISION');
+            c.chasing = true;
+            c._bridgeInit = true;
+            if (this.copHitCooldown <= 0) {
+              this.copHitCooldown = 0.65;
+              const dmg = computePoliceDamage(Math.max(10, pCol.impactSpeed), Math.max(1, this.heatLevel), this.hasPerk('armor'));
+              this.applyPlayerDamage(dmg, 'COP COLLISION');
+              this.missionCollisions++;
+              this.shake = Math.max(this.shake, Math.min(0.85, 0.35 + pCol.impactSpeed * 0.015));
+              SoundManager.playBump(Math.min(1.0, 0.55 + pCol.impactSpeed * 0.015));
+              this.driftSparks?.emitSparks(pCol.contactX, pCol.contactZ, pCol.nx, pCol.nz, 18, (p.y || 0) + 0.55);
+            }
+          }
         }
 
         // Cop-vs-Cop safe separation
@@ -5366,27 +5395,31 @@ export class ViceCityGame {
           c.x = cState.x;
           c.z = cState.z;
           if (hitWall) c.speed *= 0.62;
-
-          const ndist = Math.hypot(p.x - c.x, p.z - c.z);
-          if (ndist < 3.9 && this.copHitCooldown <= 0) {
-            this.copHitCooldown = 0.85;
-            const nx = (p.x - c.x) / (ndist || 0.001);
-            const nz = (p.z - c.z) / (ndist || 0.001);
-            p.x += nx * (3.9 - ndist) * 0.55;
-            p.z += nz * (3.9 - ndist) * 0.55;
-            p.vx += nx * 10;
-            p.vz += nz * 10;
-            c.speed *= 0.72;
-            const dmg = computePoliceDamage(c.speed, this.heatLevel, this.hasPerk('armor'));
-            this.applyPlayerDamage(dmg, 'COP RAM');
-            this.shake = Math.max(this.shake, 0.65);
-            SoundManager.playBump(0.85);
-            this.driftSparks?.emitSparks((p.x + c.x) * 0.5, (p.z + c.z) * 0.5, nx, nz, 16);
-          }
         } else {
           c.z += Math.cos(c.yaw) * 14 * dtSafe;
           if (c.z > 390) c.yaw = Math.PI;
           if (c.z < -390) c.yaw = 0;
+        }
+
+        if (this.phase === 'playing') {
+          const fCol = resolvePlayerCopCollision(p, c, { halfLen: 1.42, radius: 1.24, restitution: 0.30 });
+          if (fCol.hit) {
+            if (!c.chasing) {
+              this.suspicion = Math.max(this.suspicion + 115, 115);
+              this.triggerPursuit(Math.max(1, this.heatLevel), 'POLICE COLLISION');
+              c.chasing = true;
+            }
+            if (this.copHitCooldown <= 0) {
+              this.copHitCooldown = 0.65;
+              const dmg = computePoliceDamage(Math.max(10, fCol.impactSpeed), Math.max(1, this.heatLevel), this.hasPerk('armor'));
+              this.applyPlayerDamage(dmg, 'COP COLLISION');
+              this.missionCollisions++;
+              this.suspicion += 34;
+              this.shake = Math.max(this.shake, Math.min(0.85, 0.35 + fCol.impactSpeed * 0.015));
+              SoundManager.playBump(Math.min(1.0, 0.55 + fCol.impactSpeed * 0.015));
+              this.driftSparks?.emitSparks(fCol.contactX, fCol.contactZ, fCol.nx, fCol.nz, 18, 0.55);
+            }
+          }
         }
         c.wheelSpin += (c.speed / 0.38) * dtSafe;
         c.model.root.position.set(c.x, 0, c.z);
@@ -5830,7 +5863,22 @@ export class ViceCityGame {
             if (this.hasPerk('twin_nos')) p.boostTimer *= 1.45;
             SoundManager.playBoost();
             this.shake = Math.max(this.shake, 0.35);
-            this.showCallout('NITRO!', 0.9);
+            // Firing Nitro attracts immediate police pursuit (and escalates active Heat!)
+            if (this.phase === 'playing') {
+              if (this.heatLevel === 0) {
+                this.suspicion = Math.max(this.suspicion, 115);
+                this.triggerPursuit(1, 'NITRO DETECTED — POLICE INBOUND');
+              } else {
+                this.suspicion += 48;
+                const nextH = evaluateHeatFromSuspicion(this.suspicion + this.chaseElapsed * 14);
+                if (nextH > this.heatLevel && this.heatLevel < 5) {
+                  this.triggerPursuit(nextH, 'RECKLESS NITRO');
+                }
+                this.showCallout('NITRO!', 0.9);
+              }
+            } else {
+              this.showCallout('NITRO!', 0.9);
+            }
           },
           onHit: (intensity) => {
             if (intensity > 0.25 && this.missionCollisionCooldown <= 0) {

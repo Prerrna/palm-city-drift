@@ -6,88 +6,11 @@ import { buildMumbaiFlora, updateMumbaiFlora } from './MumbaiFlora.js';
 import { buildMumbaiMarine, updateMumbaiMarine } from './MumbaiMarine.js';
 import { buildRoadsideLife, updateRoadsideLife } from './RoadsideLife.js';
 import { createCrispCityMaterials } from './CityFacades.js';
-
-/**
- * Builds a naturally proportioned articulated 3D human pedestrian (varied Mumbai outfits,
- * skin tones, hair caps, opposing arm/leg walking animation & smooth turning!).
- */
-const _pedMatCache = { skins: [], shirts: [], pants: [], hair: [], shoe: null, shadow: null };
-function _initPedMats() {
-  if (_pedMatCache.shoe) return;
-  [0xc58d63, 0xa86f49, 0xd8a67e, 0x8f5b3a, 0xbc8258].forEach((c) => _pedMatCache.skins.push(new THREE.MeshStandardMaterial({ color: c, roughness: 0.72 })));
-  [0xe8eef4, 0x2c6fa8, 0xd6534f, 0xe8b038, 0x3b8f68, 0x7056a8, 0xe07842].forEach((c) => _pedMatCache.shirts.push(new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 })));
-  [0x222c3c, 0x3c434d, 0x1e2530, 0x5c4b3a, 0x2b3d54].forEach((c) => _pedMatCache.pants.push(new THREE.MeshStandardMaterial({ color: c, roughness: 0.88 })));
-  [0x171412, 0x241c16, 0x101012, 0x362418].forEach((c) => _pedMatCache.hair.push(new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 })));
-  _pedMatCache.shoe = new THREE.MeshStandardMaterial({ color: 0x181a1f, roughness: 0.75 });
-  _pedMatCache.shadow = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false });
-}
-
-function createRealisticPedestrian(idx) {
-  _initPedMats();
-  const skinMat = _pedMatCache.skins[idx % _pedMatCache.skins.length];
-  const shirtMat = _pedMatCache.shirts[(idx * 3) % _pedMatCache.shirts.length];
-  const pantMat = _pedMatCache.pants[(idx * 5) % _pedMatCache.pants.length];
-  const hairMat = _pedMatCache.hair[idx % _pedMatCache.hair.length];
-  const shoeMat = _pedMatCache.shoe;
-
-  const g = new THREE.Group();
-  const body = new THREE.Group();
-  g.add(body);
-
-  // Subtle grounded contact shadow
-  const sh = new THREE.Mesh(
-    new THREE.CircleGeometry(0.42, 8),
-    _pedMatCache.shadow
-  );
-  sh.rotation.x = -Math.PI / 2;
-  sh.position.y = 0.03;
-  g.add(sh);
-
-  // Sculpted tapered hips & torso
-  const hips = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.2), pantMat);
-  hips.position.y = 0.86;
-  body.add(hips);
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.15, 0.48, 8), shirtMat);
-  torso.scale.set(1.12, 1, 0.72);
-  torso.position.y = 1.18;
-  body.add(torso);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.08, 6), skinMat);
-  neck.position.y = 1.44;
-  body.add(neck);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 8), skinMat);
-  head.scale.set(0.92, 1.08, 0.98);
-  head.position.y = 1.56;
-  body.add(head);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.122, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
-  hair.position.y = 1.57;
-  body.add(hair);
-
-  // Pivoted arms & legs for fluid natural walking stride!
-  const makeLimb = (x, y, geo, mat, footGeo = null, footMat = null) => {
-    const piv = new THREE.Group();
-    piv.position.set(x, y, 0);
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.y = -geo.parameters.height * 0.5;
-    piv.add(mesh);
-    if (footGeo) {
-      const f = new THREE.Mesh(footGeo, footMat);
-      f.position.set(0, -geo.parameters.height, 0.05);
-      piv.add(f);
-    }
-    body.add(piv);
-    return piv;
-  };
-  const legGeo = new THREE.CylinderGeometry(0.068, 0.052, 0.78, 7);
-  const armGeo = new THREE.CylinderGeometry(0.048, 0.038, 0.56, 7);
-  const shoeGeo = new THREE.BoxGeometry(0.10, 0.07, 0.22);
-
-  const lLeg = makeLimb(-0.095, 0.82, legGeo, pantMat, shoeGeo, shoeMat);
-  const rLeg = makeLimb(0.095, 0.82, legGeo, pantMat, shoeGeo, shoeMat);
-  const lArm = makeLimb(-0.23, 1.38, armGeo, shirtMat);
-  const rArm = makeLimb(0.23, 1.38, armGeo, shirtMat);
-
-  return { group: g, body, lLeg, rLeg, lArm, rArm };
-}
+import {
+  loadRealisticWalkerTemplate,
+  instantiateRealisticWalker,
+  animateRealisticWalker
+} from './RealisticPedestrians.js';
 
 function buildSculptedIsland(rx, rz, height, colorHex = 0x3b424c, grassHex = 0x3a5b38) {
   const geo = new THREE.PlaneGeometry(rx * 2, rz * 2, 28, 28);
@@ -119,55 +42,14 @@ function buildSculptedIsland(rx, rz, height, colorHex = 0x3b424c, grassHex = 0x3
   );
 }
 
-function buildSailboat() {
-  const g = new THREE.Group();
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.1, 8.2), new THREE.MeshStandardMaterial({ color: 0xecf0f5, roughness: 0.65 }));
-  hull.position.y = 0.55; g.add(hull);
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 9.6, 5), new THREE.MeshStandardMaterial({ color: 0xd0d6de, roughness: 0.5 }));
-  mast.position.set(0, 5.6, 0.4); g.add(mast);
-  const sailGeo = new THREE.ConeGeometry(2.8, 7.6, 3);
-  sailGeo.scale(0.12, 1, 1);
-  const sail = new THREE.Mesh(sailGeo, new THREE.MeshStandardMaterial({ color: 0xf7f5ef, roughness: 0.85, side: THREE.DoubleSide }));
-  sail.position.set(0, 5.7, -1.2); g.add(sail);
-  return g;
-}
-
 /**
- * Photo #3 authentic coastal harbor barge / tugboat anchored in Mahim Bay!
- */
-function buildHarborBarge(hullCol = 0x2a455a, accentCol = 0xc8742a) {
-  const g = new THREE.Group();
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.2, 18.0), new THREE.MeshStandardMaterial({ color: hullCol, roughness: 0.78 }));
-  hull.position.y = 0.7; g.add(hull);
-  const cab = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.0, 5.2), new THREE.MeshStandardMaterial({ color: 0xe6e6e0, roughness: 0.72 }));
-  cab.position.set(0, 3.1, -4.5); g.add(cab);
-  const crane = new THREE.Mesh(new THREE.BoxGeometry(0.7, 9.5, 0.7), new THREE.MeshStandardMaterial({ color: accentCol, roughness: 0.6 }));
-  crane.position.set(1.2, 5.6, 3.2); crane.rotation.x = 0.25; g.add(crane);
-  return g;
-}
-
-function buildHarborFerry() {
-  const g = new THREE.Group();
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(9.5, 4.5, 36), new THREE.MeshStandardMaterial({ color: 0x1d293b, roughness: 0.72 }));
-  hull.position.y = 1.6; g.add(hull);
-  const upper = new THREE.Mesh(new THREE.BoxGeometry(7.8, 4.2, 24), new THREE.MeshStandardMaterial({ color: 0xe6ecf2, roughness: 0.7 }));
-  upper.position.set(0, 5.6, -2); g.add(upper);
-  const strip = new THREE.Mesh(new THREE.BoxGeometry(8.0, 0.55, 22), new THREE.MeshBasicMaterial({ color: 0xffe0a6 }));
-  strip.position.set(0, 5.6, -2); g.add(strip);
-  const wake = new THREE.Mesh(new THREE.PlaneGeometry(8.2, 34), new THREE.MeshBasicMaterial({ color: 0xd8ecff, transparent: true, opacity: 0.16, depthWrite: false }));
-  wake.rotation.x = -Math.PI / 2; wake.position.set(0, 0.08, -32); g.add(wake);
-  return g;
-}
-
-/**
- * AAA-inspired Mumbai Coastal City & Arabian Sea Environment (matching all 4 user photos!):
+ * AAA-inspired Mumbai Coastal City & Arabian Sea Environment:
  *  - Seamless teal-green -> deep slate-blue Arabian Sea shader with soft sunlight reflections
  *  - Dense multi-tier Worli Sea Face & Bandra Reclamation skyline (Blender glass towers,
- *    balcony residential slabs, instanced dense mid-rise blocks & lush green park canopies!)
+ *    balcony residential slabs, crisp 512×512 PBR city blocks & lush green park canopies)
  *  - Rocky coastal seawalls lined with Blender concrete tetrapods
- *  - Harbor barges, tugboats, gliding sailboats, ferries & bobbing buoys
- *  - Dedicated coastal promenade with naturally animated 3D human pedestrians + Mumbai traffic
- *    (red BEST buses, black-and-yellow autos & kaali-peeli taxis)!
+ *  - Real GLB harbour fleet (fishing boats, speedboats, luxury yachts, cargo ships) & buoys
+ *  - Dedicated coastal promenade with Mixamo-rigged 3D human pedestrians + Mumbai traffic
  */
 export function buildBridgeWorld(scene, preset) {
   const group = new THREE.Group();
@@ -1075,18 +957,22 @@ export function buildBridgeWorld(scene, preset) {
   blvdRoad.position.set(promX - 13, 2.0, 0);
   group.add(blvdRoad);
 
-  // Articulated naturally-walking 3D pedestrians grounded squarely on the coastal promenade!
+  // Realistic Mixamo-rigged 3D human pedestrians strolling on the coastal promenade!
   const pedestrians = [];
-  for (let i = 0; i < 20; i++) {
-    const p = createRealisticPedestrian(i);
-    const z = -260 + i * 26 + (Math.random() - 0.5) * 8;
-    const x = promX + (Math.random() - 0.5) * 6.0;
-    const dir = i % 2 === 0 ? 1 : -1;
-    p.group.position.set(x, 2.28, z);
-    p.group.rotation.y = dir > 0 ? 0 : Math.PI;
-    group.add(p.group);
-    pedestrians.push({ ...p, x, z, dir, speed: 1.35 + Math.random() * 0.75, phase: Math.random() * Math.PI * 2 });
-  }
+  loadRealisticWalkerTemplate().then((templates) => {
+    if (!templates.length) return;
+    for (let i = 0; i < 20; i++) {
+      const src = templates[i % templates.length];
+      const p = instantiateRealisticWalker(src, i + 3, 1.66 + (i % 4) * 0.05);
+      const z = -270 + i * 28 + (Math.random() - 0.5) * 8;
+      const x = promX + (Math.random() - 0.5) * 5.6;
+      const dir = i % 2 === 0 ? 1 : -1;
+      p.group.position.set(x, 2.27, z);
+      p.group.rotation.y = dir > 0 ? 0 : Math.PI;
+      group.add(p.group);
+      pedestrians.push({ group: p.group, bones: p.bones, x, z, dir, speed: 1.35 + Math.random() * 0.65, phase: Math.random() * Math.PI * 2 });
+    }
+  });
 
   // Authentic Mumbai Traffic cruising on the coastal Sea Face Boulevard (grounded at y=2.2m!)
   const coastalTraffic = [];
@@ -1107,35 +993,10 @@ export function buildBridgeWorld(scene, preset) {
   loadTrafficModel('./models/mumbai_taxi.glb', 4.2, -1, 19, 5);
   loadTrafficModel('./models/mumbai_auto.glb', -4.2, 1, 12, 4);
 
-  // 8. Mahim Bay Marine Vessels: Anchored Barges/Tugboats (Photo #3!), Sailboats, Ferries & Buoys!
+  // 8. Mahim Bay navigation buoys (all fake primitive boats removed — only real GLB fleet in MumbaiMarine!)
   const boats = [];
-  for (const cfg of [
-    { cx: 50, cz: -40, rx: 110, rz: 150, speed: 0.08, phase: 0.4 },
-    { cx: -60, cz: 100, rx: 95, rz: 130, speed: 0.06, phase: 2.1 },
-    { cx: 520, cz: -140, rx: 90, rz: 120, speed: 0.07, phase: 4.0 },
-    { cx: -280, cz: 180, rx: 70, rz: 110, speed: 0.055, phase: 1.5 }
-  ]) {
-    const b = buildSailboat(); group.add(b);
-    boats.push({ mesh: b, ...cfg });
-  }
   const barges = [];
-  for (const [bx, bz, rot, col] of [
-    [90, -140, 0.3, 0x2a455a], [150, -195, -0.5, 0x3b4852],
-    [35, -220, 1.1, 0x52342c], [295, -135, -0.2, 0x264154],
-    [255, 165, 0.8, 0x2f473e], [110, 120, -0.7, 0x4b3b30]
-  ]) {
-    const bg = buildHarborBarge(col, 0xd47b2e);
-    bg.position.set(bx, 0, bz); bg.rotation.y = rot;
-    bg.userData.phase = bx * 0.05;
-    group.add(bg); barges.push(bg);
-  }
-  const ferries = [
-    { mesh: buildHarborFerry(), x: -240, z: -420, dir: 1, speed: 10.5 },
-    { mesh: buildHarborFerry(), x: 640, z: -260, dir: -1, speed: 9.0 }
-  ];
-  ferries[0].mesh.rotation.y = Math.PI / 2;
-  ferries[1].mesh.rotation.y = Math.PI;
-  ferries.forEach((f) => group.add(f.mesh));
+  const ferries = [];
 
   const buoys = [];
   for (const [i, [bx, bz, col]] of [
@@ -1213,18 +1074,14 @@ export function updateBridgeWorld(bw, timeSec, dt) {
     b.position.y = 0.05 + Math.sin(timeSec * 1.9 + b.userData.phase) * 0.25;
     b.rotation.z = Math.sin(timeSec * 1.4 + b.userData.phase) * 0.09;
   }
-  // Smooth natural walking animations for coastal promenade pedestrians!
+  // Smooth skeletal walking animations for coastal promenade pedestrians!
   for (const p of bw.pedestrians || []) {
     p.z += p.dir * p.speed * dt;
     if (p.z > 290) { p.z = 290; p.dir = -1; p.group.rotation.y = Math.PI; }
     if (p.z < -290) { p.z = -290; p.dir = 1; p.group.rotation.y = 0; }
     p.group.position.z = p.z;
-    const stride = Math.sin(timeSec * 5.2 + p.phase);
-    p.lLeg.rotation.x = stride * 0.48;
-    p.rLeg.rotation.x = -stride * 0.48;
-    p.lArm.rotation.x = -stride * 0.36;
-    p.rArm.rotation.x = stride * 0.36;
-    p.body.position.y = Math.abs(stride) * 0.045;
+    p.group.position.y = 2.27 + Math.abs(Math.cos(timeSec * 4.9 + p.phase)) * 0.032;
+    animateRealisticWalker(p.bones, timeSec, p.phase, 1.0);
   }
   // Smooth continuous Mumbai coastal boulevard traffic (buses, autos, taxis!)
   for (const v of bw.coastalTraffic || []) {
