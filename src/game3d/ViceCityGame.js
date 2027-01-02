@@ -29,6 +29,7 @@ import {
   recordMissionResult
 } from './MissionSystem.js';
 import { PalmRadio, RADIO_STATIONS } from './PalmRadio.js';
+import { ICON } from './Icons.js';
 import { buildShowroomBay, SHOWROOM_POS } from './ShowroomBay.js';
 import { DriftSparksFX } from './DriftSparksFX.js';
 import { RaceFXPlus, CIRCUITS, BRIDGE_CITY_WAYPOINTS, FLAT_CITY_WAYPOINTS } from './RaceFXPlus.js';
@@ -340,9 +341,9 @@ export class ViceCityGame {
     CrazyGamesSDK.onMuteChange((muted) => {
       SoundManager.setMuted(muted);
       const mb = this.hudEl?.querySelector('#btn-hud-mute');
-      if (mb) mb.textContent = muted ? '🔇' : '🔊';
+      if (mb) mb.innerHTML = muted ? ICON.volumeOff(15) : ICON.volumeOn(15);
       const ab = this.menuEl?.querySelector('#btn-audio');
-      if (ab) ab.textContent = muted ? '🔇' : '🔊';
+      if (ab) ab.innerHTML = muted ? ICON.volumeOff(15) : ICON.volumeOn(15);
     });
 
     // Start loop
@@ -878,9 +879,9 @@ export class ViceCityGame {
     CrazyGamesSDK.setItem('vice_cash', String(this.cash));
     CrazyGamesSDK.setItem('vice_rep', String(this.rep));
     const w = this.menuEl?.querySelector('#menu-wallet');
-    if (w) w.textContent = `$${this.cash.toLocaleString()} · ★ ${this.rep.toLocaleString()}`;
+    if (w) w.innerHTML = `<span class="vc-w-cash">$${this.cash.toLocaleString()}</span><span class="vc-w-sep"></span><span class="vc-w-rep">${this.rep.toLocaleString()} REP</span>`;
     const gw = this.garageEl?.querySelector('#garage-wallet');
-    if (gw) gw.textContent = `$${this.cash.toLocaleString()} · ★ ${this.rep.toLocaleString()}`;
+    if (gw) gw.innerHTML = `<span class="vc-w-cash">$${this.cash.toLocaleString()}</span><span class="vc-w-sep"></span><span class="vc-w-rep">${this.rep.toLocaleString()} REP</span>`;
   }
 
   cycleCamera() {
@@ -907,24 +908,24 @@ export class ViceCityGame {
             class="vc-driver-input"
             id="input-driver-name"
             maxlength="14"
-            placeholder="YOUR NAME"
+            placeholder="DRIVER NAME"
             aria-label="Driver name"
             value="${String(this.playerName || '').replace(/"/g, '&quot;')}"
           />
-          <div class="vc-wallet-clean" id="menu-wallet">$${this.cash.toLocaleString()} · ★ ${this.rep.toLocaleString()}</div>
+          <div class="vc-wallet-clean" id="menu-wallet"><span class="vc-w-cash">$${this.cash.toLocaleString()}</span><span class="vc-w-sep"></span><span class="vc-w-rep">${this.rep.toLocaleString()} REP</span></div>
           <div class="vc-sky-tabs">
             <button class="vc-sky-tab" id="btn-tod-sunset">DUSK</button>
             <button class="vc-sky-tab" id="btn-tod-night">NIGHT</button>
             <button class="vc-sky-tab" id="btn-tod-day">DAY</button>
           </div>
-          <button class="vc-icon-sq" id="btn-help" title="How to Play">?</button>
-          <button class="vc-icon-sq" id="btn-audio" title="Toggle Audio">${this.prefs.muted ? '🔇' : '🔊'}</button>
+          <button class="vc-icon-sq" id="btn-help" title="Controls">${ICON.help(15)}</button>
+          <button class="vc-icon-sq" id="btn-audio" title="Toggle Audio">${this.prefs.muted ? ICON.volumeOff(15) : ICON.volumeOn(15)}</button>
         </div>
       </div>
 
       <div class="vc-dock">
         <div class="vc-dock-car">
-          <button class="vc-arrow" id="btn-prev-car" title="Previous car">‹</button>
+          <button class="vc-arrow" id="btn-prev-car" title="Previous car">${ICON.prev(16)}</button>
           <div class="vc-dock-info">
             <div class="vc-car-name" id="menu-car-name"></div>
             <div class="vc-car-spec" id="menu-car-spec"></div>
@@ -935,14 +936,14 @@ export class ViceCityGame {
               <div class="vc-stat-row"><span>GRP</span><div class="vc-stat-bar"><div class="vc-stat-fill" id="st-grp"></div></div></div>
             </div>
           </div>
-          <button class="vc-arrow" id="btn-next-car" title="Next car">›</button>
+          <button class="vc-arrow" id="btn-next-car" title="Next car">${ICON.next(16)}</button>
         </div>
 
         <div class="vc-dock-mid">
           <div class="vc-swatch-list" id="menu-swatches"></div>
           <div class="vc-dock-actions">
-            <button class="vc-dock-btn gold" id="btn-open-missions">MISSIONS <span class="vc-lvl-pill" id="menu-lvl-pill">LV 1</span></button>
-            <button class="vc-dock-btn cyan" id="btn-all-cars">GARAGE &amp; TUNE</button>
+            <button class="vc-dock-btn gold" id="btn-open-missions">${ICON.flag(13)}<span>MISSIONS</span><span class="vc-lvl-pill" id="menu-lvl-pill">LV 1</span></button>
+            <button class="vc-dock-btn cyan" id="btn-all-cars">${ICON.wrench(13)}<span>GARAGE</span></button>
           </div>
         </div>
 
@@ -986,9 +987,9 @@ export class ViceCityGame {
           <div class="vc-bay-spec" id="bay-car-spec">2.6L RB26 I6 · 0-100 4.1s · AWD</div>
         </div>
         <div class="vc-top-hud">
-          <div class="vc-wallet-clean" id="garage-wallet">$3,500 · ★ 0</div>
-          <button class="vc-dock-btn cyan" id="btn-close-garage">← BACK</button>
-          <button class="vc-play-btn vc-dock-race" id="btn-bay-race">RACE THIS CAR</button>
+          <div class="vc-wallet-clean" id="garage-wallet"><span class="vc-w-cash">$3,500</span><span class="vc-w-sep"></span><span class="vc-w-rep">0 REP</span></div>
+          <button class="vc-dock-btn cyan" id="btn-close-garage">${ICON.back(13)}<span>BACK</span></button>
+          <button class="vc-play-btn vc-dock-race" id="btn-bay-race">RACE</button>
         </div>
       </div>
 
@@ -1003,7 +1004,7 @@ export class ViceCityGame {
             <button class="vc-bay-tab" data-cat="perf">PERFORMANCE</button>
           </div>
           <div style="display:flex;gap:8px;flex-shrink:0;">
-            <button class="vc-icon-sq vc-rev-pill" id="btn-bay-rev" title="Hold to Rev Engine [SPACE]">🔥 REV</button>
+            <button class="vc-icon-sq vc-rev-pill" id="btn-bay-rev" title="Hold to Rev Engine [SPACE]">${ICON.flame(13)}<span>REV</span></button>
             <button class="vc-icon-sq vc-spin-pill" id="btn-bay-spin" title="Toggle Turntable Auto-Spin">⟳ SPIN</button>
           </div>
         </div>
@@ -1048,14 +1049,14 @@ export class ViceCityGame {
               </span>
             </button>
             <div class="vc-radio-btns">
-              <button class="vc-radio-btn" id="btn-radio-prev" title="Previous Station">‹</button>
-              <button class="vc-radio-btn" id="btn-radio-play" title="Play / Pause [U]">⏸</button>
-              <button class="vc-radio-btn" id="btn-radio-next" title="Next Station [N]">›</button>
+              <button class="vc-radio-btn" id="btn-radio-prev" title="Previous Station">${ICON.prev(12)}</button>
+              <button class="vc-radio-btn" id="btn-radio-play" title="Play / Pause [U]">${ICON.pause(11)}</button>
+              <button class="vc-radio-btn" id="btn-radio-next" title="Next Station [N]">${ICON.next(12)}</button>
             </div>
           </div>
           <div class="vc-radio-drawer hidden" id="radio-drawer">
             <div class="vc-radio-vol-row">
-              <button class="vc-radio-btn" id="btn-radio-mute" title="Mute Music">🔊</button>
+              <button class="vc-radio-btn" id="btn-radio-mute" title="Mute Music">${ICON.volumeOn(12)}</button>
               <input type="range" class="vc-radio-slider" id="radio-vol" min="0" max="100" value="65" aria-label="Radio Volume" />
               <button class="vc-radio-auto" id="btn-radio-auto" title="Auto-Switch by Mood">AUTO</button>
             </div>
@@ -1080,12 +1081,12 @@ export class ViceCityGame {
 
       <div class="vc-hud-tr">
         <div class="vc-hud-actions">
-          <button class="vc-hud-icon-btn" id="btn-hud-weather" title="Sky / Weather [T]">🌤</button>
-          <button class="vc-hud-icon-btn" id="btn-hud-photo" title="Photo Mode [F]">📸</button>
-          <button class="vc-hud-icon-btn" id="btn-hud-mute" title="Toggle Audio [M]">${this.prefs.muted ? '🔇' : '🔊'}</button>
-          <button class="vc-hud-icon-btn" id="btn-hud-cam" title="Camera [C]">🎥</button>
-          <button class="vc-hud-icon-btn vc-mob-only" id="btn-hud-mobset" title="Touch Controls Settings">⚙</button>
-          <button class="vc-hud-icon-btn" id="btn-hud-pause" title="Pause [P]">⏸</button>
+          <button class="vc-hud-icon-btn" id="btn-hud-weather" title="Sky / Weather [T]">${ICON.sun(15)}</button>
+          <button class="vc-hud-icon-btn" id="btn-hud-photo" title="Photo Mode [F]">${ICON.camera(15)}</button>
+          <button class="vc-hud-icon-btn" id="btn-hud-mute" title="Toggle Audio [M]">${this.prefs.muted ? ICON.volumeOff(15) : ICON.volumeOn(15)}</button>
+          <button class="vc-hud-icon-btn" id="btn-hud-cam" title="Camera [C]">${ICON.video(15)}</button>
+          <button class="vc-hud-icon-btn vc-mob-only" id="btn-hud-mobset" title="Touch Controls">${ICON.settings(15)}</button>
+          <button class="vc-hud-icon-btn" id="btn-hud-pause" title="Pause [P]">${ICON.pause(14)}</button>
         </div>
         <canvas class="vc-minimap" id="hud-minimap" width="176" height="176"></canvas>
         <div class="vc-hud-hint">P: Pause · C: Cam · T: Sky · G: Rain</div>
@@ -1096,7 +1097,7 @@ export class ViceCityGame {
         <div class="vc-onboard-step" id="ob-steer"><kbd class="vc-kbd">A / D</kbd><span>STEER</span></div>
         <div class="vc-onboard-step" id="ob-drift"><kbd class="vc-kbd">SPACE</kbd><span>DRIFT</span></div>
         <div class="vc-onboard-step" id="ob-nos"><kbd class="vc-kbd">SHIFT</kbd><span>NOS</span></div>
-        <button class="vc-onboard-skip" id="btn-ob-skip">SKIP ✕</button>
+        <button class="vc-onboard-skip" id="btn-ob-skip">SKIP ${ICON.close(11)}</button>
       </div>
 
       <div class="vc-hud-bl">
@@ -1204,7 +1205,7 @@ export class ViceCityGame {
       const m = SoundManager.toggleMute();
       this.prefs.muted = m;
       savePrefs(this.prefs);
-      this.hudEl.querySelector('#btn-hud-mute').textContent = m ? '🔇' : '🔊';
+      this.hudEl.querySelector('#btn-hud-mute').innerHTML = m ? ICON.volumeOff(15) : ICON.volumeOn(15);
     };
     this.hudEl.querySelector('#btn-ob-skip').onclick = () => {
       this.onboardDismissed = true;
@@ -1268,8 +1269,8 @@ export class ViceCityGame {
         if (rDot) rDot.style.background = st.accent;
         if (rSt) rSt.textContent = st.name;
         if (rTr) rTr.textContent = `${st.track} · ${st.genre}`;
-        if (rPlay) rPlay.textContent = info.paused ? '▶' : '⏸';
-        if (rMute) rMute.textContent = info.muted || info.volume <= 0 ? '🔇' : '🔊';
+        if (rPlay) rPlay.innerHTML = info.paused ? ICON.play(11) : ICON.pause(11);
+        if (rMute) rMute.innerHTML = info.muted || info.volume <= 0 ? ICON.volumeOff(12) : ICON.volumeOn(12);
         if (rVol) rVol.value = String(Math.round(info.volume * 100));
         if (rAuto) rAuto.classList.toggle('active', info.autoMode);
         rList.querySelectorAll('.vc-radio-chip').forEach((c) => {
@@ -1348,7 +1349,7 @@ export class ViceCityGame {
             <div class="vc-missions-title">COASTAL MISSIONS</div>
           </div>
           <div class="vc-missions-stats" id="missions-profile-bar"></div>
-          <button class="vc-help-close" id="btn-missions-close" title="Close">✕</button>
+          <button class="vc-help-close" id="btn-missions-close" title="Close">${ICON.close(15)}</button>
         </div>
         <div class="vc-missions-grid" id="missions-grid"></div>
       </div>
@@ -1366,7 +1367,7 @@ export class ViceCityGame {
       <div class="vc-help-card">
         <div class="vc-help-head">
           <div class="vc-help-title">HOW TO PLAY · PALM CITY DRIFT</div>
-          <button class="vc-help-close" id="btn-help-close" title="Close">✕</button>
+          <button class="vc-help-close" id="btn-help-close" title="Close">${ICON.close(15)}</button>
         </div>
         <div class="vc-help-grid">
           <div class="vc-help-section">
@@ -1615,7 +1616,7 @@ export class ViceCityGame {
       const m = SoundManager.toggleMute();
       this.prefs.muted = m;
       savePrefs(this.prefs);
-      this.menuEl.querySelector('#btn-audio').textContent = m ? '🔇' : '🔊';
+      this.menuEl.querySelector('#btn-audio').innerHTML = m ? ICON.volumeOff(15) : ICON.volumeOn(15);
     };
 
     // Pause actions
@@ -2084,7 +2085,7 @@ export class ViceCityGame {
     });
 
     const walletEl = this.menuEl.querySelector('#menu-wallet');
-    if (walletEl) walletEl.textContent = `$${this.cash.toLocaleString()} · ★ ${this.rep.toLocaleString()}`;
+    if (walletEl) walletEl.innerHTML = `<span class="vc-w-cash">$${this.cash.toLocaleString()}</span><span class="vc-w-sep"></span><span class="vc-w-rep">${this.rep.toLocaleString()} REP</span>`;
     const lvlInfo = getPlayerLevelInfo(this.missionProgress?.xp || 0);
     const lvlPill = this.menuEl.querySelector('#menu-lvl-pill');
     if (lvlPill) {
@@ -2235,7 +2236,7 @@ export class ViceCityGame {
         savePrefs(this.prefs);
         if (!m && this.phase === 'playing') SoundManager.startMusic();
         const mb = this.hudEl?.querySelector('#btn-hud-mute');
-        if (mb) mb.textContent = m ? '🔇' : '🔊';
+        if (mb) mb.innerHTML = m ? ICON.volumeOff(15) : ICON.volumeOn(15);
         this.showCallout(m ? 'AUDIO OFF' : 'AUDIO ON', 1.0);
       } else if (code === 'KeyH') {
         SoundManager.unlock();
@@ -2799,8 +2800,8 @@ export class ViceCityGame {
     bar.innerHTML = `
       <div class="vc-mp-chip"><strong>LV ${lvl.level}</strong><span>${lvl.xp} XP</span></div>
       <div class="vc-mp-chip"><strong>${prog.totalCleared}/${MISSIONS.length}</strong><span>CLEARED</span></div>
-      <div class="vc-mp-chip is-gold"><strong>★ ${goldCount}</strong><span>GOLD</span></div>
-      ${prog.trophies > 0 ? `<div class="vc-mp-chip is-gold"><strong>🏆 ${prog.trophies}</strong><span>TROPHY</span></div>` : ''}
+      <div class="vc-mp-chip is-gold">${ICON.star(12)}<strong>${goldCount}</strong><span>GOLD</span></div>
+      ${prog.trophies > 0 ? `<div class="vc-mp-chip is-gold">${ICON.trophy(12)}<strong>${prog.trophies}</strong><span>TROPHY</span></div>` : ''}
     `;
 
     grid.innerHTML = '';
@@ -2824,7 +2825,7 @@ export class ViceCityGame {
           <span class="vc-mcard-reward">+$${m.rewardCash.toLocaleString()} · +${m.rewardXp} XP</span>
           ${unlocked
     ? `<button class="vc-mcard-btn" data-mid="${m.id}">${medal ? 'REPLAY' : 'START'}</button>`
-    : `<span class="vc-mcard-lock">🔒 ${m.unlockLabel}</span>`
+    : `<span class="vc-mcard-lock">${ICON.lock(11)}<span>${m.unlockLabel}</span></span>`
 }
         </div>
       `;
@@ -3290,7 +3291,7 @@ export class ViceCityGame {
           if (ev.passed) CrazyGamesSDK.happytime();
           if (eyebrowEl) eyebrowEl.textContent = 'CHAMPIONSHIP FINALE';
           if (medalEl) {
-            medalEl.textContent = ev.passed ? `${ev.medal.toUpperCase()}${ev.trophyAwarded ? ' · 🏆 TROPHY' : ''}` : 'FAILED';
+            medalEl.textContent = ev.passed ? `${ev.medal.toUpperCase()}${ev.trophyAwarded ? ' · TROPHY' : ''}` : 'FAILED';
             medalEl.className = `vc-medal-pill ${ev.passed ? ev.medal : 'fail'}`;
           }
           this.resultsEl.querySelector('#res-title').textContent = ev.passed ? 'CHAMPION!' : 'SERIES OVER';
@@ -3380,7 +3381,7 @@ export class ViceCityGame {
         this.saveOwnership();
       }
       if (slipEl) {
-        slipEl.textContent = `🔑 PINK SLIP WON: ${wonCar.shortName} UNLOCKED FREE IN GARAGE!`;
+        slipEl.textContent = `PINK SLIP WON: ${wonCar.shortName} UNLOCKED IN GARAGE`;
         slipEl.classList.remove('hidden');
       }
     } else if (slipEl) {
