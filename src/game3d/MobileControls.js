@@ -3,6 +3,7 @@ import { CrazyGamesSDK } from './CrazyGamesSDK.js';
 const STORAGE_KEY = 'palm_mobile_settings_v1';
 
 export const DEFAULT_MOBILE_SETTINGS = {
+  handlingPreset: 'balanced', // 'arcade' | 'balanced' | 'simulation'
   steeringSensitivity: 0.65, // 65% default — calm, predictable steering
   steeringSmoothness: 0.70,  // 70% default — silky turn-in & fast center return
   joystickDeadzone: 0.05,    // 5% default — clean neutral deadzone
@@ -10,7 +11,7 @@ export const DEFAULT_MOBILE_SETTINGS = {
   driftAssist: true,         // smooth slip cap & counter-steer recovery
   joystickSize: 1.0,
   buttonSize: 1.0,
-  buttonOpacity: 0.78,
+  buttonOpacity: 0.80,
   layout: 'default', // 'default' (stick left) | 'swap' (stick right)
   joystickOffsetX: 0, // -40..40 px
   cameraSensitivity: 1.0,
@@ -22,7 +23,11 @@ export function loadMobileSettings() {
     const raw = CrazyGamesSDK.getItem(STORAGE_KEY);
     if (!raw) return { ...DEFAULT_MOBILE_SETTINGS };
     const parsed = JSON.parse(raw);
+    const validPreset = ['arcade', 'balanced', 'simulation'].includes(parsed.handlingPreset)
+      ? parsed.handlingPreset
+      : DEFAULT_MOBILE_SETTINGS.handlingPreset;
     return {
+      handlingPreset: validPreset,
       steeringSensitivity: clampNum(parsed.steeringSensitivity, 0.25, 1.4, DEFAULT_MOBILE_SETTINGS.steeringSensitivity),
       steeringSmoothness: clampNum(parsed.steeringSmoothness, 0.10, 1.0, DEFAULT_MOBILE_SETTINGS.steeringSmoothness),
       joystickDeadzone: clampNum(parsed.joystickDeadzone, 0.0, 0.20, DEFAULT_MOBILE_SETTINGS.joystickDeadzone),
@@ -132,27 +137,18 @@ export class MobileControls {
   }
 
   buildRotateOverlay() {
+    // Non-blocking, optional rotate tip pill — gameplay works smoothly in BOTH portrait & landscape!
+    this.rotateTipDismissed = false;
     this.rotateEl = document.createElement('div');
-    this.rotateEl.className = 'vc-rotate-overlay hidden';
+    this.rotateEl.className = 'vc-rotate-tip hidden';
     this.rotateEl.innerHTML = `
-      <div class="vc-rotate-bg-lines"></div>
-      <div class="vc-rotate-card">
-        <div class="vc-rotate-icon-wrap">
-          <svg class="vc-rotate-phone" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-            <rect x="20" y="8" width="24" height="48" rx="4.5" stroke="currentColor" stroke-width="2.5"/>
-            <line x1="28" y1="13" x2="36" y2="13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-            <circle cx="32" cy="50" r="1.8" fill="currentColor"/>
-          </svg>
-          <svg class="vc-rotate-arc" viewBox="0 0 88 88" fill="none" aria-hidden="true">
-            <path d="M22 20 A34 34 0 0 1 68 24" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round"/>
-            <path d="M62 18 L69 24.5 L61 28" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </div>
-        <div class="vc-rotate-eyebrow">PALM CITY DRIFT</div>
-        <h2 class="vc-rotate-title">ROTATE YOUR DEVICE</h2>
-        <p class="vc-rotate-sub">Turn your phone sideways for the ultimate driving experience.</p>
-      </div>
+      <span>Rotate sideways for a wider view</span>
+      <button type="button" id="vc-rotate-dismiss" aria-label="Dismiss tip">✕</button>
     `;
+    this.rotateEl.querySelector('#vc-rotate-dismiss').onclick = () => {
+      this.rotateTipDismissed = true;
+      this.rotateEl.classList.add('hidden');
+    };
     this.container.appendChild(this.rotateEl);
   }
 
@@ -372,6 +368,14 @@ export class MobileControls {
         </div>
 
         <div class="vc-ms-body">
+          <div class="vc-ms-toggle-row">
+            <span>Handling Preset</span>
+            <div class="vc-ms-seg">
+              <button type="button" data-hpreset="arcade">ARCADE</button>
+              <button type="button" data-hpreset="balanced">BALANCED</button>
+              <button type="button" data-hpreset="simulation">SIM</button>
+            </div>
+          </div>
           <div class="vc-ms-row">
             <label><span>Steering Sensitivity</span><b id="ms-val-steer">65%</b></label>
             <input type="range" id="ms-steer" min="0.25" max="1.40" step="0.05" />
@@ -455,6 +459,12 @@ export class MobileControls {
     bindRange('#ms-ox', 'joystickOffsetX', (v) => `${v > 0 ? '+' : ''}${Math.round(v)} px`);
     bindRange('#ms-cam', 'cameraSensitivity', (v) => `${v.toFixed(2)}×`);
 
+    this.settingsEl.querySelectorAll('[data-hpreset]').forEach((btn) => {
+      btn.onclick = () => {
+        this.setHandlingPreset(btn.dataset.hpreset);
+      };
+    });
+
     this.settingsEl.querySelector('#ms-sa').onclick = () => {
       this.settings.steeringAssist = !this.settings.steeringAssist;
       saveMobileSettings(this.settings);
@@ -523,6 +533,9 @@ export class MobileControls {
 
     this.settingsEl.querySelector('#ms-layout-default')?.classList.toggle('active', s.layout !== 'swap');
     this.settingsEl.querySelector('#ms-layout-swap')?.classList.toggle('active', s.layout === 'swap');
+    this.settingsEl.querySelectorAll('[data-hpreset]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.hpreset === (s.handlingPreset || 'balanced'));
+    });
     const gyroBtn = this.settingsEl.querySelector('#ms-gyro');
     if (gyroBtn) {
       gyroBtn.textContent = s.gyroEnabled ? 'ON' : 'OFF';
@@ -614,8 +627,33 @@ export class MobileControls {
     return this.settings.cameraSensitivity;
   }
 
+  setHandlingPreset(preset) {
+    const valid = ['arcade', 'balanced', 'simulation'].includes(preset) ? preset : 'balanced';
+    this.settings.handlingPreset = valid;
+    if (valid === 'arcade') {
+      this.settings.steeringSensitivity = 0.72;
+      this.settings.steeringSmoothness = 0.62;
+      this.settings.steeringAssist = true;
+      this.settings.driftAssist = true;
+    } else if (valid === 'simulation') {
+      this.settings.steeringSensitivity = 0.58;
+      this.settings.steeringSmoothness = 0.52;
+      this.settings.steeringAssist = false;
+      this.settings.driftAssist = false;
+    } else {
+      this.settings.steeringSensitivity = 0.65;
+      this.settings.steeringSmoothness = 0.70;
+      this.settings.steeringAssist = true;
+      this.settings.driftAssist = true;
+    }
+    saveMobileSettings(this.settings);
+    this.syncSettingsUI();
+    this.callbacks.onPresetChange?.(valid);
+  }
+
   getDrivingSettings() {
     return {
+      handlingPreset: this.settings.handlingPreset || 'balanced',
       steeringSensitivity: this.settings.steeringSensitivity,
       steeringSmoothness: this.settings.steeringSmoothness,
       joystickDeadzone: this.settings.joystickDeadzone,
@@ -624,32 +662,21 @@ export class MobileControls {
     };
   }
 
-  /**
-   * Attempts fullscreen landscape lock only when triggered by a user gesture
-   * (safe no-op on browsers that block orientation lock).
-   */
   tryLockLandscape() {
-    if (!this.isTouchDevice) return;
-    try {
-      const ori = window.screen?.orientation;
-      if (ori && typeof ori.lock === 'function') {
-        ori.lock('landscape').catch(() => { /* silently ignore */ });
-      }
-    } catch { /* ignore */ }
+    // Intentionally no forced fullscreen / orientation lock takeover
   }
 
   updateOrientation() {
     const isPortrait = window.innerHeight > window.innerWidth && (this.isTouchDevice || window.innerWidth <= 900);
-    const wasBlocked = this.isPortraitBlocked;
-    this.isPortraitBlocked = isPortrait;
-    document.body.classList.toggle('vc-portrait-blocked', isPortrait);
+    const wasPortrait = this.isPortraitBlocked;
+    this.isPortraitBlocked = false; // NEVER block portrait gameplay!
+    this.isPortrait = isPortrait;
+    document.body.classList.remove('vc-portrait-blocked');
+    document.body.classList.toggle('vc-is-portrait', isPortrait);
     if (this.rotateEl) {
-      this.rotateEl.classList.toggle('hidden', !isPortrait);
+      this.rotateEl.classList.toggle('hidden', !isPortrait || this.rotateTipDismissed);
     }
-    if (isPortrait) {
-      this.clearInputs();
-    }
-    if (wasBlocked !== isPortrait) {
+    if (wasPortrait !== isPortrait) {
       this.callbacks.onOrientationChange?.(isPortrait);
     }
   }

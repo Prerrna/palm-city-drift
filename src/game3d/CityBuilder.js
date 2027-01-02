@@ -164,7 +164,9 @@ export class CityBuilder {
     const sunLight = new THREE.DirectionalLight(preset.dirColor, preset.dirIntensity);
     sunLight.position.copy(preset.sunDir).multiplyScalar(320);
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.set(2048, 2048);
+    const isMobileGPU = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || '') || window.innerWidth < 720;
+    const shadowSize = isMobileGPU ? 1024 : 2048;
+    sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     sunLight.shadow.camera.near = 20;
     sunLight.shadow.camera.far = 750;
     const s = 115;

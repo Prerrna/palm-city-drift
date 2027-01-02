@@ -10,7 +10,47 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
+export const HANDLING_PRESETS = {
+  arcade: {
+    id: 'arcade',
+    label: 'ARCADE',
+    desc: 'Forgiving grip & easy drifts',
+    steeringSensitivity: 0.72,
+    steeringSmoothness: 0.62,
+    steeringAssist: true,
+    driftAssist: true,
+    gripScale: 1.18,
+    brakeScale: 1.12,
+    turnScale: 1.06
+  },
+  balanced: {
+    id: 'balanced',
+    label: 'BALANCED',
+    desc: 'Responsive sports-car feel',
+    steeringSensitivity: 0.65,
+    steeringSmoothness: 0.70,
+    steeringAssist: true,
+    driftAssist: true,
+    gripScale: 1.0,
+    brakeScale: 1.0,
+    turnScale: 1.0
+  },
+  simulation: {
+    id: 'simulation',
+    label: 'SIM',
+    desc: 'Direct steering & full slip',
+    steeringSensitivity: 0.58,
+    steeringSmoothness: 0.52,
+    steeringAssist: false,
+    driftAssist: false,
+    gripScale: 0.90,
+    brakeScale: 0.94,
+    turnScale: 0.95
+  }
+};
+
 export const DEFAULT_DRIVING_SETTINGS = {
+  handlingPreset: 'balanced',
   steeringSensitivity: 0.65, // 65% default — calm, predictable, precise
   steeringSmoothness: 0.70,  // 70% default — progressive turn-in, fast return
   joystickDeadzone: 0.05,    // 5% default — prevents drift on center
@@ -81,16 +121,23 @@ export function resolveCircleAABB(state, r, c, events = {}) {
 export const DrivingPhysics3D = {
   step(dt, state, input, stats, colliders, events = {}) {
     const safeDt = Math.min(0.05, Math.max(0.001, dt));
-    const ds = { ...DEFAULT_DRIVING_SETTINGS, ...(events.drivingSettings || {}) };
+    const rawDs = events.drivingSettings || {};
+    const preset = HANDLING_PRESETS[rawDs.handlingPreset] || HANDLING_PRESETS.balanced;
+    const ds = {
+      ...DEFAULT_DRIVING_SETTINGS,
+      ...rawDs,
+      steeringAssist: typeof rawDs.steeringAssist === 'boolean' ? rawDs.steeringAssist : preset.steeringAssist,
+      driftAssist: typeof rawDs.driftAssist === 'boolean' ? rawDs.driftAssist : preset.driftAssist
+    };
 
     const maxSpeedMs = (stats.maxSpeed || 560) * 0.145;
     const accelMs = (stats.accel || 560) * 0.044;
-    const brakeMult = stats.brakeMult || 1.0;
+    const brakeMult = (stats.brakeMult || 1.0) * preset.brakeScale;
     const drivetrain = events.drivetrain || stats.drivetrain || 'RWD';
     const isAWD = drivetrain === 'AWD';
 
     // Car-specific baseline turn rate (AWD slightly calmer entry, RWD slightly sharper bite)
-    const handlingNorm = (stats.handling || 3.3) * (isAWD ? 0.355 : 0.38);
+    const handlingNorm = (stats.handling || 3.3) * (isAWD ? 0.355 : 0.38) * preset.turnScale;
 
     const fwdX = Math.sin(state.yaw);
     const fwdZ = Math.cos(state.yaw);
@@ -234,14 +281,17 @@ export const DrivingPhysics3D = {
     } else {
       state.reverseHoldTimer = 0;
       if (rawThrottle > 0 || state.boostActive) {
-        const effThrottle = state.boostActive ? 1.62 : Math.max(0.22, state.smoothThrottle);
+        // Realistic torque curve: punchy launch, natural progressive taper near top speed
+        const speedFrac = clamp(Math.abs(forwardSpeed) / Math.max(18, cap), 0, 1);
+        const torqueCurve = 1.08 - 0.38 * Math.pow(speedFrac, 1.45);
+        const effThrottle = state.boostActive ? 1.56 : Math.max(0.22, state.smoothThrottle);
         if (state.gearMode === 'R' && !input.autoForwardFromReverse) {
           forwardSpeed -= accelMs * 0.88 * Math.max(0.35, state.smoothThrottle) * safeDt;
         } else if (state.gearMode === 'R' && forwardSpeed < -1.6) {
-          forwardSpeed += accelMs * 2.4 * brakeMult * safeDt;
+          forwardSpeed += accelMs * 2.2 * brakeMult * safeDt;
         } else {
           state.gearMode = 'D';
-          forwardSpeed += accelMs * effThrottle * safeDt;
+          forwardSpeed += accelMs * effThrottle * torqueCurve * safeDt;
         }
       } else if (rawThrottle < 0) {
         if (forwardSpeed > 1.8) {
@@ -261,7 +311,7 @@ export const DrivingPhysics3D = {
     state.isReversing = state.gearMode === 'R';
 
     // ─── 6. Lateral tire friction, progressive drift slip & recovery ───
-    const gripMult = events.gripMult || 1.0;
+    const gripMult = (events.gripMult || 1.0) * preset.gripScale;
     const baseGrip = (isAWD ? 12.0 : 11.0) + (stats.grip || 60) * 0.065;
     const driftGrip = ds.driftAssist ? (isAWD ? 3.8 : 3.2) : (isAWD ? 2.8 : 2.3);
     const grip = (baseGrip * (1 - db) + driftGrip * db) * gripMult;

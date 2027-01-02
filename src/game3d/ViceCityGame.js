@@ -31,7 +31,6 @@ import {
   evaluateMissionResult,
   recordMissionResult
 } from './MissionSystem.js';
-import { PalmRadio, RADIO_STATIONS, formatTrackTime } from './PalmRadio.js';
 import { ICON } from './Icons.js';
 import { buildShowroomBay, SHOWROOM_POS } from './ShowroomBay.js';
 import { DriftSparksFX } from './DriftSparksFX.js';
@@ -118,14 +117,14 @@ export class ViceCityGame {
     // Input state
     this.keys = {};
 
-    // Initialize Three.js WebGL renderer (smart DPR cap per device tier + fast crisp PCF shadows)
+    // Initialize Three.js WebGL renderer (smart DPR cap per device tier + fast shadows on mobile)
     const isPhone = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || '') || window.innerWidth < 720;
     this.isPhone = isPhone;
     this.renderer = new THREE.WebGLRenderer({ antialias: !isPhone, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isPhone ? 1.25 : 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isPhone ? 1.0 : 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = isPhone ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.86;
     this.renderer.domElement.className = 'three-canvas';
@@ -136,12 +135,13 @@ export class ViceCityGame {
     this.camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.4, 2800);
     this.postFX = createPostFX2026(this.renderer, this.scene, this.camera);
     this.shiftKick = 0;
-    // Automatic Adaptive Quality Governor: turns off #7 (volumetric beams), #8 (planar reflection),
-    // and #10 (background motion blur) smoothly whenever FPS drops on phones/slow devices!
+    // Automatic Adaptive Quality Governor: skips full-screen EffectComposer bloom/blur
+    // passes on phones and whenever FPS drops below target for silky 30–60 FPS gameplay!
     this.heavyFXEnabled = !isPhone;
     this.fpsAccum = 0;
     this.fpsFrames = 0;
     this.highFpsStreak = 0;
+    this.lowFpsStreak = 0;
 
     // Build Miami / Vice City 3D world
     this.world = CityBuilder.build(this.scene, this.timeKey);
@@ -613,8 +613,6 @@ export class ViceCityGame {
     SoundManager.unlock();
     SoundManager.setMuted(this.prefs.muted);
     SoundManager.playClick();
-    PalmRadio.applyContext({ phase: 'playing', mode: this.mode, timeKey: this.timeKey, missionType: this.activeMission?.type });
-    SoundManager.startMusic();
     CrazyGamesSDK.gameplayStart();
     this.mobileControls?.tryLockLandscape();
     this.playerState.gearMode = 'D';
@@ -671,8 +669,6 @@ export class ViceCityGame {
     if (this.intro && this.intro.active) this.intro.finish();
     if (this.introOverlayEl) this.introOverlayEl.classList.add('hidden');
     SoundManager.silenceContinuous();
-    PalmRadio.setDialogueDucking(false);
-    PalmRadio.applyContext({ phase: 'menu', mode: this.mode, timeKey: this.timeKey, missionType: null });
     CrazyGamesSDK.gameplayStop();
     this.phase = 'menu';
     this.slowMoTimer = 0;
@@ -729,16 +725,6 @@ export class ViceCityGame {
     this.calloutEl.textContent = text;
     this.calloutEl.style.opacity = '1';
     this.calloutTimer = duration;
-    // Duck music gently during important mission instructions / longer callouts
-    if (duration >= 1.6) {
-      PalmRadio.setDialogueDucking(true);
-      clearTimeout(this._duckCalloutTimer);
-      this._duckCalloutTimer = setTimeout(() => {
-        if (this.missionsEl?.classList.contains('hidden')) {
-          PalmRadio.setDialogueDucking(false);
-        }
-      }, Math.round(duration * 1000));
-    }
   }
 
   spawnSmoke(x, z, size = 1.0, y = 0) {
@@ -753,7 +739,8 @@ export class ViceCityGame {
     m.scale.setScalar(size * 1.45);
     this.scene.add(m);
     this.smokeParticles.push({ mesh: m, life: 0.72, maxLife: 0.72, vy: 1.65 });
-    if (this.smokeParticles.length > 52) {
+    const maxSmoke = this.isPhone ? 20 : 48;
+    if (this.smokeParticles.length > maxSmoke) {
       const old = this.smokeParticles.shift();
       this.scene.remove(old.mesh);
       if (old.mesh.material) old.mesh.material.dispose();
@@ -1115,44 +1102,6 @@ export class ViceCityGame {
           <div class="vc-mission-bar"><div class="vc-mission-fill" id="hud-mission-fill" style="width:0%;"></div></div>
           <div class="vc-mission-meta"><span id="hud-mission-prog">0 / 200 KM/H</span><span id="hud-mission-reward" style="color:#4dff88;">+$800</span></div>
         </div>
-        <div class="vc-radio-widget vc-infotainment" id="hud-radio">
-          <div class="vc-radio-row">
-            <button class="vc-radio-info" id="btn-radio-expand" title="Open Car Infotainment Radio">
-              <span class="vc-radio-art" id="radio-art"></span>
-              <span class="vc-radio-meta">
-                <strong id="radio-station">Punjabi Beats</strong>
-                <span id="radio-track">Midnight Dhol</span>
-              </span>
-            </button>
-            <div class="vc-radio-btns">
-              <button class="vc-radio-btn" id="btn-radio-prev" title="Previous Track">${ICON.prev(12)}</button>
-              <button class="vc-radio-btn" id="btn-radio-play" title="Play / Pause [U]">${ICON.pause(11)}</button>
-              <button class="vc-radio-btn" id="btn-radio-next" title="Next Track [N]">${ICON.next(12)}</button>
-            </div>
-          </div>
-          <div class="vc-radio-minibar"><div class="vc-radio-minifill" id="radio-mini-fill"></div></div>
-          <div class="vc-radio-drawer hidden" id="radio-drawer">
-            <div class="vc-radio-stations" id="radio-stations"></div>
-            <div class="vc-radio-seek-row">
-              <span id="radio-time-cur">0:00</span>
-              <input type="range" class="vc-radio-seek" id="radio-seek" min="0" max="100" value="0" aria-label="Track progress" />
-              <span id="radio-time-dur">2:08</span>
-            </div>
-            <div class="vc-radio-ctrl-row">
-              <button class="vc-radio-btn" id="btn-radio-shuffle" title="Shuffle">${ICON.shuffle(12)}</button>
-              <button class="vc-radio-btn" id="btn-radio-repeat" title="Repeat Track">${ICON.repeat(12)}</button>
-              <button class="vc-radio-btn" id="btn-radio-fav" title="Favourite Track">${ICON.heart(12)}</button>
-              <button class="vc-radio-btn" id="btn-radio-mute" title="Music ON / OFF">${ICON.volumeOn(12)}</button>
-              <input type="range" class="vc-radio-slider" id="radio-vol" min="0" max="100" value="65" aria-label="Music Volume" />
-            </div>
-            <div class="vc-radio-custom-row">
-              <label class="vc-radio-upload" title="Import a licensed MP3/WAV/OGG into this station">
-                <span>+ ADD LICENSED TRACK</span>
-                <input type="file" id="radio-file-input" accept="audio/*" hidden />
-              </label>
-            </div>
-          </div>
-        </div>
       </div>
 
       <div class="vc-heat-bar hidden" id="hud-heat-bar">
@@ -1315,107 +1264,19 @@ export class ViceCityGame {
           this.showCallout('STOP TO SHIFT R', 0.8);
         }
       },
-      onOrientationChange: (isPortrait) => {
-        if (isPortrait && this.phase === 'playing') {
-          this.togglePause();
-        }
+      onOrientationChange: () => {
         setTimeout(() => this.handleViewportResize(), 120);
+      },
+      onPresetChange: (preset) => {
+        this._syncHandlingPresetUI?.(preset);
       }
     });
-    // Also keep rotate overlay mounted on body-level container so it works on menu/garage too
+    // Also keep non-blocking rotate tip pill mounted so it shows politely on portrait phones
     if (this.mobileControls.rotateEl) {
       this.container.appendChild(this.mobileControls.rotateEl);
     }
     if (this.mobileControls.settingsEl) {
       this.container.appendChild(this.mobileControls.settingsEl);
-    }
-
-    // Wire Indian Car Infotainment Radio (Punjabi Beats · Bollywood Hits · Haryanvi Swag)
-    const radioEl = this.hudEl.querySelector('#hud-radio');
-    if (radioEl) {
-      const rArt = radioEl.querySelector('#radio-art');
-      const rSt = radioEl.querySelector('#radio-station');
-      const rTr = radioEl.querySelector('#radio-track');
-      const rMini = radioEl.querySelector('#radio-mini-fill');
-      const rSeek = radioEl.querySelector('#radio-seek');
-      const rCur = radioEl.querySelector('#radio-time-cur');
-      const rDur = radioEl.querySelector('#radio-time-dur');
-      const rPlay = radioEl.querySelector('#btn-radio-play');
-      const rShuf = radioEl.querySelector('#btn-radio-shuffle');
-      const rRep = radioEl.querySelector('#btn-radio-repeat');
-      const rFav = radioEl.querySelector('#btn-radio-fav');
-      const rMute = radioEl.querySelector('#btn-radio-mute');
-      const rVol = radioEl.querySelector('#radio-vol');
-      const rDrawer = radioEl.querySelector('#radio-drawer');
-      const rList = radioEl.querySelector('#radio-stations');
-      const rFileInput = radioEl.querySelector('#radio-file-input');
-
-      rList.innerHTML = '';
-      RADIO_STATIONS.forEach((st, idx) => {
-        const b = document.createElement('button');
-        b.className = 'vc-radio-chip';
-        b.dataset.idx = String(idx);
-        b.textContent = st.shortName;
-        b.title = `${st.name} · ${st.tagline}`;
-        b.onclick = () => { SoundManager.unlock(); PalmRadio.setStation(idx, 0); };
-        rList.appendChild(b);
-      });
-
-      const syncRadio = (info) => {
-        const st = info.station;
-        const tr = info.track;
-        if (rArt && rArt.dataset.st !== st.id) {
-          rArt.innerHTML = st.artSvg;
-          rArt.dataset.st = st.id;
-        }
-        if (rSt) rSt.textContent = st.name;
-        if (rTr && tr) rTr.textContent = tr.title;
-        if (rPlay) rPlay.innerHTML = info.paused ? ICON.play(11) : ICON.pause(11);
-        if (rShuf) rShuf.classList.toggle('active', info.shuffle);
-        if (rRep) rRep.classList.toggle('active', info.repeat);
-        if (rFav) {
-          rFav.classList.toggle('fav-on', info.isFavorite);
-          rFav.innerHTML = info.isFavorite ? ICON.heartFill(12) : ICON.heart(12);
-        }
-        if (rMute) rMute.innerHTML = info.muted || info.volume <= 0 ? ICON.volumeOff(12) : ICON.volumeOn(12);
-        if (rVol) rVol.value = String(Math.round(info.volume * 100));
-        if (info.progress) {
-          if (rMini) {
-            rMini.style.width = `${info.progress.pct}%`;
-            rMini.style.background = st.accent;
-          }
-          if (rSeek) rSeek.value = String(Math.round(info.progress.pct));
-          if (rCur) rCur.textContent = formatTrackTime(info.progress.current);
-          if (rDur) rDur.textContent = formatTrackTime(info.progress.duration);
-        }
-        rList.querySelectorAll('.vc-radio-chip').forEach((c) => {
-          c.classList.toggle('active', Number(c.dataset.idx) === info.stationIdx);
-        });
-        this._syncMusicSettingsUI?.(info);
-      };
-      PalmRadio.onChange(syncRadio);
-      PalmRadio._emit();
-
-      radioEl.querySelector('#btn-radio-expand').onclick = () => rDrawer.classList.toggle('hidden');
-      radioEl.querySelector('#btn-radio-prev').onclick = () => { SoundManager.unlock(); PalmRadio.prevTrack(); };
-      radioEl.querySelector('#btn-radio-next').onclick = () => { SoundManager.unlock(); PalmRadio.nextTrack(); };
-      rPlay.onclick = () => { SoundManager.unlock(); PalmRadio.togglePause(); };
-      rShuf.onclick = () => { SoundManager.unlock(); PalmRadio.toggleShuffle(); };
-      rRep.onclick = () => { SoundManager.unlock(); PalmRadio.toggleRepeat(); };
-      rFav.onclick = () => { SoundManager.unlock(); PalmRadio.toggleFavorite(); };
-      rMute.onclick = () => { SoundManager.unlock(); PalmRadio.toggleMute(); };
-      rVol.oninput = () => { SoundManager.unlock(); PalmRadio.setVolume(Number(rVol.value) / 100); };
-      rSeek.oninput = () => { SoundManager.unlock(); PalmRadio.seek(Number(rSeek.value) / 100); };
-      if (rFileInput) {
-        rFileInput.onchange = async () => {
-          const f = rFileInput.files?.[0];
-          if (!f) return;
-          SoundManager.unlock();
-          const tr = await PalmRadio.addLicensedTrack(f, PalmRadio.prefs.stationIdx);
-          if (tr) this.showCallout(`♪ ADDED TO ${PalmRadio.getStation().name.toUpperCase()}`, 1.8);
-          rFileInput.value = '';
-        };
-      }
     }
 
     this.hudEl.querySelector('#btn-hud-weather').onclick = () => this.cycleTimeOfDay();
@@ -1482,10 +1343,9 @@ export class ViceCityGame {
     this.missionsEl.querySelector('#btn-missions-close').onclick = () => {
       SoundManager.playClick();
       this.missionsEl.classList.add('hidden');
-      PalmRadio.setDialogueDucking(false);
     };
 
-    // 5. Settings & How to Play Modal (with live Music ON/OFF, Volume & Licensed Track Loader!)
+    // 5. Settings & Controls Modal (with Handling Presets + SFX Toggle — zero radio/music!)
     this.helpEl = document.createElement('div');
     this.helpEl.className = 'vc-help-modal hidden';
     this.helpEl.innerHTML = `
@@ -1494,52 +1354,19 @@ export class ViceCityGame {
           <div class="vc-help-title">SETTINGS &amp; CONTROLS · PALM CITY DRIFT</div>
           <button class="vc-help-close" id="btn-help-close" title="Close">${ICON.close(15)}</button>
         </div>
-        <div class="vc-music-settings-card vc-info-deck">
-          <div class="vc-info-head">
-            <div class="vc-info-now">
-              <div class="vc-info-art" id="set-music-art"></div>
-              <div class="vc-info-meta">
-                <div class="vc-info-eyebrow" id="set-music-stname">PUNJABI BEATS</div>
-                <div class="vc-info-title" id="set-music-title">Midnight Dhol</div>
-                <div class="vc-info-artist" id="set-music-artist">Palm City Studio · Original Instrumental</div>
-              </div>
-            </div>
-            <button class="vc-ms-toggle active" id="btn-set-music-toggle">MUSIC ON</button>
+        <div class="vc-handling-card">
+          <div class="vc-hc-top">
+            <div class="vc-hc-title">${ICON.sliders(14)}<span>HANDLING PRESET</span></div>
+            <span class="vc-hc-sub" id="set-handling-desc">Responsive sports-car feel</span>
           </div>
-
-          <div class="vc-radio-seek-row">
-            <span id="set-music-cur">0:00</span>
-            <input type="range" class="vc-radio-seek" id="set-music-seek" min="0" max="100" value="0" aria-label="Track seek" />
-            <span id="set-music-dur">2:08</span>
+          <div class="vc-hc-btns">
+            <button type="button" class="vc-hc-btn" data-set-hp="arcade"><strong>ARCADE</strong><span>Forgiving grip &amp; easy drifts</span></button>
+            <button type="button" class="vc-hc-btn active" data-set-hp="balanced"><strong>BALANCED</strong><span>Default · Smooth &amp; real</span></button>
+            <button type="button" class="vc-hc-btn" data-set-hp="simulation"><strong>SIMULATION</strong><span>Direct steering &amp; full slip</span></button>
           </div>
-
-          <div class="vc-info-transport">
-            <button class="vc-radio-btn" id="btn-set-shuffle" title="Shuffle">${ICON.shuffle(13)}</button>
-            <button class="vc-radio-btn" id="btn-set-prev" title="Previous Track">${ICON.prev(14)}</button>
-            <button class="vc-info-playbtn" id="btn-set-play" title="Play / Pause">${ICON.pause(14)}</button>
-            <button class="vc-radio-btn" id="btn-set-next" title="Next Track">${ICON.next(14)}</button>
-            <button class="vc-radio-btn" id="btn-set-repeat" title="Repeat Track">${ICON.repeat(13)}</button>
-            <button class="vc-radio-btn" id="btn-set-fav" title="Favourite">${ICON.heart(13)}</button>
-            <div class="vc-ms-vol">
-              ${ICON.volumeOn(13)}
-              <input type="range" class="vc-radio-slider" id="set-music-vol" min="0" max="100" value="65" aria-label="Music Volume" />
-              <b id="set-music-vol-lbl">65%</b>
-            </div>
+          <div class="vc-hc-foot">
+            <button type="button" class="vc-dock-btn" id="btn-open-mob-tune">${ICON.settings(13)}<span>FINE-TUNE SENSITIVITY</span></button>
           </div>
-
-          <div class="vc-info-stations" id="set-music-stations"></div>
-
-          <div class="vc-info-tabs">
-            <button class="vc-info-tab active" data-rtab="tracks">STATION TRACKS</button>
-            <button class="vc-info-tab" data-rtab="favs">${ICON.heart(11)} FAVOURITES</button>
-            <button class="vc-info-tab" data-rtab="recent">${ICON.clock(11)} RECENT</button>
-            <label class="vc-radio-upload" style="margin-left:auto;" title="Import licensed MP3/WAV/OGG into the active Indian station">
-              <span>+ ADD LICENSED AUDIO</span>
-              <input type="file" id="set-music-file" accept="audio/*" hidden />
-            </label>
-          </div>
-          <div class="vc-info-list" id="set-music-list"></div>
-          <div class="vc-ms-note">Strictly <b>Punjabi Beats</b>, <b>Bollywood Hits</b> &amp; <b>Haryanvi Swag</b>. Built-in tracks are 100% original instrumentals; commercial songs require a licence and can be imported locally only if you hold rights.</div>
         </div>
         <div class="vc-help-grid">
           <div class="vc-help-section">
@@ -1551,175 +1378,47 @@ export class ViceCityGame {
             <div class="vc-key-row"><span>Car Horn</span><kbd class="vc-kbd">H</kbd></div>
           </div>
           <div class="vc-help-section">
-            <h3>World, Radio &amp; Modes</h3>
+            <h3>World &amp; Modes</h3>
             <div class="vc-key-row"><span>Camera (Chase/Wide/Hood)</span><kbd class="vc-kbd">C</kbd></div>
             <div class="vc-key-row"><span>Sky (Dusk / Night / Day)</span><kbd class="vc-kbd">T</kbd></div>
-            <div class="vc-key-row"><span>Next Station / Play-Pause</span><span><kbd class="vc-kbd">N</kbd> <kbd class="vc-kbd">U</kbd></span></div>
             <div class="vc-key-row"><span>Toggle 3D Rain / Police</span><span><kbd class="vc-kbd">G</kbd> <kbd class="vc-kbd">B</kbd></span></div>
             <div class="vc-key-row"><span>EMP Shockwave Blast</span><kbd class="vc-kbd">E</kbd></div>
-            <div class="vc-key-row"><span>Audio / Pause / Reset</span><span><kbd class="vc-kbd">M</kbd> <kbd class="vc-kbd">P</kbd> <kbd class="vc-kbd">R</kbd></span></div>
+            <div class="vc-key-row"><span>SFX Mute / Pause / Reset</span><span><kbd class="vc-kbd">M</kbd> <kbd class="vc-kbd">P</kbd> <kbd class="vc-kbd">R</kbd></span></div>
           </div>
         </div>
         <div class="vc-help-tip">
-          <b>Auto-adapts to AZERTY / QWERTY layouts!</b> Music auto-starts on first click, ducks softly during mission briefings &amp; instructions, and keeps playing seamlessly across missions.
+          <b>Auto-adapts to AZERTY / QWERTY &amp; Mobile Touch!</b> Engine, tire screech, drifting, braking, horn &amp; collision SFX stay crisp with zero background music overhead.
         </div>
         <button class="vc-play-btn" id="btn-help-gotit" style="width:100%;font-size:17px;padding:12px 24px;">GOT IT · LET'S RACE</button>
       </div>
     `;
     this.container.appendChild(this.helpEl);
 
-    // Wire Settings Infotainment Radio Deck (3 Indian stations only!)
-    const setArt = this.helpEl.querySelector('#set-music-art');
-    const setStName = this.helpEl.querySelector('#set-music-stname');
-    const setTitle = this.helpEl.querySelector('#set-music-title');
-    const setArtist = this.helpEl.querySelector('#set-music-artist');
-    const setToggle = this.helpEl.querySelector('#btn-set-music-toggle');
-    const setSeek = this.helpEl.querySelector('#set-music-seek');
-    const setCur = this.helpEl.querySelector('#set-music-cur');
-    const setDur = this.helpEl.querySelector('#set-music-dur');
-    const setPlay = this.helpEl.querySelector('#btn-set-play');
-    const setShuf = this.helpEl.querySelector('#btn-set-shuffle');
-    const setRep = this.helpEl.querySelector('#btn-set-repeat');
-    const setFav = this.helpEl.querySelector('#btn-set-fav');
-    const setVol = this.helpEl.querySelector('#set-music-vol');
-    const setVolLbl = this.helpEl.querySelector('#set-music-vol-lbl');
-    const setFile = this.helpEl.querySelector('#set-music-file');
-    const setStations = this.helpEl.querySelector('#set-music-stations');
-    const setList = this.helpEl.querySelector('#set-music-list');
-    this._radioListTab = 'tracks';
-
-    if (setStations) {
-      setStations.innerHTML = '';
-      RADIO_STATIONS.forEach((st, idx) => {
-        const b = document.createElement('button');
-        b.className = 'vc-info-stbtn';
-        b.dataset.idx = String(idx);
-        b.style.setProperty('--st-acc', st.accent);
-        b.innerHTML = `<strong>${st.name}</strong><span>${st.tagline}</span>`;
-        b.onclick = () => {
-          SoundManager.unlock();
-          PalmRadio.setStation(idx, 0);
-          if (!SoundManager.musicActive) SoundManager.startMusic();
-        };
-        setStations.appendChild(b);
-      });
-    }
-
-    const renderRadioList = (info) => {
-      if (!setList) return;
-      setList.innerHTML = '';
-      let rows = [];
-      if (this._radioListTab === 'tracks') {
-        rows = (info.playlist || []).map((t, i) => ({
-          id: t.id, title: t.title, artist: t.artist, sIdx: info.stationIdx, tIdx: i, active: i === info.trackIdx, dur: t.durationSec || 120
-        }));
-      } else if (this._radioListTab === 'favs') {
-        RADIO_STATIONS.forEach((st, sIdx) => {
-          PalmRadio.getPlaylist(sIdx).forEach((t, tIdx) => {
-            if (info.favorites.includes(t.id)) {
-              rows.push({
-                id: t.id, title: t.title, artist: `${st.name} · ${t.artist}`, sIdx, tIdx,
-                active: sIdx === info.stationIdx && tIdx === info.trackIdx, dur: t.durationSec || 120
-              });
-            }
-          });
-        });
-      } else {
-        rows = (info.recent || []).map((r) => ({
-          id: r.id, title: r.title, artist: `${r.stationName} · ${r.artist}`, sIdx: r.stationIdx, tIdx: r.trackIdx,
-          active: r.id === info.track?.id, dur: 120
-        }));
-      }
-      if (!rows.length) {
-        setList.innerHTML = `<div class="vc-info-empty">${this._radioListTab === 'favs' ? 'Tap the heart icon to save favourite tracks.' : 'No tracks yet.'}</div>`;
-        return;
-      }
-      rows.forEach((r) => {
-        const el = document.createElement('button');
-        el.className = `vc-info-row ${r.active ? 'active' : ''}`;
-        const liked = info.favorites.includes(r.id);
-        el.innerHTML = `
-          <span class="vc-info-row-play">${r.active ? ICON.volumeOn(12) : ICON.play(11)}</span>
-          <span class="vc-info-row-meta"><b>${r.title}</b><small>${r.artist}</small></span>
-          <span class="vc-info-row-fav ${liked ? 'on' : ''}">${liked ? ICON.heartFill(12) : ''}</span>
-        `;
-        el.onclick = () => {
-          SoundManager.unlock();
-          PalmRadio.setStation(r.sIdx, r.tIdx);
-          if (!SoundManager.musicActive) SoundManager.startMusic();
-        };
-        setList.appendChild(el);
+    const hpDescMap = {
+      arcade: 'Extra forgiving grip & easy drift recovery',
+      balanced: 'Responsive sports-car feel (recommended)',
+      simulation: 'Direct steering & full rear slip control'
+    };
+    this._syncHandlingPresetUI = (preset) => {
+      const p = preset || this.mobileControls?.settings?.handlingPreset || 'balanced';
+      const sub = this.helpEl.querySelector('#set-handling-desc');
+      if (sub) sub.textContent = hpDescMap[p] || hpDescMap.balanced;
+      this.helpEl.querySelectorAll('[data-set-hp]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.setHp === p);
       });
     };
-
-    this.helpEl.querySelectorAll('[data-rtab]').forEach((btn) => {
-      btn.onclick = () => {
-        this._radioListTab = btn.dataset.rtab;
-        this.helpEl.querySelectorAll('[data-rtab]').forEach((b) => b.classList.toggle('active', b === btn));
-        PalmRadio._emit();
+    this._syncHandlingPresetUI();
+    this.helpEl.querySelectorAll('[data-set-hp]').forEach((b) => {
+      b.onclick = () => {
+        SoundManager.unlock();
+        SoundManager.playClick();
+        this.mobileControls?.setHandlingPreset(b.dataset.setHp);
+        this._syncHandlingPresetUI(b.dataset.setHp);
       };
     });
-
-    this._syncMusicSettingsUI = (info) => {
-      const st = info.station;
-      const tr = info.track;
-      const on = !info.muted && !info.paused;
-      if (setArt && setArt.dataset.st !== st.id) {
-        setArt.innerHTML = st.artSvg;
-        setArt.dataset.st = st.id;
-      }
-      if (setStName) { setStName.textContent = st.name.toUpperCase(); setStName.style.color = st.accent; }
-      if (setTitle && tr) setTitle.textContent = tr.title;
-      if (setArtist && tr) setArtist.textContent = tr.artist;
-      if (setToggle) { setToggle.textContent = on ? 'MUSIC ON' : 'MUSIC OFF'; setToggle.classList.toggle('active', on); }
-      if (setPlay) setPlay.innerHTML = info.paused ? ICON.play(14) : ICON.pause(14);
-      if (setShuf) setShuf.classList.toggle('active', info.shuffle);
-      if (setRep) setRep.classList.toggle('active', info.repeat);
-      if (setFav) {
-        setFav.classList.toggle('fav-on', info.isFavorite);
-        setFav.innerHTML = info.isFavorite ? ICON.heartFill(13) : ICON.heart(13);
-      }
-      if (info.progress) {
-        if (setSeek) setSeek.value = String(Math.round(info.progress.pct));
-        if (setCur) setCur.textContent = formatTrackTime(info.progress.current);
-        if (setDur) setDur.textContent = formatTrackTime(info.progress.duration);
-      }
-      const pct = Math.round((info.volume ?? 0.65) * 100);
-      if (setVol) setVol.value = String(pct);
-      if (setVolLbl) setVolLbl.textContent = `${pct}%`;
-      setStations?.querySelectorAll('.vc-info-stbtn').forEach((c) => {
-        c.classList.toggle('active', Number(c.dataset.idx) === info.stationIdx);
-      });
-      renderRadioList(info);
-    };
-    PalmRadio._emit();
-
-    setToggle?.addEventListener('click', () => {
-      SoundManager.unlock();
-      const willEnable = PalmRadio.prefs.muted || PalmRadio.prefs.paused;
-      PalmRadio.prefs.paused = false;
-      PalmRadio.setEnabled(willEnable);
-      if (willEnable) SoundManager.startMusic();
-    });
-    this.helpEl.querySelector('#btn-set-prev')?.addEventListener('click', () => { SoundManager.unlock(); PalmRadio.prevTrack(); });
-    this.helpEl.querySelector('#btn-set-next')?.addEventListener('click', () => { SoundManager.unlock(); PalmRadio.nextTrack(); });
-    setPlay?.addEventListener('click', () => { SoundManager.unlock(); PalmRadio.togglePause(); if (!SoundManager.musicActive) SoundManager.startMusic(); });
-    setShuf?.addEventListener('click', () => { SoundManager.unlock(); PalmRadio.toggleShuffle(); });
-    setRep?.addEventListener('click', () => { SoundManager.unlock(); PalmRadio.toggleRepeat(); });
-    setFav?.addEventListener('click', () => { SoundManager.unlock(); PalmRadio.toggleFavorite(); });
-    setSeek?.addEventListener('input', () => { SoundManager.unlock(); PalmRadio.seek(Number(setSeek.value) / 100); });
-    setVol?.addEventListener('input', () => {
-      SoundManager.unlock();
-      PalmRadio.setVolume(Number(setVol.value) / 100);
-      if (!SoundManager.musicActive) SoundManager.startMusic();
-    });
-    setFile?.addEventListener('change', async () => {
-      const f = setFile.files?.[0];
-      if (!f) return;
-      SoundManager.unlock();
-      await PalmRadio.addLicensedTrack(f, PalmRadio.prefs.stationIdx);
-      SoundManager.startMusic();
-      setFile.value = '';
+    this.helpEl.querySelector('#btn-open-mob-tune')?.addEventListener('click', () => {
+      this.helpEl.classList.add('hidden');
+      this.mobileControls?.openSettings();
     });
 
     // Race Results Modal buttons (with CrazyGames-compliant Midgame & Rewarded Ad hooks)
@@ -2648,21 +2347,15 @@ export class ViceCityGame {
       }
     }, { passive: false });
 
-    // Unlock Web Audio and auto-start city radio cleanly on first gesture (browser autoplay safe!)
+    // Unlock Web Audio SFX cleanly on first gesture (no background music!)
     window.addEventListener('pointerdown', () => {
       SoundManager.unlock();
-      if (!SoundManager.musicActive && !PalmRadio.prefs.muted && !PalmRadio.prefs.paused) {
-        SoundManager.startMusic();
-      }
     }, { passive: true });
 
     window.addEventListener('keydown', (e) => {
       // Never intercept browser shortcuts like Ctrl/Cmd+W or Ctrl/Cmd+R
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       SoundManager.unlock();
-      if (!SoundManager.musicActive && !PalmRadio.prefs.muted && !PalmRadio.prefs.paused) {
-        SoundManager.startMusic();
-      }
       const code = e.code;
       const k = e.key.toLowerCase();
       this.keys[code] = true;
@@ -2695,15 +2388,6 @@ export class ViceCityGame {
       if (code === 'KeyC') this.cycleCamera();
       else if (code === 'KeyF' && this.phase === 'playing') this.togglePhotoMode();
       else if (code === 'KeyT') this.cycleTimeOfDay();
-      else if (code === 'KeyN') {
-        SoundManager.unlock();
-        PalmRadio.nextTrack();
-        this.showCallout(`♪ ${PalmRadio.getStation().name} · ${PalmRadio.getTrack().title}`, 1.2);
-      } else if (code === 'KeyU') {
-        SoundManager.unlock();
-        PalmRadio.togglePause();
-        this.showCallout(PalmRadio.prefs.paused ? 'RADIO PAUSED' : `♪ ${PalmRadio.getTrack().title}`, 1.0);
-      }
       else if (code === 'KeyG') {
         this.rainEnabled = !this.rainEnabled;
         if (this.rainLines) this.rainLines.visible = this.rainEnabled;
@@ -2719,10 +2403,9 @@ export class ViceCityGame {
         const m = SoundManager.toggleMute();
         this.prefs.muted = m;
         savePrefs(this.prefs);
-        if (!m && this.phase === 'playing') SoundManager.startMusic();
         const mb = this.hudEl?.querySelector('#btn-hud-mute');
         if (mb) mb.innerHTML = m ? ICON.volumeOff(15) : ICON.volumeOn(15);
-        this.showCallout(m ? 'AUDIO OFF' : 'AUDIO ON', 1.0);
+        this.showCallout(m ? 'SFX OFF' : 'SFX ON', 1.0);
       } else if (code === 'KeyH') {
         SoundManager.unlock();
         SoundManager.playTone(340, 0.24, 'sawtooth', 0.14);
@@ -3156,7 +2839,7 @@ export class ViceCityGame {
   }
 
   savePhotoSnapshot() {
-    if (this.postFX) this.postFX.render();
+    if (this.postFX) this.renderFrame();
     else this.renderer.render(this.scene, this.camera);
     const src = this.renderer.domElement;
     const out = document.createElement('canvas');
@@ -3271,9 +2954,17 @@ export class ViceCityGame {
 
   openMissionSelect() {
     if (!this.missionsEl) return;
-    PalmRadio.setDialogueDucking(true);
     this.renderMissionGrid();
     this.missionsEl.classList.remove('hidden');
+  }
+
+  renderFrame() {
+    // Bypass expensive full-screen EffectComposer passes on mobile / low-FPS for silky 30–60 FPS!
+    if (this.heavyFXEnabled && this.postFX) {
+      this.postFX.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   renderMissionGrid() {
@@ -4334,19 +4025,24 @@ export class ViceCityGame {
       this.postFX.blurPass.uniforms.uBlurAmount.value = targetBlur;
     }
 
-    // Automatic rolling-FPS governor (turns OFF #7, #8, #10 if FPS drops below 42!)
+    // Automatic rolling-FPS governor (switches directly to fast renderer + lower DPR on mobile if needed!)
     this.fpsAccum += dt;
     this.fpsFrames++;
     if (this.fpsAccum >= 1.2) {
       const fps = this.fpsFrames / this.fpsAccum;
       this.fpsAccum = 0;
       this.fpsFrames = 0;
-      if (fps < 42 && this.heavyFXEnabled) {
-        this.heavyFXEnabled = false;
+      if (fps < 36) {
+        this.lowFpsStreak++;
         this.highFpsStreak = 0;
-      } else if (fps > 55 && !this.heavyFXEnabled) {
+        if (this.heavyFXEnabled) this.heavyFXEnabled = false;
+        if (this.isPhone && this.lowFpsStreak >= 2 && this.renderer.getPixelRatio() > 0.85) {
+          this.renderer.setPixelRatio(0.85);
+        }
+      } else if (fps > 52) {
+        this.lowFpsStreak = 0;
         this.highFpsStreak++;
-        if (this.highFpsStreak >= 3) {
+        if (this.highFpsStreak >= 3 && !this.isPhone && !this.heavyFXEnabled) {
           this.heavyFXEnabled = true;
           this.highFpsStreak = 0;
         }
@@ -4376,7 +4072,7 @@ export class ViceCityGame {
         p.z + Math.cos(this.orbitAngle) * horiz
       );
       this.camera.lookAt(p.x, (p.y || 0) + 0.85, p.z);
-      this.postFX.render();
+      this.renderFrame();
       return;
     }
 
@@ -4422,7 +4118,7 @@ export class ViceCityGame {
         SHOWROOM_POS.z + Math.cos(this.orbitAngle) * horiz
       );
       this.camera.lookAt(SHOWROOM_POS.x, SHOWROOM_POS.y + this.garageFocusY, SHOWROOM_POS.z);
-      this.postFX.render();
+      this.renderFrame();
       return;
     }
 
@@ -4460,7 +4156,7 @@ export class ViceCityGame {
         }
       }
       if (this.rainEnabled) updateRainSystem(this.rainLines, dt, carPos, 18);
-      this.postFX.render();
+      this.renderFrame();
       return;
     }
     this.showroomLights.visible = false;
@@ -4486,7 +4182,7 @@ export class ViceCityGame {
         }
       }
       if (this.rainEnabled) updateRainSystem(this.rainLines, dt, carPos, 18);
-      this.postFX.render();
+      this.renderFrame();
       return;
     }
 
@@ -4541,7 +4237,7 @@ export class ViceCityGame {
       this.camera.position.set(p.x + Math.sin(ang) * 7.6, winY + 2.55, p.z + Math.cos(ang) * 7.6);
       this.camera.lookAt(p.x, winY + 0.9, p.z);
       this.updateHUD(dt);
-      this.postFX.render();
+      this.renderFrame();
       if (this.slowMoTimer <= 0 && this.pendingResults) {
         this.finalizeRaceResults(this.pendingResults.entries, this.pendingResults.myRank);
       }
@@ -4788,7 +4484,7 @@ export class ViceCityGame {
     this.updateCamera(dt);
     this.updateRivalBadges();
     this.updateHUD(dt);
-    this.postFX.render();
+    this.renderFrame();
 
     // Live Rear-View Mirror inset rendered straight to top-center WebGL scissor box (skipped on compact phones!)
     const showMirror = this.phase === 'playing' && this.mode === 'race' && window.innerHeight > 540;

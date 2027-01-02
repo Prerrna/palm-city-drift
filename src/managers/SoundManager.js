@@ -1,6 +1,5 @@
-// Procedural Web Audio synth sound manager with gapless 5-station PalmRadio,
-// virtual 6-gear engine resonance, tire screech, and crisp racing SFX.
-import { PalmRadio } from '../game3d/PalmRadio.js';
+// Procedural Web Audio synth sound manager — SFX only (engine, dual-bank exhaust,
+// gear shifts, tire screech, drifting, collisions, braking, horns, UI clicks).
 
 class SoundManagerImpl {
   constructor() {
@@ -16,9 +15,6 @@ class SoundManagerImpl {
     this.driftGain = null;
     this.muted = false;
     this.initialized = false;
-    this.beatTimer = null;
-    this.beatStep = 0;
-    this.musicActive = false;
     this.currentSpeedRatio = 0;
     this.enginePitchMult = 1.0;
     this.lastGear = 1;
@@ -148,8 +144,6 @@ class SoundManagerImpl {
       this.windSource.start();
 
       this.initialized = true;
-      PalmRadio.attach(this.ctx, this.master, this.noiseBuffer);
-      if (this.musicActive) PalmRadio.start();
     } catch {
       // Web Audio blocked or unavailable
     }
@@ -177,8 +171,6 @@ class SoundManagerImpl {
 
   updateContinuous(speedRatio, isDrifting, isBoosting) {
     this.currentSpeedRatio = Math.max(0, Math.min(1, speedRatio || 0));
-    PalmRadio.setSpeedRatio(this.currentSpeedRatio);
-    PalmRadio.setDucking(Boolean(isDrifting || isBoosting || this.currentSpeedRatio > 0.72));
     this.currentSpeedRatio = Math.max(0, Math.min(1.5, speedRatio));
     if (!this.initialized || !this.ctx) return;
     if (this.ctx.state === 'suspended' && !this.muted) {
@@ -392,19 +384,6 @@ class SoundManagerImpl {
 
   playHiHat(open = false, volume = 0.055) {
     this.playNoiseBurst(open ? 0.12 : 0.028, open ? 6800 : 8800, volume);
-  }
-
-  startMusic() {
-    this.musicActive = true;
-    if (this.initialized && this.ctx && this.master) {
-      PalmRadio.attach(this.ctx, this.master, this.noiseBuffer);
-    }
-    PalmRadio.start();
-  }
-
-  stopMusic() {
-    this.musicActive = false;
-    PalmRadio.stop();
   }
 }
 
