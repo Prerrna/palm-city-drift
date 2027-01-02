@@ -489,18 +489,103 @@ export function buildCarModel3D(carDef, options = {}) {
   requestBlenderCarGLB(style, (template) => {
     const inst = template.clone(true);
     const isExactScan = style === 'redwing';
-    const isLiveryGLB = style === 'gt3r' || style === '155ti' || style === 'gtam';
+    const isModularGLB = style === 'gt3r' || style === '155ti' || style === 'gtam' || style === 'cyber';
+    const hasCustomPaint = Boolean(carDef.paintId && carDef.paintId !== 'factory');
+
+    // Permanently drop any stray Blender Icosphere helper meshes before computing bounds
+    const toRemove = [];
+    inst.traverse((node) => {
+      if (node.isMesh && (node.name || '').toLowerCase().includes('icosphere')) {
+        toRemove.push(node);
+      }
+    });
+    for (const bad of toRemove) {
+      bad.visible = false;
+      if (bad.parent) bad.parent.remove(bad);
+    }
 
     inst.traverse((node) => {
-      if (!isExactScan && !isLiveryGLB && node.name === 'SpoilerWing' && options.isPlayer && custom.spoiler === 'none') {
+      const nLower = (node.name || '').toLowerCase();
+      if (options.isPlayer && custom.spoiler === 'none' &&
+          (nLower.includes('spoilerwing') || nLower.includes('wingblade') || nLower.includes('wingend') ||
+           nLower.includes('wingstrut') || nLower.includes('rearwing') || nLower.includes('wing_main') ||
+           nLower.includes('wing_flap') || nLower.includes('wing_endplate') || nLower.includes('wing_swanneck') ||
+           nLower.includes('wing_dorsal'))) {
         node.visible = false;
       }
       if (node.isMesh && node.material) {
         const mats = Array.isArray(node.material) ? node.material.map((m) => m.clone()) : [node.material.clone()];
         mats.forEach((m) => {
-          const mName = (m.name || '').replace(/\.\d+$/, '');
-          if (isLiveryGLB) {
-            m.envMapIntensity = 0.82;
+          const mRaw = m.name || '';
+          const mName = mRaw.replace(/\.\d+$/, '');
+          const mLow = mRaw.toLowerCase();
+          if (isModularGLB) {
+            const isWingPart = nLower.includes('wing') || nLower.includes('spoiler') || nLower.includes('banner') || mLow.includes('carbon');
+            const isBodyPaint = !isWingPart && (
+              mLow.startsWith('paint_body') || mName === 'CyberPaint' || mLow.includes('ext_carpaint') ||
+              (style === '155ti' && mLow.includes('carpaint') && !mLow.includes('int_')) ||
+              (style === 'gtam' && (mLow.includes('paint_material') || mLow.includes('coloured_material')))
+            );
+            const isRim = mLow.startsWith('rim_metal') || mName === 'CarRim' || (mLow.includes('ext_rim') && !mLow.includes('blur'));
+            const isCaliper = mLow.startsWith('caliper_paint') || mName === 'CarCaliper' || mLow.includes('caliper') || mLow.includes('calliper');
+            const isGlass = mLow.startsWith('glass_tintable') || mLow.includes('ext_windows') || mLow.includes('int_windows') || mLow.includes('window_material') || (mLow.includes('windows') && !mLow.includes('decal'));
+            const isHead = mLow.startsWith('headlight_emit') || mName === 'CarHeadlight' || mLow.includes('emissive_light_front') || mLow.includes('head_lights');
+            const isTail = mLow.startsWith('taillight_emit') || mName === 'CarTaillight' || mLow.includes('emissive_light_rear') || mLow.includes('tail_lights');
+            const isRotor = mLow.startsWith('brake_disc') || mName === 'CarRotor';
+
+            if (isBodyPaint) {
+              if (hasCustomPaint) {
+                // KEEP the original livery texture (m.map) so #91/#8/#87 decals, racing stripes,
+                // sponsor marks & panel seams stay 100% intact while shifting ONLY the paint colour!
+                const tintCol = new THREE.Color(carDef.primaryColor);
+                if (m.map) tintCol.lerp(new THREE.Color(0xffffff), 0.16);
+                m.color.copy(tintCol);
+              }
+              if (options.isPlayer && (hasCustomPaint || finishOpt.id !== DEFAULT_CUSTOM.paintFinish)) {
+                m.metalness = finishOpt.metalness;
+                m.roughness = finishOpt.roughness;
+                if ('clearcoat' in m) m.clearcoat = finishOpt.clearcoat;
+                if ('clearcoatRoughness' in m) m.clearcoatRoughness = finishOpt.ccRough;
+                m.envMapIntensity = Math.max(0.75, finishOpt.env);
+                m.needsUpdate = true;
+              } else {
+                m.envMapIntensity = 0.88;
+              }
+            } else if (isRim) {
+              if (options.isPlayer && rimOpt.color !== null) {
+                m.color.setHex(rimOpt.color);
+                m.metalness = 0.88;
+                m.roughness = rimOpt.id === 'chrome' ? 0.12 : 0.24;
+                m.needsUpdate = true;
+              }
+              m.envMapIntensity = 0.86;
+            } else if (isCaliper) {
+              if (options.isPlayer && caliperOpt.color !== null) {
+                m.color.setHex(caliperOpt.color);
+                m.needsUpdate = true;
+              }
+            } else if (isGlass) {
+              m.envMapIntensity = 0.92;
+              if (options.isPlayer && tintOpt.color !== null) {
+                m.transparent = true;
+                m.color.setHex(tintOpt.color);
+                m.opacity = tintOpt.opacity ?? 0.78;
+                m.roughness = 0.06;
+                m.metalness = 0.45;
+                m.needsUpdate = true;
+              }
+            } else if (isHead) {
+              if (options.isPlayer && headOpt.id !== DEFAULT_CUSTOM.headlights) {
+                m.color.setHex(headOpt.color);
+                if (m.emissive) m.emissive.setHex(headOpt.color);
+              }
+            } else if (isTail) {
+              carObj.tailMat = m;
+            } else if (isRotor) {
+              carObj.rotors.push(m);
+            } else {
+              m.envMapIntensity = 0.78;
+            }
             m.side = THREE.DoubleSide;
           } else if (isExactScan) {
             if (mName === 'paint_red') {
