@@ -430,25 +430,84 @@ export function buildBridgeWorld(scene, preset) {
     if (h > 44) beaconCoords.push([bx, baseY + h + phH + 1.4, bz]);
   };
 
-  // (a) Central Interior City District (framed on all 4 sides by Sea Link, Coastal Hwy, Industrial & Main City!)
-  for (let x = -468; x <= -104; x += 52) {
-    for (let z = -268; z <= 278; z += 52) {
+  // (0) Tight Street-Frontage Canyon Buildings seated directly flush behind the curved footpath (lat=23.2m)!
+  // Zero empty gap between sidewalk and buildings, zero road overlap, zero extra draw calls!
+  const placedFrontage = [];
+  const frontStations = getBridgeStations();
+  const fnLen = frontStations.length;
+  const isClearFrontage = (bx, bz, srcIdx, minClear) => {
+    if (bx > -58 || bx < -885 || bz < -475 || bz > 460) return false;
+    const minD2 = minClear * minClear;
+    for (let k = 0; k < fnLen; k += 2) {
+      let di = Math.abs(k - srcIdx);
+      if (di > fnLen * 0.5) di = fnLen - di;
+      if (di < 18) continue;
+      const fs = frontStations[k];
+      const dx = bx - fs.x;
+      const dz = bz - fs.z;
+      if (dx * dx + dz * dz < minD2) return false;
+    }
+    for (const [ox, oz] of placedFrontage) {
+      const dx = bx - ox;
+      const dz = bz - oz;
+      if (dx * dx + dz * dz < 23 * 23) return false;
+    }
+    return true;
+  };
+  const fHash = (n) => {
+    const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+    return s - Math.floor(s);
+  };
+  for (let idx = 206; idx <= 486; idx += 4) {
+    const fs = frontStations[idx];
+    if (fs.y > 3.2) continue;
+    for (const side of [-1, 1]) {
+      const rnd = fHash(idx * 17.3 + side * 9.1);
+      if (rnd < 0.08) continue; // occasional sunlit side-alley framing the mountains
+      const w = 19 + fHash(idx * 5.7 + side) * 5; // depth perpendicular to road
+      const d = 19 + fHash(idx * 11.3 + side) * 7; // width along road
+      const lat = 22.8 + w * 0.5; // front facade kisses footpath edge (23.2m)!
+      const bx = fs.x + fs.nx * (side * lat);
+      const bz = fs.z + fs.nz * (side * lat);
+      if (!isClearFrontage(bx, bz, idx, lat + 1.5)) continue;
+      const isInd = fs.x < -480 && fs.z > -265 && fs.z < 265;
+      const isMain = fs.z < -265;
+      const h = isMain
+        ? 28 + rnd * 38
+        : isInd
+          ? 16 + rnd * 20
+          : 20 + rnd * 28;
+      const fam = isMain
+        ? (rnd < 0.58 ? 0 : 1)
+        : isInd
+          ? (rnd < 0.55 ? 2 : 0)
+          : (rnd < 0.52 ? 1 : (rnd < 0.78 ? 2 : 0));
+      pushCityBuilding(bx, bz, w, d, h, 0.6, fs.yaw, fam);
+      placedFrontage.push([bx, bz]);
+    }
+  }
+
+  // (a) Central Interior City District (tightly backing the frontage row!)
+  for (let x = -468; x <= -104; x += 48) {
+    for (let z = -268; z <= 278; z += 48) {
       if (Math.random() < 0.14) continue;
       const bx = x + (Math.random() - 0.5) * 10;
       const bz = z + (Math.random() - 0.5) * 10;
       if (isNearRoadCorridor(bx, bz, 30)) continue;
+      if (placedFrontage.some(([ox, oz]) => (bx - ox) ** 2 + (bz - oz) ** 2 < 26 * 26)) continue;
       const h = 18 + Math.random() * (z < -40 ? 48 : 34);
       const fam = z < -60 ? (Math.random() < 0.62 ? 0 : 1) : (Math.random() < 0.48 ? 1 : (Math.random() < 0.65 ? 2 : 0));
       pushCityBuilding(bx, bz, 22 + Math.random() * 12, 22 + Math.random() * 12, h, 0.6, (Math.random() - 0.5) * 0.12, fam);
     }
   }
   // (b) Solid outer west metropolitan skyline (strictly inside west plateau X: -920..-620!)
-  for (let x = -920; x <= -624; x += 54) {
-    for (let z = -470; z <= 450; z += 54) {
+  for (let x = -920; x <= -624; x += 50) {
+    for (let z = -470; z <= 450; z += 50) {
       if (Math.random() < 0.16) continue;
       const bx = x + (Math.random() - 0.5) * 12;
       const bz = z + (Math.random() - 0.5) * 12;
       if (isNearRoadCorridor(bx, bz, 32)) continue;
+      if (placedFrontage.some(([ox, oz]) => (bx - ox) ** 2 + (bz - oz) ** 2 < 26 * 26)) continue;
       const h = 18 + Math.random() * (x < -740 ? 54 : 38);
       const fam = Math.random() < 0.44 ? 0 : (Math.random() < 0.55 ? 1 : 2);
       pushCityBuilding(bx, bz, 24 + Math.random() * 12, 24 + Math.random() * 12, h, 0.6, (Math.random() - 0.5) * 0.2, fam);
