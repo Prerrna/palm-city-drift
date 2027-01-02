@@ -8,7 +8,8 @@ import {
 } from './RealCityBuildings.js';
 import { makePBRAsphaltMaps, getFeatheredPalmTexture } from './PostFX2026.js';
 import { buildCityBridge } from './CityBridge.js';
-import { buildBridgeWorld, updateBridgeWorld } from './BridgeWorld.js';
+import { buildBridgeWorld, updateBridgeWorld, setLighthouseLighting } from './BridgeWorld.js';
+import { setRoadsideLifeLighting } from './RoadsideLife.js';
 import { buildInstancedStreetLife, buildWetRoadReflector } from './StreetCinemaFX.js';
 
 let cachedFrondGeo = null;
@@ -868,8 +869,17 @@ export class CityBuilder {
         world.bridgeWorld.westernGhats.cloudMat.opacity = p.id === 'night' ? 0.22 : 0.36;
       }
     }
-    if (world.bridgeWorld?.cityFillMat) {
+    if (world.bridgeWorld?.cityFillMats) {
+      const ei = p.id === 'night' ? 0.92 : p.id === 'sunset' ? 0.24 : 0.0;
+      for (const m of world.bridgeWorld.cityFillMats) m.emissiveIntensity = ei;
+    } else if (world.bridgeWorld?.cityFillMat) {
       world.bridgeWorld.cityFillMat.emissiveIntensity = p.id === 'night' ? 0.92 : p.id === 'sunset' ? 0.14 : 0.0;
+    }
+    if (world.bridgeWorld?.roadsideLife) {
+      setRoadsideLifeLighting(world.bridgeWorld.roadsideLife, p.id);
+    }
+    if (world.bridgeWorld?.lighthouse) {
+      setLighthouseLighting(world.bridgeWorld, p.id);
     }
     if (world.bridge?.lampPoolMat) {
       world.bridge.lampPoolMat.opacity = p.id === 'night' ? 0.30 : 0.0;

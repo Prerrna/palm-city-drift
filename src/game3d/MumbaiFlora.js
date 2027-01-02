@@ -171,6 +171,10 @@ export function buildMumbaiFlora(parent) {
       sx = zone.xMin + hash(i * 5.9) * (zone.xMax - zone.xMin);
       sz = zone.zMin + hash(i * 8.1) * (zone.zMax - zone.zMin);
       sy = 2.8;
+    } else if (zone === zones[3]) {
+      sx = zone.xMin + hash(i * 6.1) * (zone.xMax - zone.xMin);
+      sz = zone.zMin + hash(i * 8.7) * (zone.zMax - zone.zMin);
+      sy = 2.05;
     } else {
       const a = hash(i * 6.7) * Math.PI * 2;
       const r = 16 + hash(i * 9.3) * 30;

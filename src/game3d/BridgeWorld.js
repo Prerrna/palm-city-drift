@@ -4,57 +4,8 @@ import { getBridgeStations, isNearRoadCorridor } from './CityBridge.js';
 import { buildWesternGhats, updateWesternGhats } from './WesternGhats.js';
 import { buildMumbaiFlora, updateMumbaiFlora } from './MumbaiFlora.js';
 import { buildMumbaiMarine, updateMumbaiMarine } from './MumbaiMarine.js';
-
-/**
- * Generates a subtle procedural window-lit urban block texture for dense mid-rise Mumbai fill.
- */
-function makeUrbanBlockTex() {
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 64;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#c8beae';
-  ctx.fillRect(0, 0, 64, 64);
-  for (let r = 0; r < 8; r++) {
-    for (let col = 0; col < 8; col++) {
-      ctx.fillStyle = Math.random() > 0.3 ? '#3b4859' : '#6c7078';
-      ctx.fillRect(col * 8 + 1.5, r * 8 + 1.5, 5, 4);
-    }
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-/**
- * Generates varied warm-amber & cool-white illuminated Mumbai apartment/office windows for night mode!
- */
-function makeNightWindowEmissiveTex() {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, 128, 128);
-  const palette = ['#ffd89b', '#fff0d4', '#cfe4ff', '#ffbe76', '#a8d0ff'];
-  for (let r = 0; r < 16; r++) {
-    for (let col = 0; col < 16; col++) {
-      const rnd = Math.random();
-      if (rnd > 0.62) {
-        const bright = 0.45 + Math.random() * 0.55;
-        ctx.globalAlpha = bright;
-        ctx.fillStyle = palette[Math.floor(Math.random() * palette.length)];
-        ctx.fillRect(col * 8 + 1.5, r * 8 + 2.0, 5.0, 4.0);
-      }
-    }
-  }
-  ctx.globalAlpha = 1.0;
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
+import { buildRoadsideLife, updateRoadsideLife } from './RoadsideLife.js';
+import { createCrispCityMaterials } from './CityFacades.js';
 
 /**
  * Builds a naturally proportioned articulated 3D human pedestrian (varied Mumbai outfits,
@@ -554,22 +505,48 @@ export function buildBridgeWorld(scene, preset) {
   eastIsland.position.set(520, -0.5, 125);
   group.add(eastIsland);
 
-  // 3. Dense Solid Metropolitan City Grid — EVERY block grounded below plateau (y=2.0m) & strictly off roads!
-  const cityBlockTex = makeUrbanBlockTex();
-  const nightWinTex = makeNightWindowEmissiveTex();
-  const blockMat = new THREE.MeshStandardMaterial({
-    map: cityBlockTex,
-    emissive: 0xffffff,
-    emissiveMap: nightWinTex,
-    emissiveIntensity: preset.id === 'night' ? 0.92 : preset.id === 'sunset' ? 0.14 : 0.0,
-    roughness: 0.9,
-    metalness: 0.04,
-    envMapIntensity: 0.14
-  });
-  const cityFillMat = blockMat;
+  // 3. Dense Crisp PBR Metropolitan City Grid — 3 distinct 512×512 architectural styles
+  //    (reflective glass curtain-wall, balcony coastal residential, terracotta commercial),
+  //    gravel rooftops, grounded podium bases, stepped rooftop penthouses & parapet rims!
+  const cityMats = createCrispCityMaterials(preset.id);
+  const cityFillMat = cityMats.emissiveMats[0];
+  const cityFillMats = cityMats.emissiveMats;
   const dummy = new THREE.Object3D();
-  const blockMatrices = [];
+  const famBoxes = [[], [], []];
+  const podiumMats = [];
+  const parapetMats = [];
+  const penthouseMats = [];
   const beaconCoords = [];
+
+  const pushCityBuilding = (bx, bz, w, d, h, baseY, yaw, familyIdx) => {
+    // Main shaft sunk solidly into plateau (ZERO floating ever!)
+    dummy.position.set(bx, h * 0.5 + baseY, bz);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.set(w, h, d);
+    dummy.updateMatrix();
+    famBoxes[familyIdx].push(dummy.matrix.clone());
+
+    // Solid dark granite ground-floor podium & overhang cornice
+    dummy.position.set(bx, baseY + 2.8, bz);
+    dummy.scale.set(w + 1.8, 5.6, d + 1.8);
+    dummy.updateMatrix();
+    podiumMats.push(dummy.matrix.clone());
+
+    // Crisp projecting rooftop parapet rim
+    dummy.position.set(bx, baseY + h + 0.65, bz);
+    dummy.scale.set(w + 0.9, 1.35, d + 0.9);
+    dummy.updateMatrix();
+    parapetMats.push(dummy.matrix.clone());
+
+    // Rooftop mechanical penthouse / elevator core for authentic skyline silhouette!
+    const phH = 3.8 + (familyIdx === 0 ? 3.2 : 1.6);
+    dummy.position.set(bx, baseY + h + 0.6 + phH * 0.5, bz);
+    dummy.scale.set(w * 0.44, phH, d * 0.44);
+    dummy.updateMatrix();
+    penthouseMats.push(dummy.matrix.clone());
+
+    if (h > 44) beaconCoords.push([bx, baseY + h + phH + 1.4, bz]);
+  };
 
   // (a) Central Interior City District (framed on all 4 sides by Sea Link, Coastal Hwy, Industrial & Main City!)
   for (let x = -468; x <= -104; x += 52) {
@@ -579,13 +556,8 @@ export function buildBridgeWorld(scene, preset) {
       const bz = z + (Math.random() - 0.5) * 10;
       if (isNearRoadCorridor(bx, bz, 30)) continue;
       const h = 18 + Math.random() * (z < -40 ? 48 : 34);
-      // Base sinks cleanly to y=0.6m (1.4m deep inside the y=2.0m plateau — ZERO floating ever!)
-      dummy.position.set(bx, h * 0.5 + 0.6, bz);
-      dummy.rotation.set(0, (Math.random() - 0.5) * 0.12, 0);
-      dummy.scale.set(22 + Math.random() * 12, h, 22 + Math.random() * 12);
-      dummy.updateMatrix();
-      blockMatrices.push(dummy.matrix.clone());
-      if (h > 44) beaconCoords.push([bx, h + 1.8, bz]);
+      const fam = z < -60 ? (Math.random() < 0.62 ? 0 : 1) : (Math.random() < 0.48 ? 1 : (Math.random() < 0.65 ? 2 : 0));
+      pushCityBuilding(bx, bz, 22 + Math.random() * 12, 22 + Math.random() * 12, h, 0.6, (Math.random() - 0.5) * 0.12, fam);
     }
   }
   // (b) Solid outer west metropolitan skyline (strictly inside west plateau X: -920..-620!)
@@ -596,12 +568,8 @@ export function buildBridgeWorld(scene, preset) {
       const bz = z + (Math.random() - 0.5) * 12;
       if (isNearRoadCorridor(bx, bz, 32)) continue;
       const h = 18 + Math.random() * (x < -740 ? 54 : 38);
-      dummy.position.set(bx, h * 0.5 + 0.6, bz);
-      dummy.rotation.set(0, (Math.random() - 0.5) * 0.2, 0);
-      dummy.scale.set(24 + Math.random() * 12, h, 24 + Math.random() * 12);
-      dummy.updateMatrix();
-      blockMatrices.push(dummy.matrix.clone());
-      if (h > 44) beaconCoords.push([bx, h + 1.8, bz]);
+      const fam = Math.random() < 0.44 ? 0 : (Math.random() < 0.55 ? 1 : 2);
+      pushCityBuilding(bx, bz, 24 + Math.random() * 12, 24 + Math.random() * 12, h, 0.6, (Math.random() - 0.5) * 0.2, fam);
     }
   }
   // (c) Bandra Reclamation north background fabric (sunk solidly into northCape!)
@@ -612,18 +580,27 @@ export function buildBridgeWorld(scene, preset) {
       const bz = z + (Math.random() - 0.5) * 12;
       if (isNearRoadCorridor(bx, bz, 36)) continue;
       const h = 16 + Math.random() * 42;
-      dummy.position.set(bx, h * 0.5 + 0.2, bz);
-      dummy.rotation.set(0, (Math.random() - 0.5) * 0.18, 0);
-      dummy.scale.set(24 + Math.random() * 12, h, 22 + Math.random() * 12);
-      dummy.updateMatrix();
-      blockMatrices.push(dummy.matrix.clone());
-      if (h > 42) beaconCoords.push([bx, h + 1.4, bz]);
+      const fam = Math.random() < 0.42 ? 0 : (Math.random() < 0.55 ? 1 : 2);
+      pushCityBuilding(bx, bz, 24 + Math.random() * 12, 22 + Math.random() * 12, h, 0.2, (Math.random() - 0.5) * 0.18, fam);
     }
   }
-  const cityFill = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), blockMat, blockMatrices.length);
-  blockMatrices.forEach((m, i) => cityFill.setMatrixAt(i, m));
-  cityFill.instanceMatrix.needsUpdate = true;
-  group.add(cityFill);
+  const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+  famBoxes.forEach((mats, famIdx) => {
+    if (!mats.length) return;
+    const inst = new THREE.InstancedMesh(unitBoxGeo, cityMats.families[famIdx], mats.length);
+    inst.receiveShadow = true;
+    mats.forEach((m, i) => inst.setMatrixAt(i, m));
+    inst.instanceMatrix.needsUpdate = true;
+    group.add(inst);
+  });
+  for (const list of [podiumMats, parapetMats, penthouseMats]) {
+    if (!list.length) continue;
+    const trimInst = new THREE.InstancedMesh(unitBoxGeo, cityMats.trimMat, list.length);
+    trimInst.receiveShadow = true;
+    list.forEach((m, i) => trimInst.setMatrixAt(i, m));
+    trimInst.instanceMatrix.needsUpdate = true;
+    group.add(trimInst);
+  }
 
   // Crisp red rooftop aviation warning beacons across tall Mumbai skyline towers (night mode!)
   const cityBeaconMat = new THREE.MeshBasicMaterial({
@@ -660,8 +637,25 @@ export function buildBridgeWorld(scene, preset) {
     group.add(plinth);
   };
 
+  const boostBuildingSharpness = (root) => {
+    root.traverse((n) => {
+      if (!n.isMesh || !n.material) return;
+      const mats = Array.isArray(n.material) ? n.material : [n.material];
+      for (const m of mats) {
+        for (const key of ['map', 'normalMap', 'roughnessMap', 'emissiveMap']) {
+          if (m[key]) {
+            m[key].anisotropy = 8;
+            m[key].minFilter = THREE.LinearMipmapLinearFilter;
+          }
+        }
+        if (m.isMeshStandardMaterial) m.envMapIntensity = Math.max(m.envMapIntensity || 0, 0.55);
+      }
+    });
+  };
+
   gltfLoader.load('./models/mumbai_tower.glb', (gltf) => {
     const base = gltf.scene;
+    boostBuildingSharpness(base);
     const spots = [
       // Framing inside Main City / Coastal Highway / Industrial loop
       [-150, -180], [-290, -210], [-420, -170], [-160, 40], [-305, 80], [-420, 140], [-195, 220], [-360, 235],
@@ -750,6 +744,7 @@ export function buildBridgeWorld(scene, preset) {
   const resTints = [0xe4dccb, 0xd8c6b2, 0xe8e4dc, 0xcfc4b8, 0xd4c2a8];
   gltfLoader.load('./models/mumbai_residential.glb', (gltf) => {
     const base = gltf.scene;
+    boostBuildingSharpness(base);
     const resSpots = [
       [-130, -80], [-220, -140], [-360, -120], [-240, 10], [-380, 60], [-140, 150], [-290, 190], [-435, 60],
       [-650, -280], [-700, -180], [-650, -30], [-705, 70], [-650, 210], [-715, 310],
@@ -780,6 +775,7 @@ export function buildBridgeWorld(scene, preset) {
   const loadDistrictAsset = (url, placements, defaultGroundY = 2.0) => {
     gltfLoader.load(url, (gltf) => {
       const base = gltf.scene;
+      boostBuildingSharpness(base);
       base.traverse((n) => {
         if (n.isMesh) {
           n.castShadow = false;
@@ -913,17 +909,155 @@ export function buildBridgeWorld(scene, preset) {
   lhTop.position.y = 23.5; lhGroup.add(lhTop);
   const lhCap = new THREE.Mesh(new THREE.ConeGeometry(2.8, 3.6, 12), new THREE.MeshStandardMaterial({ color: 0x1e2532, roughness: 0.45, metalness: 0.5 }));
   lhCap.position.y = 30.8; lhGroup.add(lhCap);
-  const lhLantern = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 2.2, 10), new THREE.MeshBasicMaterial({ color: 0xffe4a0 }));
-  lhLantern.position.y = 28.0; lhGroup.add(lhLantern);
+  const lhLantern = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.55, 1.55, 2.3, 14),
+    new THREE.MeshBasicMaterial({ color: 0xfff3d4 })
+  );
+  lhLantern.position.y = 28.0;
+  lhGroup.add(lhLantern);
+
+  // Subtle steel glazing mullions & gallery railing around the lantern house
+  const lhGlassRing = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.92, 1.92, 2.55, 8, 1, true),
+    new THREE.MeshStandardMaterial({ color: 0x1c2430, roughness: 0.45, metalness: 0.72, wireframe: true })
+  );
+  lhGlassRing.position.y = 28.0;
+  lhGroup.add(lhGlassRing);
+
+  const lhGallery = new THREE.Mesh(
+    new THREE.TorusGeometry(2.85, 0.14, 6, 18),
+    new THREE.MeshStandardMaterial({ color: 0xc93545, roughness: 0.65, metalness: 0.3 })
+  );
+  lhGallery.rotation.x = Math.PI / 2;
+  lhGallery.position.y = 27.1;
+  lhGroup.add(lhGallery);
+
+  // Volumetric soft-edged Fresnel lighthouse beam (zero hard cone edges or flat cutoff!)
+  const makeLighthouseGlowTex = () => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 64);
+    g.addColorStop(0.0, 'rgba(255, 250, 232, 1.0)');
+    g.addColorStop(0.18, 'rgba(255, 236, 178, 0.78)');
+    g.addColorStop(0.45, 'rgba(255, 214, 132, 0.24)');
+    g.addColorStop(0.76, 'rgba(255, 200, 110, 0.05)');
+    g.addColorStop(1.0, 'rgba(255, 195, 100, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+
+  const lhInitIntensity = preset.id === 'night' ? 0.56 : preset.id === 'sunset' ? 0.34 : 0.10;
+  const lighthouseBeamUniforms = {
+    time: { value: 0 },
+    intensity: { value: lhInitIntensity },
+    colorCore: { value: new THREE.Color(0xfff4d6) },
+    colorEdge: { value: new THREE.Color(0xffd280) }
+  };
+
+  const makeBeamMat = () => new THREE.ShaderMaterial({
+    uniforms: lighthouseBeamUniforms,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.FrontSide,
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        vViewDir = normalize(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float time;
+      uniform float intensity;
+      uniform vec3 colorCore;
+      uniform vec3 colorEdge;
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      varying vec3 vViewDir;
+
+      void main() {
+        // vUv.y: 0.0 at Fresnel lens -> 1.0 at far mist tail
+        float d = clamp(vUv.y, 0.0, 1.0);
+
+        // Soft volumetric edge fade dissolves the silhouette from every angle (no sharp cone!)
+        float ndv = abs(dot(normalize(vWorldNormal), normalize(vViewDir)));
+        float edgeFade = pow(ndv, 2.75);
+
+        // Gentle fade right at lens lip + exponential atmospheric sea-mist dissipation to zero
+        float startFade = smoothstep(0.0, 0.055, d);
+        float lenFade = exp(-d * 3.15) * (1.0 - smoothstep(0.68, 1.0, d));
+
+        // Subtle drifting coastal haze / mist scatter inside the light shaft
+        float mist = 0.86 + 0.14 * sin(d * 18.0 - time * 1.15 + vUv.x * 12.566);
+
+        float alpha = edgeFade * startFade * lenFade * mist * intensity;
+        if (alpha < 0.002) discard;
+
+        vec3 col = mix(colorCore, colorEdge, smoothstep(0.0, 0.72, d));
+        gl_FragColor = vec4(col * alpha, alpha);
+      }
+    `
+  });
+
   const lighthouseBeam = new THREE.Group();
   lighthouseBeam.position.y = 28.0;
-  const beamGeo = new THREE.ConeGeometry(9.0, 96, 12, 1, true);
-  beamGeo.translate(0, -48, 0); beamGeo.rotateZ(Math.PI / 2);
-  const beamMat = new THREE.MeshBasicMaterial({ color: 0xffe6a3, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-  lighthouseBeam.add(new THREE.Mesh(beamGeo, beamMat));
-  const opp = new THREE.Mesh(beamGeo, beamMat); opp.rotation.y = Math.PI;
-  lighthouseBeam.add(opp);
+
+  // Dual opposing smoothly rounded volumetric light shafts + wide faint atmospheric scatter sheath
+  const buildBeamArm = (yaw, topR, botR, len, tiltZ) => {
+    const geo = new THREE.CylinderGeometry(topR, botR, len, 32, 1, true);
+    geo.translate(0, len * 0.5, 0);
+    geo.rotateZ(-Math.PI / 2 - tiltZ);
+    const mesh = new THREE.Mesh(geo, makeBeamMat());
+    mesh.rotation.y = yaw;
+    mesh.renderOrder = 5;
+    return mesh;
+  };
+  // Focused core shaft (narrow lens -> soft widening haze)
+  lighthouseBeam.add(buildBeamArm(0, 17.5, 0.62, 185, 0.032));
+  lighthouseBeam.add(buildBeamArm(Math.PI, 17.5, 0.62, 185, 0.032));
+  // Subtle secondary wider atmospheric mist scatter envelope around the same axis
+  const scatterMat = makeBeamMat();
+  scatterMat.uniforms = {
+    time: lighthouseBeamUniforms.time,
+    intensity: { value: lhInitIntensity * 0.34 },
+    colorCore: lighthouseBeamUniforms.colorCore,
+    colorEdge: lighthouseBeamUniforms.colorEdge
+  };
+  const scatterGeoA = new THREE.CylinderGeometry(32, 1.35, 195, 28, 1, true);
+  scatterGeoA.translate(0, 97.5, 0);
+  scatterGeoA.rotateZ(-Math.PI / 2 - 0.032);
+  const scatterA = new THREE.Mesh(scatterGeoA, scatterMat);
+  const scatterB = new THREE.Mesh(scatterGeoA, scatterMat);
+  scatterB.rotation.y = Math.PI;
+  lighthouseBeam.add(scatterA, scatterB);
   lhGroup.add(lighthouseBeam);
+
+  // Soft glowing Fresnel lens atmospheric halo sprite (zero hard circle edges!)
+  const haloTex = makeLighthouseGlowTex();
+  const lighthouseHaloMat = new THREE.SpriteMaterial({
+    map: haloTex,
+    color: 0xffecc2,
+    transparent: true,
+    opacity: preset.id === 'night' ? 0.92 : preset.id === 'sunset' ? 0.72 : 0.35,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const lighthouseHalo = new THREE.Sprite(lighthouseHaloMat);
+  lighthouseHalo.position.set(0, 28.0, 0);
+  lighthouseHalo.scale.set(22, 22, 1);
+  lhGroup.add(lighthouseHalo);
+
   group.add(lhGroup);
 
   // 7. Coastal Promenade Walkway & Marine Drive overlooking the Sea Link (cleanly seated at y=2.0m!)
@@ -1021,8 +1155,27 @@ export function buildBridgeWorld(scene, preset) {
   const flora = buildMumbaiFlora(group);
   // Expanded realistic Mumbai harbour fleet (fishing boats, speedboats, yachts, cargo ships, piers, seagulls, aircraft!)
   const marine = buildMumbaiMarine(group);
+  // Rich roadside street life along BOTH sides of Coastal Hwy, City Entry, Industrial District & Main City!
+  const roadsideLife = buildRoadsideLife(group, preset);
 
-  return { group, bayWaterUniforms, foamRingUniforms, westernGhats, flora, marine, cityFillMat, cityBeaconMat, lighthouseBeam, boats, barges, ferries, buoys, pedestrians, coastalTraffic };
+  const lighthouse = {
+    beam: lighthouseBeam,
+    uniforms: lighthouseBeamUniforms,
+    scatterIntensity: scatterMat.uniforms.intensity,
+    halo: lighthouseHalo,
+    haloMat: lighthouseHaloMat
+  };
+
+  return { group, bayWaterUniforms, foamRingUniforms, westernGhats, flora, marine, roadsideLife, cityFillMat, cityFillMats, cityBeaconMat, lighthouseBeam, lighthouse, boats, barges, ferries, buoys, pedestrians, coastalTraffic };
+}
+
+export function setLighthouseLighting(bw, presetId) {
+  const lh = bw?.lighthouse;
+  if (!lh) return;
+  const base = presetId === 'night' ? 0.56 : presetId === 'sunset' ? 0.34 : 0.10;
+  lh.uniforms.intensity.value = base;
+  lh.scatterIntensity.value = base * 0.34;
+  lh.haloMat.opacity = presetId === 'night' ? 0.92 : presetId === 'sunset' ? 0.72 : 0.35;
 }
 
 export function updateBridgeWorld(bw, timeSec, dt) {
@@ -1032,7 +1185,13 @@ export function updateBridgeWorld(bw, timeSec, dt) {
   if (bw.westernGhats) updateWesternGhats(bw.westernGhats, timeSec);
   if (bw.flora) updateMumbaiFlora(bw.flora, timeSec);
   if (bw.marine) updateMumbaiMarine(bw.marine, timeSec);
-  if (bw.lighthouseBeam) bw.lighthouseBeam.rotation.y = timeSec * 0.75;
+  if (bw.roadsideLife) updateRoadsideLife(bw.roadsideLife, timeSec, dt);
+  if (bw.lighthouseBeam) bw.lighthouseBeam.rotation.y = timeSec * 0.62;
+  if (bw.lighthouse) {
+    bw.lighthouse.uniforms.time.value = timeSec;
+    const gleam = 1.0 + 0.18 * Math.pow(Math.abs(Math.sin(timeSec * 0.62)), 6.0);
+    bw.lighthouse.halo.scale.set(22 * gleam, 22 * gleam, 1);
+  }
 
   for (const b of bw.boats) {
     const a = timeSec * b.speed + b.phase;
