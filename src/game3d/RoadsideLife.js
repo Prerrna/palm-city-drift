@@ -135,26 +135,19 @@ export function buildRoadsideLife(parent) {
             if (r < 0.48) palmSlots.push({ x: px, y: fy, z: pz, sc: 1.08 + r * 0.70, rot: r * Math.PI * 2 });
             else treeSlots.push({ x: px, y: fy - 0.04, z: pz, sc: 0.98 + (r - 0.4) * 0.76, rot: r * Math.PI * 2 });
           }
-          // Pair lush Wood Sorrel tropical shrubs tightly around the trunk base so every tree sits grounded!
+          // Pair 1 lush Wood Sorrel tropical shrub at the trunk base so every tree sits grounded!
           shrubSlots.push({
-            x: px + s.tx * 2.0,
+            x: px + s.tx * 1.9,
             y: fy + 0.02,
-            z: pz + s.tz * 2.0,
-            sc: 36 + hash(i * 7.1 + side) * 28,
+            z: pz + s.tz * 1.9,
+            sc: 38 + hash(i * 7.1 + side) * 28,
             rot: hash(i * 3.3 + side) * Math.PI * 2
-          });
-          shrubSlots.push({
-            x: px - s.tx * 1.9,
-            y: fy + 0.02,
-            z: pz - s.tz * 1.9,
-            sc: 30 + hash(i * 5.9 + side) * 24,
-            rot: hash(i * 8.1 + side) * Math.PI * 2
           });
         }
       }
 
-      // 3. Continuous lush tropical shrub border tucked between trees (lat = ±16.8m)
-      if (i % 2 === 1) {
+      // 3. Extra lush tropical shrub border tucked between trees (lat = ±16.8m)
+      if (i % 5 === 1) {
         const hx = s.x + s.nx * side * 16.8;
         const hz = s.z + s.nz * side * 16.8;
         if (isDrySidewalkSpot(hx, hz, i, stations, 15.2)) {
@@ -162,7 +155,7 @@ export function buildRoadsideLife(parent) {
             x: hx,
             y: s.y + 0.18,
             z: hz,
-            sc: 32 + hash(i * 11.3 + side * 2) * 26,
+            sc: 34 + hash(i * 11.3 + side * 2) * 26,
             rot: hash(i * 15.7) * Math.PI * 2
           });
         }
@@ -205,7 +198,7 @@ export function buildRoadsideLife(parent) {
       }
 
       // 6. Real parked Mumbai Taxis, Autos & BEST Buses tucked cleanly in curbside bays (lat = ±20.1m)
-      if (i % 9 === (side === 1 ? 5 : 8)) {
+      if (i % 13 === (side === 1 ? 5 : 10)) {
         const vx = s.x + s.nx * side * 20.1;
         const vz = s.z + s.nz * side * 20.1;
         if (isDrySidewalkSpot(vx, vz, i, stations, 17.2)) {
@@ -317,35 +310,31 @@ export function buildRoadsideLife(parent) {
     }, undefined, () => {});
   }
 
-  // Real User-Provided Textured Street & City Props (street_props.glb)
+  // Real User-Provided Textured Street & City Props — INSTANCED (3 draw calls vs 150+!)
   loader.load('./models/street_props.glb', (gltf) => {
-    const lampProto = prepPropPart(gltf.scene, /low poly\.008_metal street props_0$/i, 4.2);
-    const binProto = prepPropPart(gltf.scene, /low poly\.001_metal street props_0$/i, 1.05);
-    const dumpProto = prepPropPart(gltf.scene, /low poly\.006_metal street props_0$/i, 1.45);
-    if (lampProto) {
-      lampSlots.forEach((sl) => {
-        const obj = lampProto.clone(true);
-        obj.position.set(sl.x, sl.y, sl.z);
-        obj.rotation.y = sl.yaw;
-        group.add(obj);
+    const mountPropInstanced = (regex, targetHeight, list) => {
+      if (!list.length) return;
+      const proto = prepPropPart(gltf.scene, regex, targetHeight);
+      if (!proto || !proto.children[0]?.isMesh) return;
+      const srcMesh = proto.children[0];
+      srcMesh.updateMatrix();
+      const geo = srcMesh.geometry.clone();
+      geo.applyMatrix4(srcMesh.matrix);
+      const inst = new THREE.InstancedMesh(geo, srcMesh.material, list.length);
+      list.forEach((sl, idx) => {
+        dummy.position.set(sl.x, sl.y, sl.z);
+        dummy.rotation.set(0, sl.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx, dummy.matrix);
       });
-    }
-    if (binProto) {
-      binSlots.forEach((sl) => {
-        const obj = binProto.clone(true);
-        obj.position.set(sl.x, sl.y, sl.z);
-        obj.rotation.y = sl.yaw;
-        group.add(obj);
-      });
-    }
-    if (dumpProto) {
-      dumpsterSlots.forEach((sl) => {
-        const obj = dumpProto.clone(true);
-        obj.position.set(sl.x, sl.y, sl.z);
-        obj.rotation.y = sl.yaw;
-        group.add(obj);
-      });
-    }
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      group.add(inst);
+    };
+    mountPropInstanced(/low poly\.008_metal street props_0$/i, 4.2, lampSlots);
+    mountPropInstanced(/low poly\.001_metal street props_0$/i, 1.05, binSlots);
+    mountPropInstanced(/low poly\.006_metal street props_0$/i, 1.45, dumpsterSlots);
   }, undefined, () => {});
 
   // Real Parked Mumbai Taxis, Autos & BEST Buses in Curbside Bays
@@ -369,9 +358,9 @@ export function buildRoadsideLife(parent) {
   mountParked('./models/mumbai_auto.glb', parkByKind.auto);
   mountParked('./models/mumbai_bus.glb', parkByKind.bus);
 
-  // Real Mixamo-Rigged 3D Sidewalk Pedestrians (Adam & Sophie)
+  // Real Mixamo-Rigged 3D Sidewalk Pedestrians (distance-culled for 60 FPS!)
   const pedestrians = [];
-  const chosenTracks = pedTracks.slice(0, 40);
+  const chosenTracks = pedTracks.slice(0, 24);
   loadRealisticWalkerTemplate().then((templates) => {
     if (!templates.length) return;
     chosenTracks.forEach((tr, idx) => {
@@ -401,9 +390,10 @@ export function buildRoadsideLife(parent) {
   return { group, glowMats: [], pedestrians, stations };
 }
 
-export function updateRoadsideLife(rl, timeSec, dt) {
+export function updateRoadsideLife(rl, timeSec, dt, carPos = null) {
   if (!rl || !rl.pedestrians?.length) return;
   const sts = rl.stations;
+  const cullD2 = 135 * 135;
   for (const p of rl.pedestrians) {
     p.stFloat += p.dir * p.speed * dt;
     if (p.stFloat > p.maxIdx) { p.stFloat = p.maxIdx; p.dir = -1; }
@@ -415,6 +405,13 @@ export function updateRoadsideLife(rl, timeSec, dt) {
     const s1 = sts[i1];
     const x = (s0.x + (s1.x - s0.x) * t) + s0.nx * (p.side * p.latAbs);
     const z = (s0.z + (s1.z - s0.z) * t) + s0.nz * (p.side * p.latAbs);
+    if (carPos) {
+      const dx = x - carPos.x;
+      const dz = z - carPos.z;
+      const vis = (dx * dx + dz * dz) < cullD2;
+      p.group.visible = vis;
+      if (!vis) continue;
+    }
     const bob = Math.abs(Math.cos(timeSec * 4.9 + p.phase)) * 0.032;
     const yBase = (s0.y + (s1.y - s0.y) * t) + 0.19;
     p.group.position.set(x, yBase + bob, z);

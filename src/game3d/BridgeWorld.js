@@ -478,7 +478,6 @@ export function buildBridgeWorld(scene, preset) {
   for (const list of [podiumMats, parapetMats, penthouseMats]) {
     if (!list.length) continue;
     const trimInst = new THREE.InstancedMesh(unitBoxGeo, cityMats.trimMat, list.length);
-    trimInst.receiveShadow = true;
     list.forEach((m, i) => trimInst.setMatrixAt(i, m));
     trimInst.instanceMatrix.needsUpdate = true;
     group.add(trimInst);
@@ -957,14 +956,14 @@ export function buildBridgeWorld(scene, preset) {
   blvdRoad.position.set(promX - 13, 2.0, 0);
   group.add(blvdRoad);
 
-  // Realistic Mixamo-rigged 3D human pedestrians strolling on the coastal promenade!
+  // Realistic Mixamo-rigged 3D human pedestrians strolling on the coastal promenade (distance-culled!)
   const pedestrians = [];
   loadRealisticWalkerTemplate().then((templates) => {
     if (!templates.length) return;
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 10; i++) {
       const src = templates[i % templates.length];
       const p = instantiateRealisticWalker(src, i + 3, 1.66 + (i % 4) * 0.05);
-      const z = -270 + i * 28 + (Math.random() - 0.5) * 8;
+      const z = -250 + i * 54 + (Math.random() - 0.5) * 10;
       const x = promX + (Math.random() - 0.5) * 5.6;
       const dir = i % 2 === 0 ? 1 : -1;
       p.group.position.set(x, 2.27, z);
@@ -1039,14 +1038,14 @@ export function setLighthouseLighting(bw, presetId) {
   lh.haloMat.opacity = presetId === 'night' ? 0.92 : presetId === 'sunset' ? 0.72 : 0.35;
 }
 
-export function updateBridgeWorld(bw, timeSec, dt) {
+export function updateBridgeWorld(bw, timeSec, dt, carPos = null) {
   if (!bw) return;
   if (bw.bayWaterUniforms) bw.bayWaterUniforms.time.value = timeSec;
   if (bw.foamRingUniforms) bw.foamRingUniforms.time.value = timeSec;
   if (bw.westernGhats) updateWesternGhats(bw.westernGhats, timeSec);
   if (bw.flora) updateMumbaiFlora(bw.flora, timeSec);
   if (bw.marine) updateMumbaiMarine(bw.marine, timeSec);
-  if (bw.roadsideLife) updateRoadsideLife(bw.roadsideLife, timeSec, dt);
+  if (bw.roadsideLife) updateRoadsideLife(bw.roadsideLife, timeSec, dt, carPos);
   if (bw.lighthouseBeam) bw.lighthouseBeam.rotation.y = timeSec * 0.62;
   if (bw.lighthouse) {
     bw.lighthouse.uniforms.time.value = timeSec;
@@ -1074,11 +1073,19 @@ export function updateBridgeWorld(bw, timeSec, dt) {
     b.position.y = 0.05 + Math.sin(timeSec * 1.9 + b.userData.phase) * 0.25;
     b.rotation.z = Math.sin(timeSec * 1.4 + b.userData.phase) * 0.09;
   }
-  // Smooth skeletal walking animations for coastal promenade pedestrians!
+  // Smooth skeletal walking animations with distance culling (zero GPU skinning past 140m!)
+  const cullD2 = 140 * 140;
   for (const p of bw.pedestrians || []) {
     p.z += p.dir * p.speed * dt;
     if (p.z > 290) { p.z = 290; p.dir = -1; p.group.rotation.y = Math.PI; }
     if (p.z < -290) { p.z = -290; p.dir = 1; p.group.rotation.y = 0; }
+    if (carPos) {
+      const dx = p.x - carPos.x;
+      const dz = p.z - carPos.z;
+      const vis = (dx * dx + dz * dz) < cullD2;
+      p.group.visible = vis;
+      if (!vis) continue;
+    }
     p.group.position.z = p.z;
     p.group.position.y = 2.27 + Math.abs(Math.cos(timeSec * 4.9 + p.phase)) * 0.032;
     animateRealisticWalker(p.bones, timeSec, p.phase, 1.0);

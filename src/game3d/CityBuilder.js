@@ -947,9 +947,9 @@ export class CityBuilder {
       world.beaconMat.color.setHex(pulseOn ? 0xff1e3c : 0x3b0812);
     }
 
-    // Animate clean Open-Ocean Bridge World (bay waves, lighthouse sweep, sailboats, ferries & buoys!)
+    // Animate clean Open-Ocean Bridge World (bay waves, lighthouse sweep, ferries, buoys & distance-culled walkers!)
     if (world.bridgeWorld) {
-      updateBridgeWorld(world.bridgeWorld, timeSec, dt);
+      updateBridgeWorld(world.bridgeWorld, timeSec, dt, carPos);
     }
   }
 }

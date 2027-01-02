@@ -335,11 +335,12 @@ export function buildWesternGhats(scene, preset) {
     }
   };
 
-  // 1. 2,400 Full Banyan / Rain Trees + 3,200 leaf-only canopy crowns blanketing near, mid & far slopes (3 draw calls!)
+  // 1. 900 Full Banyan/Rain Trees on near foothills + 3,600 lightweight 160-tri rainforest canopy crowns
+  //    blanketing near, mid & far ridges (4,500+ green canopies at LESS THAN HALF the old GPU triangle cost!)
   plantLoader.load('./models/mumbai_canopy_tree.glb', (gltf) => {
-    const fullSpots = buildSlopeInstances(2400, 1000, {
-      allowMid: true, allowFar: false, trMin: 0.03, trMax: 0.92, yMin: 1.0, yMaxNear: 175, yMaxMid: 280,
-      sMin: 2.8, sMax: 6.4, sink: 0, sinkByScale: 0.95
+    const fullSpots = buildSlopeInstances(900, 1000, {
+      allowMid: false, allowFar: false, trMin: 0.03, trMax: 0.90, yMin: 1.0, yMaxNear: 175, yMaxMid: 280,
+      sMin: 3.1, sMax: 6.6, sink: 0, sinkByScale: 0.95
     });
     makeInstancedPair(
       gltf,
@@ -351,11 +352,11 @@ export function buildWesternGhats(scene, preset) {
       [0xbce696, 0x8ecf68, 0xa8dc7e, 0x72b554, 0xc9ebaa, 0x5f9e44, 0x4f8c3a]
     );
 
-    // Low-poly (160 tris/crown) rainforest canopy carpet across near, mid & far ridges!
+    // Ultra-fast (160 tris/crown) rainforest canopy carpet across near, mid & far ridges!
     // Translate leaves down by -6.6 so crowns hug the mountain slope with zero floating!
-    const carpetSpots = buildSlopeInstances(3200, 2200, {
+    const carpetSpots = buildSlopeInstances(3600, 2200, {
       allowMid: true, allowFar: true, trMin: 0.03, trMax: 0.94, yMin: 1.0, yMaxNear: 175, yMaxMid: 290, yMaxFar: 400,
-      sMin: 3.0, sMax: 7.2, sink: 0.6
+      sMin: 3.2, sMax: 7.5, sink: 0.6
     });
     makeInstancedPair(
       gltf,
@@ -366,11 +367,11 @@ export function buildWesternGhats(scene, preset) {
     );
   }, undefined, () => {});
 
-  // 2. 1,400 Properly-Scaled Tropical Shrubs & Bushes (raw GLB is 0.05m tall -> scale 240..520 = 12..26m!) (1 draw call!)
+  // 2. 420 Fuller Tropical Shrubs & Bushes (cuts ~970k tris while keeping lush slope coverage!)
   plantLoader.load('./models/coastal_shrub.glb', (gltf) => {
-    const spots = buildSlopeInstances(1400, 3000, {
+    const spots = buildSlopeInstances(420, 3000, {
       allowMid: true, allowFar: false, trMin: 0.03, trMax: 0.93, yMin: 0.8, yMaxNear: 175, yMaxMid: 275,
-      sMin: 240, sMax: 520, sink: 2.2
+      sMin: 300, sMax: 600, sink: 2.2
     });
     makeInstancedPair(
       gltf,
@@ -380,11 +381,11 @@ export function buildWesternGhats(scene, preset) {
     );
   }, undefined, () => {});
 
-  // 3. 650 Real Coastal Coconut Palms framing lower mountain foothills & valleys (2 draw calls!)
+  // 3. 260 Coastal Coconut Palms framing lower mountain foothills (cuts ~750k tris!)
   plantLoader.load('./models/mumbai_palm.glb', (gltf) => {
-    const spots = buildSlopeInstances(650, 5000, {
-      allowMid: true, allowFar: false, trMin: 0.03, trMax: 0.60, yMin: 0.8, yMaxNear: 105, yMaxMid: 135,
-      sMin: 2.8, sMax: 5.4, sink: 0, sinkByScale: 0.45
+    const spots = buildSlopeInstances(260, 5000, {
+      allowMid: false, allowFar: false, trMin: 0.03, trMax: 0.58, yMin: 0.8, yMaxNear: 105, yMaxMid: 135,
+      sMin: 3.2, sMax: 5.8, sink: 0, sinkByScale: 0.45
     });
     makeInstancedPair(
       gltf,

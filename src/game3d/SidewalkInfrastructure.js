@@ -439,21 +439,22 @@ export function buildSidewalkInfrastructure(parent) {
     }
   }
 
-  const addInst = (geo, mat, list) => {
+  const addInst = (geo, mat, list, recvShadow = false) => {
     if (!list.length) return;
     const inst = new THREE.InstancedMesh(geo, mat, list.length);
-    inst.receiveShadow = true;
+    inst.receiveShadow = recvShadow;
     list.forEach((m, i) => inst.setMatrixAt(i, m));
     inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
     group.add(inst);
   };
 
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
-  addInst(unitBox, drainMat, drainMatrices);
-  addInst(unitBox, bandMat, bandMatrices);
-  addInst(unitBox, tactileMat, tactileMatrices);
-  addInst(unitBox, curbMat, rampMatrices);
-  addInst(unitBox, zebraMat, zebraMatrices);
+  addInst(unitBox, drainMat, drainMatrices, false);
+  addInst(unitBox, bandMat, bandMatrices, false);
+  addInst(unitBox, tactileMat, tactileMatrices, false);
+  addInst(unitBox, curbMat, rampMatrices, true);
+  addInst(unitBox, zebraMat, zebraMatrices, false);
 
   return { group, footpathMat, curbMat };
 }
