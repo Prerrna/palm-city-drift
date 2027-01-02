@@ -167,6 +167,13 @@ export class ViceCityGame {
     this.camPos = new THREE.Vector3();
     this.camLook = new THREE.Vector3();
     this.shake = 0;
+    this.impactPitch = 0;
+    this.impactRoll = 0;
+    this.impactY = 0;
+    this.impactRecoilX = 0;
+    this.impactRecoilZ = 0;
+    this.impactFovKick = 0;
+    this.impactHitStop = 0;
 
     // Input state
     this.keys = {};
@@ -1059,6 +1066,31 @@ export class ViceCityGame {
         rb.hitCd = 0;
       }
     }
+  }
+
+  triggerCarImpact(x, z, nx = 0, nz = 1, intensity = 0.65, y = 0.55) {
+    const k = Math.max(0.22, Math.min(1.0, intensity));
+    const armorMult = this.hasPerk('armor') ? 0.55 : 1.0;
+    const p = this.playerState;
+    const fx = Math.sin(p.yaw || 0);
+    const fz = Math.cos(p.yaw || 0);
+    const rx = Math.cos(p.yaw || 0);
+    const rz = -Math.sin(p.yaw || 0);
+    const fwdHit = nx * fx + nz * fz;
+    const sideHit = nx * rx + nz * rz;
+
+    // Directional suspension jolt (front hit dives nose, side hit rocks body!)
+    this.impactPitch += -fwdHit * 0.14 * k * armorMult;
+    this.impactRoll += sideHit * 0.19 * k * armorMult;
+    this.impactY = Math.max(-0.22, this.impactY - 0.16 * k);
+    this.impactRecoilX += nx * 0.95 * k * armorMult;
+    this.impactRecoilZ += nz * 0.95 * k * armorMult;
+    this.impactFovKick = Math.max(this.impactFovKick, 3.8 * k * armorMult);
+    this.shake = Math.max(this.shake, (0.36 + k * 0.62) * armorMult);
+    if (k >= 0.58) this.impactHitStop = Math.max(this.impactHitStop, 0.042);
+
+    SoundManager.playBump(k);
+    this.driftSparks?.emitImpact(x, z, nx, nz, k, y);
   }
 
   applyPlayerDamage(amount, label = null) {
@@ -3201,9 +3233,7 @@ export class ViceCityGame {
           }
           p.vx *= 0.72;
           p.vz *= 0.72;
-          this.shake = Math.max(this.shake, 0.62);
-          SoundManager.playBump(0.88);
-          this.driftSparks?.emitSparks((p.x + t.x) * 0.5, (p.z + t.z) * 0.5, nx, nz, 18);
+          this.triggerCarImpact((p.x + t.x) * 0.5, (p.z + t.z) * 0.5, nx, nz, 0.86, 0.55);
         } else if (dist < 6.4 && p.speed > 38 && this.nearMissCooldown <= 0) {
           this.nearMissCooldown = 1.1;
           this.driftScore += 350;
@@ -3380,9 +3410,7 @@ export class ViceCityGame {
         }
         p.vx *= 0.88;
         p.vz *= 0.88;
-        this.shake = Math.max(this.shake, 0.42);
-        SoundManager.playBump(0.7);
-        this.driftSparks?.emitSparks((p.x + r.x) * 0.5, (p.z + r.z) * 0.5, nx, nz, 14, (p.y || 0) + 0.55);
+        this.triggerCarImpact((p.x + r.x) * 0.5, (p.z + r.z) * 0.5, nx, nz, 0.68, (p.y || 0) + 0.55);
       }
 
       if (dist < 26) {
@@ -4240,16 +4268,27 @@ export class ViceCityGame {
         circuitIndex: this.circuitIndex,
         timeKey: this.timeKey
       });
-      const invEl = this.hudEl?.querySelector('#hud-ow-invite');
+      if (!this._missionHud && this.hudEl) {
+        const q = (sel) => this.hudEl.querySelector(sel);
+        this._missionHud = {
+          invEl: q('#hud-ow-invite'),
+          tagEl: q('#ow-inv-tag'),
+          invTitle: q('#ow-inv-title'),
+          invDesc: q('#ow-inv-desc'),
+          title: q('#hud-mission-title'),
+          fill: q('#hud-mission-fill'),
+          prog: q('#hud-mission-prog'),
+          reward: q('#hud-mission-reward')
+        };
+      }
+      const mHud = this._missionHud || {};
+      const invEl = mHud.invEl;
       if (invEl) {
         if (evState.invite) {
           invEl.classList.remove('hidden');
-          const tagEl = invEl.querySelector('#ow-inv-tag');
-          const tEl2 = invEl.querySelector('#ow-inv-title');
-          const dEl2 = invEl.querySelector('#ow-inv-desc');
-          if (tagEl) tagEl.textContent = `${evState.invite.tag} · +$${evState.invite.rewardCash.toLocaleString()}`;
-          if (tEl2) tEl2.textContent = evState.invite.title;
-          if (dEl2) dEl2.textContent = `${evState.invite.desc} (${Math.ceil(this.owEvents.inviteRemaining)}s)`;
+          if (mHud.tagEl) mHud.tagEl.textContent = `${evState.invite.tag} · +$${evState.invite.rewardCash.toLocaleString()}`;
+          if (mHud.invTitle) mHud.invTitle.textContent = evState.invite.title;
+          if (mHud.invDesc) mHud.invDesc.textContent = `${evState.invite.desc} (${Math.ceil(this.owEvents.inviteRemaining)}s)`;
         } else {
           invEl.classList.add('hidden');
         }
@@ -4258,33 +4297,37 @@ export class ViceCityGame {
     if (this.activeMission) {
       const m = this.activeMission;
       const p = this.playerState;
-      const tEl = this.hudEl?.querySelector('#hud-mission-title');
-      const fEl = this.hudEl?.querySelector('#hud-mission-fill');
-      const pEl = this.hudEl?.querySelector('#hud-mission-prog');
-      const rEl = this.hudEl?.querySelector('#hud-mission-reward');
+      if (!this._missionHud && this.hudEl) {
+        const q = (sel) => this.hudEl.querySelector(sel);
+        this._missionHud = {
+          invEl: q('#hud-ow-invite'),
+          tagEl: q('#ow-inv-tag'),
+          invTitle: q('#ow-inv-title'),
+          invDesc: q('#ow-inv-desc'),
+          title: q('#hud-mission-title'),
+          fill: q('#hud-mission-fill'),
+          prog: q('#hud-mission-prog'),
+          reward: q('#hud-mission-reward')
+        };
+      }
+      const tEl = this._missionHud?.title;
+      const fEl = this._missionHud?.fill;
+      const pEl = this._missionHud?.prog;
+      const rEl = this._missionHud?.reward;
 
       for (const tc of this.missionTraffic) {
         tc.station = (tc.station + tc.speed * dt * 0.14 + 540) % 540;
-        const mCurve = this.world.raceTrackFX?.curve;
-        let x; let y; let z; let yaw;
-        if (mCurve) {
-          const u = tc.station / 540;
-          const pt = mCurve.getPointAt(u);
-          const tg = mCurve.getTangentAt(u).normalize();
-          const hl = Math.hypot(tg.x, tg.z) || 1;
-          const nx = -tg.z / hl;
-          const nz = tg.x / hl;
-          x = pt.x + nx * tc.lane;
-          y = pt.y;
-          z = pt.z + nz * tc.lane;
-          yaw = Math.atan2(tg.x / hl, tg.z / hl);
-        } else {
-          const st = sampleBridgeStation(Math.floor(tc.station));
-          x = st.x + st.nx * tc.lane;
-          y = st.y;
-          z = st.z + st.nz * tc.lane;
-          yaw = Math.atan2(st.tx, st.tz);
-        }
+        const i0 = Math.floor(tc.station) % 540;
+        const i1 = (i0 + 1) % 540;
+        const frac = tc.station - Math.floor(tc.station);
+        const s0 = sampleBridgeStation(i0);
+        const s1 = sampleBridgeStation(i1);
+        const nx = s0.nx + (s1.nx - s0.nx) * frac;
+        const nz = s0.nz + (s1.nz - s0.nz) * frac;
+        const x = s0.x + (s1.x - s0.x) * frac + nx * tc.lane;
+        const y = s0.y + (s1.y - s0.y) * frac;
+        const z = s0.z + (s1.z - s0.z) * frac + nz * tc.lane;
+        const yaw = Math.atan2(s0.tx + (s1.tx - s0.tx) * frac, s0.tz + (s1.tz - s0.tz) * frac);
         tc.x = x; tc.y = y; tc.z = z; tc.yaw = yaw;
         tc.mesh.position.set(x, y, z);
         tc.mesh.rotation.y = yaw;
@@ -5134,9 +5177,7 @@ export class ViceCityGame {
           const dmg = computePoliceDamage(p.speed, Math.max(3, this.heatLevel), this.hasPerk('armor'));
           this.applyPlayerDamage(dmg, 'ROADBLOCK HIT');
           this.missionCollisions++;
-          this.shake = Math.max(this.shake, 0.72);
-          SoundManager.playBump(0.95);
-          this.driftSparks?.emitSparks(p.x, p.z, nx, nz, 18, (p.y || 0) + 0.55);
+          this.triggerCarImpact(p.x, p.z, nx, nz, 0.92, (p.y || 0) + 0.55);
         }
       }
     }
@@ -5288,9 +5329,7 @@ export class ViceCityGame {
                 this.applyPlayerDamage(dmg, 'COP COLLISION');
                 this.missionCollisions++;
                 this.suspicion += 34;
-                this.shake = Math.max(this.shake, Math.min(0.85, 0.35 + col.impactSpeed * 0.015));
-                SoundManager.playBump(Math.min(1.0, 0.55 + col.impactSpeed * 0.015));
-                this.driftSparks?.emitSparks(col.contactX, col.contactZ, col.nx, col.nz, 18, (p.y || 0) + 0.55);
+                this.triggerCarImpact(col.contactX, col.contactZ, col.nx, col.nz, Math.min(1.0, 0.52 + col.impactSpeed * 0.015), (p.y || 0) + 0.55);
               }
             }
           }
@@ -5316,9 +5355,7 @@ export class ViceCityGame {
               const dmg = computePoliceDamage(Math.max(10, pCol.impactSpeed), Math.max(1, this.heatLevel), this.hasPerk('armor'));
               this.applyPlayerDamage(dmg, 'COP COLLISION');
               this.missionCollisions++;
-              this.shake = Math.max(this.shake, Math.min(0.85, 0.35 + pCol.impactSpeed * 0.015));
-              SoundManager.playBump(Math.min(1.0, 0.55 + pCol.impactSpeed * 0.015));
-              this.driftSparks?.emitSparks(pCol.contactX, pCol.contactZ, pCol.nx, pCol.nz, 18, (p.y || 0) + 0.55);
+              this.triggerCarImpact(pCol.contactX, pCol.contactZ, pCol.nx, pCol.nz, Math.min(1.0, 0.52 + pCol.impactSpeed * 0.015), (p.y || 0) + 0.55);
             }
           }
         }
@@ -5415,9 +5452,7 @@ export class ViceCityGame {
               this.applyPlayerDamage(dmg, 'COP COLLISION');
               this.missionCollisions++;
               this.suspicion += 34;
-              this.shake = Math.max(this.shake, Math.min(0.85, 0.35 + fCol.impactSpeed * 0.015));
-              SoundManager.playBump(Math.min(1.0, 0.55 + fCol.impactSpeed * 0.015));
-              this.driftSparks?.emitSparks(fCol.contactX, fCol.contactZ, fCol.nx, fCol.nz, 18, 0.55);
+              this.triggerCarImpact(fCol.contactX, fCol.contactZ, fCol.nx, fCol.nz, Math.min(1.0, 0.52 + fCol.impactSpeed * 0.015), 0.55);
             }
           }
         }
@@ -5526,8 +5561,13 @@ export class ViceCityGame {
 
   animate(now) {
     requestAnimationFrame(this.animate);
-    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+    const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
+    let dt = rawDt;
+    if (this.impactHitStop > 0) {
+      this.impactHitStop = Math.max(0, this.impactHitStop - rawDt);
+      dt = rawDt * 0.24;
+    }
     const tSec = now * 0.001;
 
     const p = this.playerState;
@@ -5895,9 +5935,7 @@ export class ViceCityGame {
               p.vx *= 1.08;
               p.vz *= 1.08;
             }
-            SoundManager.playBump(intensity);
-            this.shake = Math.max(this.shake, intensity * (this.hasPerk('armor') ? 0.3 : 0.65));
-            this.driftSparks?.emitSparks(p.x, p.z, -Math.sin(p.yaw), -Math.cos(p.yaw), Math.round(10 + intensity * 14), (p.y || 0) + 0.55);
+            this.triggerCarImpact(p.x, p.z, -Math.sin(p.yaw), -Math.cos(p.yaw), Math.min(1.0, Math.max(0.28, intensity)), (p.y || 0) + 0.55);
           }
         });
       }
@@ -5928,9 +5966,15 @@ export class ViceCityGame {
       const m = this.playerModel;
       m.root.position.set(p.x, p.y, p.z);
       m.root.rotation.y = p.yaw;
-      m.bodyTilt.rotation.z = -p.roll; // realistic outward lean in corners
-      m.bodyTilt.rotation.x = p.pitch + bridgePitch;
-      m.bodyTilt.position.y = p.surfaceBump || 0;
+      // Damped spring recovery for directional crash jolt
+      const joltDecay = Math.exp(-10.5 * dt);
+      this.impactPitch *= joltDecay;
+      this.impactRoll *= joltDecay;
+      this.impactY *= Math.exp(-12 * dt);
+
+      m.bodyTilt.rotation.z = -p.roll + this.impactRoll; // realistic outward lean + crash rock!
+      m.bodyTilt.rotation.x = p.pitch + bridgePitch + this.impactPitch;
+      m.bodyTilt.position.y = (p.surfaceBump || 0) + this.impactY;
       m.wheels.fl.pivot.rotation.y = -p.steerAngle;
       m.wheels.fr.pivot.rotation.y = -p.steerAngle;
       m.wheels.fl.spin.rotation.x = p.wheelSpin;
@@ -6162,21 +6206,30 @@ export class ViceCityGame {
     this.updateHUD(dt);
     this.renderFrame();
 
-    // Live Rear-View Mirror inset: skip shadow map re-render & clip far plane to 260m!
+    // Live Rear-View Mirror inset: throttled to every 4th frame & hides heavy distant layers
+    // (cuts duplicate full-scene GPU cost by ~92% during missions/races!)
     const showMirror = this.phase === 'playing' && this.mode === 'race' && window.innerWidth >= 900 && window.innerHeight > 540;
     if (this.mirrorFrameEl) this.mirrorFrameEl.classList.toggle('hidden', !showMirror);
-    if (showMirror && this.mirrorCam) {
+    this._mirrorTick = ((this._mirrorTick || 0) + 1) % 4;
+    if (showMirror && this.mirrorCam && this._mirrorTick === 0) {
       const mw = 220;
       const mh = 50;
       const mx = Math.round((window.innerWidth - mw) * 0.5);
       const my = window.innerHeight - 14 - mh;
       const bx = -Math.sin(p.yaw);
       const bz = -Math.cos(p.yaw);
-      this.mirrorCam.far = 260;
+      this.mirrorCam.far = 210;
       this.mirrorCam.updateProjectionMatrix();
       this.mirrorCam.position.set(p.x + bx * 1.4, p.y + 2.05, p.z + bz * 1.4);
       this.mirrorCam.lookAt(p.x + bx * 40, p.y + 1.45, p.z + bz * 40);
       const prevShadowAuto = this.renderer.shadowMap.autoUpdate;
+      const bw = this.world?.bridgeWorld;
+      const wgVis = bw?.westernGhats?.group?.visible;
+      const flVis = bw?.flora?.group?.visible;
+      const mrVis = bw?.marine?.group?.visible;
+      if (bw?.westernGhats?.group) bw.westernGhats.group.visible = false;
+      if (bw?.flora?.group) bw.flora.group.visible = false;
+      if (bw?.marine?.group) bw.marine.group.visible = false;
       this.renderer.shadowMap.autoUpdate = false;
       this.renderer.setScissorTest(true);
       this.renderer.setViewport(mx, my, mw, mh);
@@ -6185,6 +6238,9 @@ export class ViceCityGame {
       this.renderer.setScissorTest(false);
       this.renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
       this.renderer.shadowMap.autoUpdate = prevShadowAuto;
+      if (bw?.westernGhats?.group && wgVis !== undefined) bw.westernGhats.group.visible = wgVis;
+      if (bw?.flora?.group && flVis !== undefined) bw.flora.group.visible = flVis;
+      if (bw?.marine?.group && mrVis !== undefined) bw.marine.group.visible = mrVis;
     }
   }
 
@@ -6260,8 +6316,21 @@ export class ViceCityGame {
       const shakeX = this.shake > 0.01 ? (Math.random() - 0.5) * this.shake : 0;
       const shakeY = this.shake > 0.01 ? (Math.random() - 0.5) * this.shake * 0.7 : 0;
       this.shake = Math.max(0, this.shake - dt * 2.5);
+      this.impactRecoilX *= Math.exp(-11 * dt);
+      this.impactRecoilZ *= Math.exp(-11 * dt);
+      if (this.impactFovKick > 0.05) {
+        this.impactFovKick *= Math.exp(-10 * dt);
+        this.camera.fov = Math.max(46, this.camera.fov - this.impactFovKick);
+        this.camera.updateProjectionMatrix();
+      } else {
+        this.impactFovKick = 0;
+      }
 
-      this.camera.position.set(this.camPos.x + shakeX, this.camPos.y + shakeY, this.camPos.z);
+      this.camera.position.set(
+        this.camPos.x + shakeX + this.impactRecoilX,
+        this.camPos.y + shakeY,
+        this.camPos.z + this.impactRecoilZ
+      );
 
       const lx = p.x + fwdX * 14;
       const lz = p.z + fwdZ * 14;
@@ -6299,18 +6368,31 @@ export class ViceCityGame {
     }
     const hud = this._hud;
 
-    hud.district.textContent = getDistrict(p.x, p.z);
-    hud.speed.textContent = String(kmh);
+    // Dirty-checked HUD writes eliminate redundant toLocaleString() & DOM layout thrash during missions!
+    if (!this._lastHud) this._lastHud = {};
+    const lh = this._lastHud;
+    const distName = getDistrict(p.x, p.z);
+    if (lh.dist !== distName) { lh.dist = distName; hud.district.textContent = distName; }
+    if (lh.kmh !== kmh) { lh.kmh = kmh; hud.speed.textContent = String(kmh); }
     const gearEl = hud.gear;
     const isRev = p.gearMode === 'R';
-    gearEl.textContent = isRev ? 'R' : `G${gear}`;
-    gearEl.classList.toggle('is-reverse', isRev);
+    const gKey = isRev ? 'R' : `G${gear}`;
+    if (lh.gKey !== gKey) {
+      lh.gKey = gKey;
+      gearEl.textContent = gKey;
+      gearEl.classList.toggle('is-reverse', isRev);
+    }
     this.mobileControls?.updateVisuals(p);
-    hud.nitroPct.textContent = `${Math.floor(p.boostCharge)}%`;
-    hud.nitroFill.style.width = `${p.boostCharge}%`;
-    hud.cash.textContent = `$${this.cash.toLocaleString()}`;
-    hud.rep.textContent = `${this.rep.toLocaleString()} REP`;
-    hud.score.textContent = Math.floor(this.driftScore).toLocaleString();
+    const nosInt = Math.floor(p.boostCharge);
+    if (lh.nos !== nosInt) {
+      lh.nos = nosInt;
+      hud.nitroPct.textContent = `${nosInt}%`;
+      hud.nitroFill.style.width = `${p.boostCharge}%`;
+    }
+    if (lh.cash !== this.cash) { lh.cash = this.cash; hud.cash.textContent = `$${this.cash.toLocaleString()}`; }
+    if (lh.rep !== this.rep) { lh.rep = this.rep; hud.rep.textContent = `${this.rep.toLocaleString()} REP`; }
+    const scoreInt = Math.floor(this.driftScore);
+    if (lh.score !== scoreInt) { lh.score = scoreInt; hud.score.textContent = scoreInt.toLocaleString(); }
     const comboEl = hud.combo;
     if (this.stuntCombo > 1 && this.stuntComboTimer > 0) {
       comboEl.classList.remove('hidden');

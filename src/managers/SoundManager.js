@@ -380,9 +380,19 @@ class SoundManagerImpl {
   }
 
   playBump(intensity = 0.5) {
-    const vol = Math.min(0.28, 0.08 + intensity * 0.2);
-    this.playTone(120, 0.14, 'square', vol, 40, 600);
-    this.playNoiseBurst(0.09, 650, vol * 0.55);
+    const k = Math.max(0.2, Math.min(1.0, intensity));
+    const vol = Math.min(0.38, 0.12 + k * 0.26);
+    // 1. Deep sub-bass body mass thud
+    this.playTone(98, 0.18, 'triangle', vol * 1.1, 26, 420);
+    // 2. Mid-range steel crumple crunch
+    this.playNoiseBurst(0.14, 480 + k * 420, vol * 0.72);
+    // 3. High metallic scrape / bumper rattle on medium-to-hard hits
+    if (k > 0.35) {
+      this.playNoiseBurst(0.11, 2800 + k * 2000, vol * 0.42);
+      setTimeout(() => {
+        this.playNoiseBurst(0.08, 1250, vol * 0.28);
+      }, 48);
+    }
   }
 
   playNearMiss() {

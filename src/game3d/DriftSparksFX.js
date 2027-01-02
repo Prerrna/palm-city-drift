@@ -89,17 +89,64 @@ export class DriftSparksFX {
     this.sparkGeo.setAttribute('color', new THREE.BufferAttribute(this.sparkCol, 3));
 
     this.sparkMat = new THREE.PointsMaterial({
-      size: 0.85,
+      size: 0.92,
       map: makeSparkTexture(),
       vertexColors: true,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.98,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
     this.sparkPoints = new THREE.Points(this.sparkGeo, this.sparkMat);
     this.sparkPoints.frustumCulled = false;
     this.scene.add(this.sparkPoints);
+
+    // ─── 3. Pooled 3D Tumbling Metallic/Paint Debris Shards (1 draw call!) ───
+    this.maxDebris = 48;
+    this.debrisDummy = new THREE.Object3D();
+    this.debrisCol = new THREE.Color();
+    this.debris = Array.from({ length: this.maxDebris }, () => ({
+      active: false, x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0,
+      rx: 0, ry: 0, rz: 0, vr: 0, life: 0, maxLife: 0.85, floorY: 0.08, sc: 0.14
+    }));
+    const dGeo = new THREE.BoxGeometry(1, 0.28, 0.72);
+    const dMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.65 });
+    this.debrisInst = new THREE.InstancedMesh(dGeo, dMat, this.maxDebris);
+    this.debrisInst.frustumCulled = false;
+    for (let i = 0; i < this.maxDebris; i++) {
+      this.debrisDummy.position.set(0, -999, 0);
+      this.debrisDummy.scale.setScalar(0.001);
+      this.debrisDummy.updateMatrix();
+      this.debrisInst.setMatrixAt(i, this.debrisDummy.matrix);
+      this.debrisCol.setHex(0x22262e);
+      this.debrisInst.setColorAt(i, this.debrisCol);
+    }
+    this.debrisInst.instanceMatrix.needsUpdate = true;
+    if (this.debrisInst.instanceColor) this.debrisInst.instanceColor.needsUpdate = true;
+    this.scene.add(this.debrisInst);
+
+    // ─── 4. Pooled Impact Dust / Concrete Puff (1 draw call!) ───
+    this.maxPuffs = 28;
+    this.puffPos = new Float32Array(this.maxPuffs * 3);
+    this.puffCol = new Float32Array(this.maxPuffs * 3);
+    this.puffs = Array.from({ length: this.maxPuffs }, () => ({
+      active: false, x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0.55
+    }));
+    for (let i = 0; i < this.maxPuffs; i++) this.puffPos[i * 3 + 1] = -999;
+    this.puffGeo = new THREE.BufferGeometry();
+    this.puffGeo.setAttribute('position', new THREE.BufferAttribute(this.puffPos, 3));
+    this.puffGeo.setAttribute('color', new THREE.BufferAttribute(this.puffCol, 3));
+    this.puffMat = new THREE.PointsMaterial({
+      size: 2.35,
+      map: makeSparkTexture(),
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false
+    });
+    this.puffPoints = new THREE.Points(this.puffGeo, this.puffMat);
+    this.puffPoints.frustumCulled = false;
+    this.scene.add(this.puffPoints);
   }
 
   writeQuad(p0x, p0z, p1x, p1z, rightX, rightZ, halfW, r, g, b, y = 0.085) {
@@ -204,6 +251,64 @@ export class DriftSparksFX {
     }
   }
 
+  /**
+   * Combined realistic car impact burst: white-hot metallic sparks + tumbling debris shards
+   * + billowing concrete/dust puff scaled by impact intensity (0..1).
+   */
+  emitImpact(x, z, nx = 0, nz = 1, intensity = 0.65, y = 0.55) {
+    const k = Math.max(0.25, Math.min(1.2, intensity));
+    this.emitSparks(x, z, nx, nz, Math.round(14 + k * 24), y);
+
+    // Tumbling metallic / bumper / glass debris shards
+    const shardPalette = [0x1c2028, 0x3a404a, 0xcbd5e1, 0x99a4b2, 0xd83640];
+    const shardTarget = Math.round(4 + k * 10);
+    let ds = 0;
+    for (let i = 0; i < this.maxDebris && ds < shardTarget; i++) {
+      const db = this.debris[i];
+      if (db.active) continue;
+      db.active = true;
+      db.x = x + (Math.random() - 0.5) * 0.7;
+      db.y = y + 0.1 + Math.random() * 0.3;
+      db.z = z + (Math.random() - 0.5) * 0.7;
+      const spread = (Math.random() - 0.5) * (10 + k * 10);
+      const spd = (4 + Math.random() * 11) * (0.65 + k * 0.55);
+      db.vx = nx * spd - nz * spread;
+      db.vy = 3.2 + Math.random() * (5.5 + k * 4.5);
+      db.vz = nz * spd + nx * spread;
+      db.rx = Math.random() * 6;
+      db.ry = Math.random() * 6;
+      db.rz = Math.random() * 6;
+      db.vr = 6 + Math.random() * 14;
+      db.maxLife = 0.55 + Math.random() * 0.55;
+      db.life = db.maxLife;
+      db.floorY = Math.max(0.08, y - 0.45);
+      db.sc = 0.10 + Math.random() * 0.18;
+      this.debrisCol.setHex(shardPalette[(i + ds) % shardPalette.length]);
+      this.debrisInst.setColorAt(i, this.debrisCol);
+      ds++;
+    }
+    if (ds > 0 && this.debrisInst.instanceColor) this.debrisInst.instanceColor.needsUpdate = true;
+
+    // Impact dust / smoke puff
+    const puffTarget = Math.round(3 + k * 6);
+    let ps = 0;
+    for (let i = 0; i < this.maxPuffs && ps < puffTarget; i++) {
+      const pf = this.puffs[i];
+      if (pf.active) continue;
+      pf.active = true;
+      pf.x = x + (Math.random() - 0.5) * 0.9;
+      pf.y = y + Math.random() * 0.3;
+      pf.z = z + (Math.random() - 0.5) * 0.9;
+      const spread = (Math.random() - 0.5) * 6;
+      pf.vx = nx * (2 + Math.random() * 4.5) - nz * spread;
+      pf.vy = 1.2 + Math.random() * 2.8;
+      pf.vz = nz * (2 + Math.random() * 4.5) + nx * spread;
+      pf.maxLife = 0.42 + Math.random() * 0.28;
+      pf.life = pf.maxLife;
+      ps++;
+    }
+  }
+
   clearSkidmarks() {
     this.skidPos.fill(0);
     this.skidCol.fill(0);
@@ -247,6 +352,74 @@ export class DriftSparksFX {
     if (dirty) {
       this.sparkGeo.attributes.position.needsUpdate = true;
       this.sparkGeo.attributes.color.needsUpdate = true;
+    }
+
+    // Update tumbling 3D debris shards
+    let dDirty = false;
+    for (let i = 0; i < this.maxDebris; i++) {
+      const db = this.debris[i];
+      if (!db.active) continue;
+      dDirty = true;
+      db.life -= dt;
+      if (db.life <= 0) {
+        db.active = false;
+        this.debrisDummy.position.set(0, -999, 0);
+        this.debrisDummy.scale.setScalar(0.001);
+        this.debrisDummy.updateMatrix();
+        this.debrisInst.setMatrixAt(i, this.debrisDummy.matrix);
+        continue;
+      }
+      db.vy -= 21 * dt;
+      db.x += db.vx * dt;
+      db.y += db.vy * dt;
+      db.z += db.vz * dt;
+      if (db.y < db.floorY) {
+        db.y = db.floorY;
+        db.vy *= -0.38;
+        db.vx *= 0.72;
+        db.vz *= 0.72;
+        db.vr *= 0.65;
+      }
+      db.rx += db.vr * dt;
+      db.ry += db.vr * 0.7 * dt;
+      db.rz += db.vr * 0.5 * dt;
+      const sc = db.sc * Math.min(1, (db.life / db.maxLife) * 2.2);
+      this.debrisDummy.position.set(db.x, db.y, db.z);
+      this.debrisDummy.rotation.set(db.rx, db.ry, db.rz);
+      this.debrisDummy.scale.setScalar(sc);
+      this.debrisDummy.updateMatrix();
+      this.debrisInst.setMatrixAt(i, this.debrisDummy.matrix);
+    }
+    if (dDirty) this.debrisInst.instanceMatrix.needsUpdate = true;
+
+    // Update impact dust / smoke puffs
+    let pDirty = false;
+    for (let i = 0; i < this.maxPuffs; i++) {
+      const pf = this.puffs[i];
+      if (!pf.active) continue;
+      pDirty = true;
+      pf.life -= dt;
+      if (pf.life <= 0) {
+        pf.active = false;
+        this.puffPos[i * 3 + 1] = -999;
+        continue;
+      }
+      pf.vx *= 0.92;
+      pf.vz *= 0.92;
+      pf.x += pf.vx * dt;
+      pf.y += pf.vy * dt;
+      pf.z += pf.vz * dt;
+      const a = (pf.life / pf.maxLife) * 0.72;
+      this.puffPos[i * 3] = pf.x;
+      this.puffPos[i * 3 + 1] = pf.y;
+      this.puffPos[i * 3 + 2] = pf.z;
+      this.puffCol[i * 3] = 0.72 * a;
+      this.puffCol[i * 3 + 1] = 0.68 * a;
+      this.puffCol[i * 3 + 2] = 0.64 * a;
+    }
+    if (pDirty) {
+      this.puffGeo.attributes.position.needsUpdate = true;
+      this.puffGeo.attributes.color.needsUpdate = true;
     }
   }
 }
