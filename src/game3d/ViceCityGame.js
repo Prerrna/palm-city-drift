@@ -822,14 +822,16 @@ export class ViceCityGame {
   }
 
   triggerPursuit(heat = 1) {
-    if (this.mode === 'race' && this.activeMission?.type !== 'pursuit') return;
     if (this.heatLevel === 0) {
       SoundManager.playPursuitStart();
-      this.showCallout('PURSUIT INITIATED! ESCAPE!', 1.8);
+      this.showCallout('POLICE PURSUIT! SHAKE THEM!', 1.8);
     }
     this.heatLevel = Math.min(5, Math.max(this.heatLevel, heat));
     this.escapeTimer = 0;
-    for (const c of this.cops) c.chasing = true;
+    for (const c of this.cops) {
+      c.chasing = true;
+      c._bridgeInit = false;
+    }
   }
 
   loadOwnership() {
@@ -3463,6 +3465,15 @@ export class ViceCityGame {
       this.heatLevel = mission.heatTarget || 2;
       SoundManager.playPursuitStart();
       this.showCallout(`HEAT ${this.heatLevel} · SURVIVE ${this.missionEscapeGoal}s!`, 2.4);
+    } else if (mission.chapter >= 2 || mission.timeKey === 'night' || mission.type === 'traffic' || mission.type === 'delivery' || mission.type === 'elimination') {
+      // Real Crown Victoria Police Interceptors actively pursue during night, underground, traffic & high-heat missions!
+      this.heatLevel = mission.heatTarget || (mission.chapter >= 3 ? 2 : 1);
+      for (const c of this.cops) {
+        c.chasing = true;
+        c._bridgeInit = false;
+      }
+      SoundManager.playPursuitStart();
+      this.showCallout(`${mission.title.toUpperCase()} · HEAT ${this.heatLevel}`, 2.2);
     } else {
       this.showCallout(`${mission.title.toUpperCase()}`, 2.0);
     }
@@ -4281,7 +4292,7 @@ export class ViceCityGame {
   updatePoliceAndTraps(dt, tSec) {
     const p = this.playerState;
     const flash = Math.sin(tSec * 16) > 0;
-    const bridgePursuit = this.isFullBridgeActive() && this.activeMission?.type === 'pursuit' && this.heatLevel > 0;
+    const bridgePursuit = this.isFullBridgeActive() && this.heatLevel > 0;
 
     // On-bridge pursuit: real Crown Victoria Police Interceptors chase RIGHT behind the player on the Sea Link deck!
     if (this.isFullBridgeActive()) {
@@ -5213,8 +5224,10 @@ export class ViceCityGame {
         const escapeGoal = 9.0;
         const pct = Math.min(100, (this.escapeTimer / escapeGoal) * 100);
         this.hudEl.querySelector('#hud-heat-label').textContent =
-          pct > 2 ? `HEAT ${this.heatLevel} · EVADING` : `HEAT ${this.heatLevel} · PURSUIT`;
-        this.hudEl.querySelector('#hud-heat-fill').style.width = `${pct}%`;
+          this.isFullBridgeActive()
+            ? `HEAT ${this.heatLevel} · INTERCEPTORS CHASING`
+            : pct > 2 ? `HEAT ${this.heatLevel} · EVADING` : `HEAT ${this.heatLevel} · PURSUIT`;
+        this.hudEl.querySelector('#hud-heat-fill').style.width = `${this.isFullBridgeActive() ? Math.min(100, this.heatLevel * 20) : pct}%`;
       }
     } else {
       heatBar.classList.add('hidden');
