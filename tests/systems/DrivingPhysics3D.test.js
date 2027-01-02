@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DrivingPhysics3D } from '../../src/game3d/DrivingPhysics3D.js';
+import { DrivingPhysics3D, SURFACE_PROFILES } from '../../src/game3d/DrivingPhysics3D.js';
 
 function makeState(overrides = {}) {
   return {
@@ -200,5 +200,38 @@ describe('DrivingPhysics3D polished handling & stability', () => {
       });
     }
     expect(Math.abs(highSens.yaw)).toBeGreaterThan(Math.abs(lowSens.yaw) * 1.4);
+  });
+
+  it('connects boostPower upgrades and surface grip profiles directly to physics', () => {
+    const stock = makeState({ vz: 30, forwardSpeed: 30, boostCharge: 100 });
+    const nitro = makeState({ vz: 30, forwardSpeed: 30, boostCharge: 100 });
+    for (let i = 0; i < 40; i++) {
+      DrivingPhysics3D.step(1 / 60, stock, { throttle: 1, boost: i === 0 }, { ...rwdStats, boostPower: 1.55 }, []);
+      DrivingPhysics3D.step(1 / 60, nitro, { throttle: 1, boost: i === 0 }, { ...rwdStats, boostPower: 2.05 }, []);
+    }
+    expect(nitro.speed).toBeGreaterThan(stock.speed);
+
+    expect(SURFACE_PROFILES.sand.gripMult).toBeLessThan(SURFACE_PROFILES.wet.gripMult);
+    expect(SURFACE_PROFILES.wet.gripMult).toBeLessThan(SURFACE_PROFILES.asphalt.gripMult);
+
+    const dry = makeState({ vz: 38, forwardSpeed: 38 });
+    const sand = makeState({ vz: 38, forwardSpeed: 38 });
+    for (let i = 0; i < 30; i++) {
+      DrivingPhysics3D.step(1 / 60, dry, { throttle: 0, steer: 0 }, rwdStats, [], { surface: 'asphalt' });
+      DrivingPhysics3D.step(1 / 60, sand, { throttle: 0, steer: 0 }, rwdStats, [], { surface: 'sand' });
+    }
+    expect(sand.speed).toBeLessThan(dry.speed);
+    expect(sand.surface).toBe('sand');
+  });
+
+  it('differentiates lightweight stiff track cars vs heavier cars in suspension roll & agility', () => {
+    const lightTrack = makeState({ vz: 36, forwardSpeed: 36 });
+    const heavy = makeState({ vz: 36, forwardSpeed: 36 });
+    for (let i = 0; i < 25; i++) {
+      DrivingPhysics3D.step(1 / 60, lightTrack, { throttle: 1, steer: 0.85 }, { ...rwdStats, massKg: 1090, suspensionStiff: 1.28 }, []);
+      DrivingPhysics3D.step(1 / 60, heavy, { throttle: 1, steer: 0.85 }, { ...rwdStats, massKg: 1850, suspensionStiff: 0.90 }, []);
+    }
+    expect(Math.abs(lightTrack.yaw)).toBeGreaterThan(Math.abs(heavy.yaw));
+    expect(Math.abs(heavy.roll)).toBeGreaterThan(Math.abs(lightTrack.roll));
   });
 });

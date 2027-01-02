@@ -211,12 +211,19 @@ export const FLAT_CITY_WAYPOINTS = [
 ];
 
 const sBridge0 = sampleBridgeStation(0);
-export const BRIDGE_CITY_WAYPOINTS = getBridgeWaypoints(12);
+const sCityStart = sampleBridgeStation(Math.floor(540 * 0.77));
+const sIndStart = sampleBridgeStation(Math.floor(540 * 0.56));
+export const BRIDGE_CITY_WAYPOINTS = getBridgeWaypoints(16);
+
+function rotateWps(wps, shift) {
+  const n = wps.length;
+  return wps.map((_, i) => wps[(i + shift) % n]);
+}
 
 export const CIRCUITS = [
   {
     id: 'ocean',
-    label: 'SEA LINK',
+    label: 'SEA LINK ↔ CITY',
     timeKey: 'sunset',
     rain: false,
     fullBridge: true,
@@ -228,30 +235,26 @@ export const CIRCUITS = [
   },
   {
     id: 'express',
-    label: 'NEON EXPRESS',
+    label: 'CITY → SEA LINK',
     timeKey: 'night',
     rain: true,
-    useBridge: false,
-    startX: 0,
-    startZ: -298,
-    startYaw: 0,
-    waypoints: [
-      [0, -280], [0, 104], [104, 104], [104, 312], [-104, 312],
-      [-104, 104], [-208, 104], [-208, -312], [0, -312]
-    ]
+    fullBridge: true,
+    startX: sCityStart.x,
+    startZ: sCityStart.z,
+    startY: sCityStart.y,
+    startYaw: sCityStart.yaw,
+    waypoints: rotateWps(BRIDGE_CITY_WAYPOINTS, 12)
   },
   {
     id: 'marina',
-    label: 'MARINA LOOP',
+    label: 'INDUSTRIAL RUN',
     timeKey: 'day',
     rain: false,
-    useBridge: false,
-    startX: 208,
-    startZ: 226,
-    startYaw: Math.PI,
-    waypoints: [
-      [208, 208], [208, -104], [104, -104], [104, -312], [-104, -312],
-      [-104, -104], [-104, 104], [0, 104], [0, 312], [208, 312]
-    ]
+    fullBridge: true,
+    startX: sIndStart.x,
+    startZ: sIndStart.z,
+    startY: sIndStart.y,
+    startYaw: sIndStart.yaw,
+    waypoints: rotateWps(BRIDGE_CITY_WAYPOINTS, 9)
   }
 ];

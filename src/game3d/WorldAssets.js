@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { sampleBridgeStation } from './CityBridge.js';
+import { sampleBridgeStation, isNearRoadCorridor } from './CityBridge.js';
 
 /**
  * Reusable Asset Expansion Registry for PALM CITY DRIFT.
@@ -134,74 +134,63 @@ export function createWorldAssetManager(scene, showroomPos, opts = {}) {
   const startLazyLoad = () => {
     if (disposed) return;
 
-    // 1. Road barriers & cones placed safely along the Bandra Approach outer shoulders
+    // 1. User-supplied road_barriers.glb: CementBarrier, MetalBarrier, WoodenBarrier & Cone
+    // Lined cleanly along the outer shoulders & zone transitions so every real obstacle is visible without blocking center lanes!
     loadAssetGLB(ASSET_REGISTRY.props.barriers).then((src) => {
       if (disposed || !src) return;
-      const cementSrc = extractByName(src, /CementBarrier/i);
-      const coneSrc = extractByName(src, /Cone/i);
-      const metalSrc = extractByName(src, /MetalBarrier/i);
-      if (cementSrc) fitToHeight(cementSrc, 1.02);
-      if (coneSrc) {
-        // Stand cone upright (source mesh exported tilted 90° around X)
-        coneSrc.children[0].rotation.x = -Math.PI / 2;
-        fitToHeight(coneSrc, 0.78);
-      }
-      if (metalSrc) {
-        metalSrc.children[0].rotation.x = -Math.PI / 2;
-        fitToHeight(metalSrc, 1.08);
-      }
+      const prepPart = (regex, heightM) => {
+        const part = extractByName(src, regex);
+        if (!part) return null;
+        part.children[0].rotation.x = -Math.PI / 2;
+        fitToHeight(part, heightM);
+        return part;
+      };
+      const coneSrc = prepPart(/Cone/i, 0.78);
+      const cementSrc = prepPart(/CementBarrier/i, 1.05);
+      const metalSrc = prepPart(/MetalBarrier/i, 1.05);
+      const woodSrc = prepPart(/WoodenBarrier/i, 1.08);
 
-      // Place cleanly hugging the outer concrete parapet shoulder (never blocking racing lanes!)
-      const stations = isPhone ? [4, 14, 198, 206] : [2, 6, 10, 14, 18, 194, 198, 202, 206];
-      stations.forEach((stIdx, i) => {
-        const st = sampleBridgeStation(stIdx % 210);
-        const yaw = Math.atan2(st.tx, st.tz);
-        for (const side of [-1, 1]) {
-          const lat = side * 10.6;
-          if (coneSrc && i % 2 === 0) {
-            const c = coneSrc.clone(true);
-            c.position.set(st.x + st.nx * lat, st.y, st.z + st.nz * lat);
-            c.rotation.y = yaw + i * 0.4;
-            group.add(c);
-          } else if (cementSrc && i % 2 === 1) {
-            const b = cementSrc.clone(true);
-            b.position.set(st.x + st.nx * lat, st.y, st.z + st.nz * lat);
-            b.rotation.y = yaw;
-            group.add(b);
-          } else if (metalSrc) {
-            const mb = metalSrc.clone(true);
-            mb.position.set(st.x + st.nx * lat, st.y, st.z + st.nz * lat);
-            mb.rotation.y = yaw + Math.PI * 0.5;
-            group.add(mb);
+      const placeRow = (proto, stations, latAbs, yawOffset = 0) => {
+        if (!proto) return;
+        stations.forEach((stIdx, i) => {
+          const st = sampleBridgeStation(stIdx);
+          const yaw = Math.atan2(st.tx, st.tz) + yawOffset;
+          for (const side of [-1, 1]) {
+            const obj = proto.clone(true);
+            obj.position.set(st.x + st.nx * (side * latAbs), st.y, st.z + st.nz * (side * latAbs));
+            obj.rotation.y = yaw + (i % 2 === 0 ? 0 : Math.PI);
+            group.add(obj);
           }
-        }
-      });
+        });
+      };
+
+      // Staging cones right at Sea Link start & on-ramp shoulders
+      placeRow(coneSrc, isPhone ? [4, 12, 18, 526, 534] : [4, 8, 12, 16, 22, 518, 524, 530, 535], 10.6, 0);
+      // Real Cement Jersey barriers framing Sea Link approach, Coastal Highway & City Entry
+      placeRow(cementSrc, isPhone ? [14, 180, 240, 420] : [6, 14, 24, 172, 182, 232, 242, 412, 424], 9.9, 0);
+      // Real Metal crowd/road barriers framing Main City & Industrial transition shoulders
+      placeRow(metalSrc, isPhone ? [255, 315, 455] : [252, 260, 308, 318, 448, 460], 9.8, 0);
+      // Real Wooden hazard barriers flanking Industrial construction bays
+      placeRow(woodSrc, isPhone ? [290, 345] : [288, 296, 340, 352, 366], 9.95, 0);
       status.barriers = true;
     });
 
-    // 2. Street & city props — traffic light gantry with live cycling red/amber/green signal bulbs!
+    // 2. Street & city props — traffic light pole placed cleanly on the EAST COASTAL PROMENADE (never across bridge lanes!)
     loadAssetGLB(ASSET_REGISTRY.props.streetProps).then((src) => {
       if (disposed || !src) return;
       const gantry = extractByName(src, /low poly_metal street props_0$/i);
       if (gantry) {
         fitToHeight(gantry, 6.2);
-        const st = sampleBridgeStation(12);
-        const yaw = Math.atan2(st.tx, st.tz);
-        gantry.position.set(st.x + st.nx * 9.6, st.y, st.z + st.nz * 9.6);
-        gantry.rotation.y = yaw;
+        gantry.position.set(-51.5, 2.0, -40);
+        gantry.rotation.y = 0;
         group.add(gantry);
 
-        // Live emissive signal bulbs mounted on the traffic arm
         const bulbGeo = new THREE.SphereGeometry(0.16, 10, 10);
         const colors = [0xff2a3c, 0xf5b942, 0x22e58b];
         colors.forEach((colHex, bIdx) => {
           const bMat = new THREE.MeshBasicMaterial({ color: colHex });
           const bulb = new THREE.Mesh(bulbGeo, bMat);
-          bulb.position.set(
-            st.x + st.nx * (7.2 - bIdx * 0.45),
-            st.y + 5.15,
-            st.z + st.nz * (7.2 - bIdx * 0.45)
-          );
+          bulb.position.set(-51.5 + (bIdx - 1) * 0.45, 7.1, -40);
           group.add(bulb);
           signalLamps.push({ mesh: bulb, mat: bMat, phaseIdx: bIdx, hex: colHex });
         });
@@ -258,18 +247,20 @@ export function createWorldAssetManager(scene, showroomPos, opts = {}) {
       mountChar(ASSET_REGISTRY.characters.sophie, 'sophie', 'Sophie', 1.68, 3.05, 1.45, -0.78, 1.85);
     }
 
-    // 4. Poly Haven boulder_01.glb coastal rock cluster along the shoreline
+    // 4. Poly Haven boulder_01.glb coastal cliff formations (strictly off-road on rocky islands & seawall!)
     loadAssetGLB('./models/boulder_01.glb').then((src) => {
       if (disposed || !src) return;
       const bTemplate = src.clone(true);
-      fitToHeight(bTemplate, 2.8);
+      fitToHeight(bTemplate, 3.2);
       const rockSpots = [
-        [240, -140, 1.15, 0.4], [268, -95, 1.65, 1.7], [255, 18, 1.35, 2.6],
-        [278, 120, 1.8, 0.9], [238, 196, 1.25, 3.5]
+        [478, 86, 1.35, 0.4], [546, 98, 1.75, 1.7], [558, 146, 1.55, 2.6],
+        [488, 168, 1.9, 0.9], [-20, -145, 1.25, 3.5], [-20, 125, 1.45, 1.2],
+        [-22, 240, 1.3, 2.1], [65, -528, 1.65, 0.7]
       ];
       for (const [rx, rz, sc, ry] of rockSpots) {
+        if (isNearRoadCorridor(rx, rz, 26)) continue;
         const rock = bTemplate.clone(true);
-        rock.position.set(rx, -0.4, rz);
+        rock.position.set(rx, -0.6, rz);
         rock.scale.multiplyScalar(sc);
         rock.rotation.y = ry;
         group.add(rock);
@@ -283,9 +274,11 @@ export function createWorldAssetManager(scene, showroomPos, opts = {}) {
   return {
     group,
     status,
-    update(dt, tSec) {
-      // Smooth procedural idle animation (breathing, subtle weight shift, gentle head turn)
+    update(dt, tSec, inGarage = true) {
+      // Only animate & render rigged Showroom characters while actually inside the Garage bay!
       for (const ch of animatedChars) {
+        ch.wrap.visible = inGarage;
+        if (!inGarage) continue;
         const b = ch.bones;
         const p = tSec * 1.35 + ch.phase;
         if (b.Spine) b.Spine.rotation.x = Math.sin(p) * 0.025;
@@ -298,7 +291,7 @@ export function createWorldAssetManager(scene, showroomPos, opts = {}) {
       }
 
       // Cycle glowing traffic signal light every 3.5 seconds (Green -> Amber -> Red)
-      if (signalLamps.length === 3) {
+      if (!inGarage && signalLamps.length === 3) {
         const cycle = Math.floor(tSec / 3.5) % 3;
         const activeIdx = cycle === 0 ? 2 : cycle === 1 ? 1 : 0;
         for (const sl of signalLamps) {

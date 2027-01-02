@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { getBridgeStations } from './CityBridge.js';
+import { getBridgeStations, isNearRoadCorridor } from './CityBridge.js';
 import { buildWesternGhats, updateWesternGhats } from './WesternGhats.js';
 import { buildMumbaiFlora, updateMumbaiFlora } from './MumbaiFlora.js';
 import { buildMumbaiMarine, updateMumbaiMarine } from './MumbaiMarine.js';
@@ -291,8 +291,11 @@ export function buildBridgeWorld(scene, preset) {
         gerstner(xz, vec2(-0.82, -0.57), 0.14, 0.132, 2.25, 0.32, disp, dT, dB);
         gerstner(xz, vec2( 0.15,  0.98), 0.09, 0.185, 2.60, 0.26, disp, dT, dB);
 
-        // Attenuate swell amplitude slightly far near horizon for zero shimmer
-        float distFade = 1.0 - smoothstep(900.0, 1800.0, length(xz));
+        // Zero out wave crests underneath the dry City Mainland district (x < -28, z in [-525, 505])
+        float inCityX = 1.0 - smoothstep(-32.0, 28.0, xz.x);
+        float inCityZ = (1.0 - smoothstep(460.0, 520.0, abs(xz.y + 10.0)));
+        float oceanMask = 1.0 - (inCityX * inCityZ);
+        float distFade = (1.0 - smoothstep(900.0, 1800.0, length(xz))) * oceanMask;
         vec3 displaced = worldBase.xyz + disp * (0.35 + 0.65 * distFade);
         vPos = displaced;
         vWaveH = disp.y;
@@ -340,6 +343,8 @@ export function buildBridgeWorld(scene, preset) {
       }
 
       void main() {
+        // Hard-clip ocean pixels underneath the raised dry City Mainland plateau (zero road flooding!)
+        if (vPos.x < -30.0 && vPos.z > -522.0 && vPos.z < 502.0) discard;
         vec3 toCam = cameraPosition - vPos;
         float camDist = length(toCam);
         vec3 viewDir = toCam / max(camDist, 0.001);
@@ -507,10 +512,35 @@ export function buildBridgeWorld(scene, preset) {
   // 2. Concentric Maharashtra Western Ghats / Sahyadri Mountain Ranges + Peak Clouds!
   const westernGhats = buildWesternGhats(group, preset);
 
-  // 3. Lush Coastal Mumbai Landmasses (West Worli Sea Face, North Bandra Reclamation, South Point, East Island)
+  // 3. Solid paved City Mainland Plateau raised cleanly above high-tide sea level (zero ocean flooding!)
+  const cityGroundMat = new THREE.MeshStandardMaterial({
+    color: 0x262930,
+    roughness: 0.94,
+    metalness: 0.04,
+    envMapIntensity: 0.16
+  });
+  const cityPlateau = new THREE.Mesh(new THREE.BoxGeometry(920, 6.0, 1020), cityGroundMat);
+  cityPlateau.position.set(-490, -1.0, -10);
+  cityPlateau.receiveShadow = true;
+  group.add(cityPlateau);
+
+  // Coastal concrete seawall rim along the east edge facing the Arabian Sea
+  const seaWallMat = new THREE.MeshStandardMaterial({ color: 0x9b9484, roughness: 0.88, metalness: 0.05 });
+  const eastSeawall = new THREE.Mesh(new THREE.BoxGeometry(4.5, 6.6, 1020), seaWallMat);
+  eastSeawall.position.set(-30, -0.7, -10);
+  group.add(eastSeawall);
+
+  // Lush Coastal Mumbai Landmasses framing the outer bay
   const westShore = buildSculptedIsland(380, 680, 22, 0x3b4248, 0x335432);
-  westShore.position.set(-720, -0.4, -20);
+  westShore.position.set(-990, -0.4, -20);
   group.add(westShore);
+
+  // Solid interior city district sidewalk plaza (sits cleanly at y=2.00..2.22m, strictly INSIDE the road loop!)
+  const plazaMat = new THREE.MeshStandardMaterial({ color: 0x353942, roughness: 0.9, metalness: 0.06 });
+  const interiorPlaza = new THREE.Mesh(new THREE.BoxGeometry(408, 0.44, 588), plazaMat);
+  interiorPlaza.position.set(-285, 2.00, 5); // X: -489..-81, Z: -289..+299 (zero road overlap!)
+  interiorPlaza.receiveShadow = true;
+  group.add(interiorPlaza);
 
   const northCape = buildSculptedIsland(640, 260, 48, 0x3c434c, 0x355234);
   northCape.position.set(10, -0.4, -770);
@@ -524,7 +554,7 @@ export function buildBridgeWorld(scene, preset) {
   eastIsland.position.set(520, -0.5, 125);
   group.add(eastIsland);
 
-  // 3. Dense Mid-Rise Metropolitan Background City Grid with realistic warm/cool night window lights!
+  // 3. Dense Solid Metropolitan City Grid — EVERY block grounded below plateau (y=2.0m) & strictly off roads!
   const cityBlockTex = makeUrbanBlockTex();
   const nightWinTex = makeNightWindowEmissiveTex();
   const blockMat = new THREE.MeshStandardMaterial({
@@ -540,34 +570,54 @@ export function buildBridgeWorld(scene, preset) {
   const dummy = new THREE.Object3D();
   const blockMatrices = [];
   const beaconCoords = [];
-  // Dense Worli / Lower Parel urban fabric
-  for (let x = -980; x <= -430; x += 48) {
-    for (let z = -520; z <= 520; z += 48) {
-      if (Math.random() < 0.16) continue; // natural green park gaps!
-      const h = 14 + Math.random() * (x < -560 ? 52 : 34);
-      const bx = x + (Math.random() - 0.5) * 14;
-      const bz = z + (Math.random() - 0.5) * 14;
-      dummy.position.set(bx, h * 0.5 + 3, bz);
-      dummy.rotation.set(0, (Math.random() - 0.5) * 0.25, 0);
-      dummy.scale.set(22 + Math.random() * 14, h, 22 + Math.random() * 14);
+
+  // (a) Central Interior City District (framed on all 4 sides by Sea Link, Coastal Hwy, Industrial & Main City!)
+  for (let x = -468; x <= -104; x += 52) {
+    for (let z = -268; z <= 278; z += 52) {
+      if (Math.random() < 0.14) continue;
+      const bx = x + (Math.random() - 0.5) * 10;
+      const bz = z + (Math.random() - 0.5) * 10;
+      if (isNearRoadCorridor(bx, bz, 30)) continue;
+      const h = 18 + Math.random() * (z < -40 ? 48 : 34);
+      // Base sinks cleanly to y=0.6m (1.4m deep inside the y=2.0m plateau — ZERO floating ever!)
+      dummy.position.set(bx, h * 0.5 + 0.6, bz);
+      dummy.rotation.set(0, (Math.random() - 0.5) * 0.12, 0);
+      dummy.scale.set(22 + Math.random() * 12, h, 22 + Math.random() * 12);
       dummy.updateMatrix();
       blockMatrices.push(dummy.matrix.clone());
-      if (h > 44) beaconCoords.push([bx, h + 4.2, bz]);
+      if (h > 44) beaconCoords.push([bx, h + 1.8, bz]);
     }
   }
-  // Dense Bandra Reclamation background fabric
-  for (let x = -380; x <= 420; x += 52) {
-    for (let z = -920; z <= -590; z += 50) {
-      if (Math.random() < 0.18) continue;
-      const h = 14 + Math.random() * 44;
-      const bx = x + (Math.random() - 0.5) * 16;
-      const bz = z + (Math.random() - 0.5) * 14;
-      dummy.position.set(bx, h * 0.5 + 4, bz);
+  // (b) Solid outer west metropolitan skyline (strictly inside west plateau X: -920..-620!)
+  for (let x = -920; x <= -624; x += 54) {
+    for (let z = -470; z <= 450; z += 54) {
+      if (Math.random() < 0.16) continue;
+      const bx = x + (Math.random() - 0.5) * 12;
+      const bz = z + (Math.random() - 0.5) * 12;
+      if (isNearRoadCorridor(bx, bz, 32)) continue;
+      const h = 18 + Math.random() * (x < -740 ? 54 : 38);
+      dummy.position.set(bx, h * 0.5 + 0.6, bz);
       dummy.rotation.set(0, (Math.random() - 0.5) * 0.2, 0);
-      dummy.scale.set(24 + Math.random() * 14, h, 22 + Math.random() * 14);
+      dummy.scale.set(24 + Math.random() * 12, h, 24 + Math.random() * 12);
       dummy.updateMatrix();
       blockMatrices.push(dummy.matrix.clone());
-      if (h > 42) beaconCoords.push([bx, h + 5.2, bz]);
+      if (h > 44) beaconCoords.push([bx, h + 1.8, bz]);
+    }
+  }
+  // (c) Bandra Reclamation north background fabric (sunk solidly into northCape!)
+  for (let x = -280; x <= 280; x += 56) {
+    for (let z = -840; z <= -660; z += 56) {
+      if (Math.random() < 0.18) continue;
+      const bx = x + (Math.random() - 0.5) * 12;
+      const bz = z + (Math.random() - 0.5) * 12;
+      if (isNearRoadCorridor(bx, bz, 36)) continue;
+      const h = 16 + Math.random() * 42;
+      dummy.position.set(bx, h * 0.5 + 0.2, bz);
+      dummy.rotation.set(0, (Math.random() - 0.5) * 0.18, 0);
+      dummy.scale.set(24 + Math.random() * 12, h, 22 + Math.random() * 12);
+      dummy.updateMatrix();
+      blockMatrices.push(dummy.matrix.clone());
+      if (h > 42) beaconCoords.push([bx, h + 1.4, bz]);
     }
   }
   const cityFill = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), blockMat, blockMatrices.length);
@@ -594,24 +644,39 @@ export function buildBridgeWorld(scene, preset) {
     group.add(cbInst);
   }
 
-  // 4. Hero Blender Mumbai Skyline: Glass Skyscrapers + Balcony Residential Towers + Lush Green Trees!
+  // 4. Hero Blender Mumbai Skyline: 100% Solid, Complete, Grounded Towers & Residential Blocks!
   const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff2b40 });
   const gltfLoader = new GLTFLoader();
 
-  const glassTints = [0x1b344d, 0x8d7244, 0x253242, 0x3b596b, 0x566473, 0x223b4a]; // varied Mumbai steel blue, gold, charcoal, teal-slate!
+  const glassTints = [0x1b344d, 0x8d7244, 0x253242, 0x3b596b, 0x566473, 0x223b4a];
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x353b45, roughness: 0.78, metalness: 0.25 });
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x2b303a, roughness: 0.88, metalness: 0.12 });
   const podiumGlowMat = new THREE.MeshBasicMaterial({ color: 0xffe4ad });
+
+  const addSolidTowerBase = (x, z, w, d, topY = 2.15) => {
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w, 2.8, d), baseMat);
+    plinth.position.set(x, topY - 1.4, z);
+    plinth.receiveShadow = true;
+    group.add(plinth);
+  };
+
   gltfLoader.load('./models/mumbai_tower.glb', (gltf) => {
     const base = gltf.scene;
-    for (let i = 0; i < 26; i++) {
-      const z = -440 + i * 35 + (Math.random() - 0.5) * 14;
-      const x = -490 - Math.random() * 250;
+    const spots = [
+      // Framing inside Main City / Coastal Highway / Industrial loop
+      [-150, -180], [-290, -210], [-420, -170], [-160, 40], [-305, 80], [-420, 140], [-195, 220], [-360, 235],
+      // Framing West Waterfront skyline
+      [-645, -360], [-720, -250], [-655, -120], [-735, 10], [-660, 130], [-740, 250], [-670, 360],
+      [-830, -320], [-850, -160], [-835, 0], [-855, 160], [-825, 310]
+    ];
+    spots.forEach(([x, z], i) => {
+      if (isNearRoadCorridor(x, z, 36)) return;
       const inst = base.clone(true);
-      const sx = 0.78 + Math.random() * 0.7;
-      const sy = 0.68 + Math.random() * (i > 5 && i < 19 ? 1.65 : 0.92);
+      const sx = 0.78 + (i % 4) * 0.14;
+      const sy = 0.72 + (i % 5) * 0.24;
       inst.scale.set(sx, sy, sx);
-      inst.position.set(x, 6, z);
-      inst.rotation.y = Math.random() * Math.PI * 2;
+      inst.position.set(x, 1.90, z); // grounded firmly inside y=2.0m plateau!
+      inst.rotation.y = (i * 1.1) % (Math.PI * 2);
       const tint = glassTints[i % glassTints.length];
       inst.traverse((n) => {
         if (n.isMesh && n.material?.name === 'TowerGlass') {
@@ -620,39 +685,42 @@ export function buildBridgeWorld(scene, preset) {
         }
       });
       group.add(inst);
-      // Distinct rooftop mechanical penthouse / AC structures & spires
+      addSolidTowerBase(x, z, sx * 30, sx * 30, 2.25);
       if (i % 2 === 0) {
         const ph = new THREE.Mesh(new THREE.BoxGeometry(sx * 9.5, 4.5 + (i % 3) * 2.2, sx * 8.5), roofMat);
-        ph.position.set(x, 6 + sy * 98, z);
+        ph.position.set(x, 1.90 + sy * 98, z);
         group.add(ph);
       }
-      if (sy > 1.25) {
+      if (sy > 1.15) {
         const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.55, 16, 6), roofMat);
-        spire.position.set(x, 6 + sy * 102 + 8, z);
+        spire.position.set(x, 1.90 + sy * 102 + 8, z);
         group.add(spire);
         const b = new THREE.Mesh(new THREE.SphereGeometry(1.15, 6, 6), beaconMat);
-        b.position.set(x, 6 + sy * 102 + 16, z);
+        b.position.set(x, 1.90 + sy * 102 + 16, z);
         group.add(b);
       }
-      // Subtle warm street-level lobby/podium lighting
       if (i % 3 === 0) {
         const lobby = new THREE.Mesh(new THREE.BoxGeometry(sx * 16, 1.4, sx * 14), podiumGlowMat);
-        lobby.position.set(x, 7.6, z);
+        lobby.position.set(x, 3.0, z);
         group.add(lobby);
       }
-    }
-    // North Bandra Reclamation landmark towers
-    for (let i = 0; i < 12; i++) {
+    });
+    // North Bandra Reclamation landmark towers (grounded firmly on north headland!)
+    for (let i = 0; i < 10; i++) {
+      const tx = -240 + i * 56;
+      const tz = -700 - (i % 2) * 55;
+      if (isNearRoadCorridor(tx, tz, 40)) continue;
       const inst = base.clone(true);
-      const sy = 0.65 + Math.random() * 1.15;
+      const sy = 0.65 + (i % 4) * 0.28;
       inst.scale.set(0.95, sy, 0.95);
-      inst.position.set(-300 + i * 62, 8, -680 - Math.random() * 80);
-      inst.rotation.y = Math.random() * Math.PI;
+      inst.position.set(tx, 1.6, tz);
+      inst.rotation.y = i * 0.6;
       group.add(inst);
+      addSolidTowerBase(tx, tz, 29, 29, 2.8);
     }
   }, undefined, () => {});
 
-  // Distant tapered landmark glass skyscraper spires (Mint CC0) for richer skyline silhouette!
+  // Distant tapered landmark glass skyscraper spires (Mint CC0) grounded firmly with solid bases!
   gltfLoader.load('./models/mint_glass_tower.glb', (gltf) => {
     const base = gltf.scene;
     base.traverse((n) => {
@@ -661,17 +729,20 @@ export function buildBridgeWorld(scene, preset) {
       }
     });
     const spireSpots = [
-      [-740, -280, 1.35], [-790, -110, 1.55], [-730, 85, 1.4],
-      [-760, 260, 1.25], [-120, -760, 1.32], [180, -750, 1.22]
+      [-260, -80, 1.18], [-390, -25, 1.28], [-780, -260, 1.35],
+      [-860, -90, 1.52], [-790, 105, 1.4], [-850, 260, 1.25],
+      [-110, -760, 1.32], [150, -750, 1.22]
     ];
     for (const [x, z, sc] of spireSpots) {
+      if (isNearRoadCorridor(x, z, 36)) continue;
       const inst = base.clone(true);
       inst.scale.set(sc * 1.1, sc, sc * 1.1);
-      inst.position.set(x, 6, z);
+      inst.position.set(x, 1.85, z);
       inst.rotation.y = Math.random() * Math.PI * 2;
       group.add(inst);
+      addSolidTowerBase(x, z, sc * 31, sc * 31, 2.25);
       const beacon = new THREE.Mesh(new THREE.SphereGeometry(1.3, 6, 6), beaconMat);
-      beacon.position.set(x, 6 + sc * 110 + 1.5, z);
+      beacon.position.set(x, 1.85 + sc * 110 + 1.5, z);
       group.add(beacon);
     }
   }, undefined, () => {});
@@ -679,15 +750,19 @@ export function buildBridgeWorld(scene, preset) {
   const resTints = [0xe4dccb, 0xd8c6b2, 0xe8e4dc, 0xcfc4b8, 0xd4c2a8];
   gltfLoader.load('./models/mumbai_residential.glb', (gltf) => {
     const base = gltf.scene;
-    for (let i = 0; i < 28; i++) {
-      const onNorth = i >= 18;
-      const x = onNorth ? (-300 + (i - 18) * 65) : (-440 - Math.random() * 260);
-      const z = onNorth ? (-600 - Math.random() * 120) : (-440 + i * 48);
+    const resSpots = [
+      [-130, -80], [-220, -140], [-360, -120], [-240, 10], [-380, 60], [-140, 150], [-290, 190], [-435, 60],
+      [-650, -280], [-700, -180], [-650, -30], [-705, 70], [-650, 210], [-715, 310],
+      [-210, -680], [-110, -710], [10, -695], [110, -720], [210, -685]
+    ];
+    resSpots.forEach(([x, z], i) => {
+      if (isNearRoadCorridor(x, z, 34)) return;
       const inst = base.clone(true);
-      const sy = 0.72 + Math.random() * 1.15;
-      inst.scale.set(0.85 + Math.random() * 0.45, sy, 0.85 + Math.random() * 0.45);
-      inst.position.set(x, 5, z);
-      inst.rotation.y = (Math.random() - 0.5) * 0.8;
+      const sy = 0.72 + (i % 4) * 0.22;
+      const sx = 0.9 + (i % 3) * 0.16;
+      inst.scale.set(sx, sy, sx);
+      inst.position.set(x, 1.85, z); // grounded cleanly inside plateau!
+      inst.rotation.y = (i * 0.7) % (Math.PI * 2);
       const tint = resTints[i % resTints.length];
       inst.traverse((n) => {
         if (n.isMesh && n.material?.name === 'ResWall') {
@@ -696,8 +771,65 @@ export function buildBridgeWorld(scene, preset) {
         }
       });
       group.add(inst);
-    }
+      addSolidTowerBase(x, z, sx * 24, sx * 22, 2.2);
+    });
   }, undefined, () => {});
+
+  // 4b. Reconstructed Blender 5.3.1 Hero City Architecture (palm_city_reconstructed.blend)
+  // Every building has a built-in -1.6m solid foundation, real balconies/pilasters/storefronts/loading docks, & strict road clearance!
+  const loadDistrictAsset = (url, placements, defaultGroundY = 2.0) => {
+    gltfLoader.load(url, (gltf) => {
+      const base = gltf.scene;
+      base.traverse((n) => {
+        if (n.isMesh) {
+          n.castShadow = false;
+          n.receiveShadow = true;
+          if (n.material && n.material.isMeshStandardMaterial) {
+            n.material.envMapIntensity = 0.58;
+          }
+        }
+      });
+      for (const [x, z, rotY, sx, sy, sz, gy] of placements) {
+        if (isNearRoadCorridor(x, z, 30)) continue;
+        const inst = base.clone(true);
+        inst.position.set(x, gy ?? defaultGroundY, z);
+        inst.rotation.y = rotY;
+        inst.scale.set(sx, sy, sz);
+        group.add(inst);
+      }
+    }, undefined, () => {});
+  };
+
+  // Modern stepped glass skyscrapers with mullions, sky-lobby, canopy & crown beacon
+  loadDistrictAsset('./models/palm_glass_skyscraper.glb', [
+    [-210, -220, 0, 1.05, 1.0, 1.05], [-345, -245, Math.PI, 1.15, 1.18, 1.1],
+    [-225, -45, Math.PI * 0.5, 0.98, 0.92, 0.98], [-395, -90, -Math.PI * 0.5, 1.08, 1.06, 1.08],
+    [-165, 145, Math.PI, 0.95, 0.88, 0.95], [-660, -200, Math.PI * 0.5, 1.12, 1.24, 1.1],
+    [-675, 45, Math.PI * 0.5, 1.05, 1.08, 1.05], [-745, -80, 0, 1.22, 1.32, 1.18]
+  ], 2.0);
+
+  // Luxury coastal residential towers with real 3D projecting balconies & glass railings
+  loadDistrictAsset('./models/palm_luxury_residential.glb', [
+    [-135, -140, Math.PI * 0.5, 1.0, 0.95, 1.0], [-145, -10, Math.PI * 0.5, 1.05, 1.08, 1.05],
+    [-145, 225, Math.PI * 0.5, 1.0, 0.86, 1.0], [-305, 15, 0, 1.02, 1.02, 1.02],
+    [-315, 185, Math.PI, 1.08, 0.96, 1.05], [-635, -310, Math.PI * 0.5, 1.05, 1.12, 1.05],
+    [-645, 180, Math.PI * 0.5, 1.0, 0.98, 1.0], [-655, 310, Math.PI * 0.5, 1.05, 1.06, 1.05]
+  ], 2.0);
+
+  // Mid-rise commercial hotels & retail complexes with ground-floor glass storefronts
+  loadDistrictAsset('./models/palm_commercial_hotel.glb', [
+    [-250, -145, 0, 1.0, 1.0, 1.0], [-255, 105, Math.PI, 1.08, 1.05, 1.05],
+    [-140, 80, Math.PI * 0.5, 0.96, 0.95, 0.96], [-415, 210, Math.PI, 1.04, 1.02, 1.02],
+    [-405, -210, 0, 1.0, 1.1, 1.0], [-640, -65, Math.PI * 0.5, 1.05, 1.0, 1.05]
+  ], 2.0);
+
+  // Industrial District logistics warehouses with recessed loading bays, canopies & safety bollards
+  loadDistrictAsset('./models/palm_industrial_warehouse.glb', [
+    [-465, 165, Math.PI * 0.5, 1.0, 1.0, 1.0], [-465, 70, Math.PI * 0.5, 1.05, 1.0, 1.0],
+    [-465, -30, Math.PI * 0.5, 1.0, 1.08, 1.0], [-465, -135, Math.PI * 0.5, 1.05, 1.0, 1.0],
+    [-635, 115, -Math.PI * 0.5, 1.1, 1.05, 1.05], [-635, 10, -Math.PI * 0.5, 1.05, 1.0, 1.0],
+    [-635, -110, -Math.PI * 0.5, 1.1, 1.08, 1.05]
+  ], 2.0);
 
   // 5. Lush Green Park Canopy Trees + Coastal Coconut Palms + Tetrapod Breakwaters!
   gltfLoader.load('./models/mumbai_canopy_tree.glb', (gltf) => {
@@ -710,14 +842,15 @@ export function buildBridgeWorld(scene, preset) {
         n.material.needsUpdate = true;
       }
     });
-    for (let i = 0; i < 42; i++) {
-      const onNorth = i >= 28;
-      const x = onNorth ? (-260 + (i - 28) * 44) : (-395 - Math.random() * 140);
-      const z = onNorth ? (-560 - Math.random() * 48) : (-420 + (i % 28) * 32);
+    for (let i = 0; i < 36; i++) {
+      const onNorth = i >= 22;
+      const x = onNorth ? (-260 + (i - 22) * 34) : (-48 + (Math.random() - 0.5) * 14);
+      const z = onNorth ? (-565 - Math.random() * 40) : (-310 + (i % 22) * 30);
+      if (isNearRoadCorridor(x, z, 20)) continue;
       const ti = treeBase.clone(true);
-      const s = 1.6 + Math.random() * 0.9;
+      const s = 1.5 + Math.random() * 0.8;
       ti.scale.setScalar(s);
-      ti.position.set(x, 3.0, z);
+      ti.position.set(x, onNorth ? 2.7 : 1.98, z);
       ti.rotation.y = Math.random() * Math.PI * 2;
       group.add(ti);
     }
@@ -734,13 +867,14 @@ export function buildBridgeWorld(scene, preset) {
       }
     });
     const spots = [
-      [498, 95, 10], [542, 108, 12], [534, 148, 11], [502, 154, 9],
-      [-378, -260, 4], [-380, -140, 4], [-376, -20, 4], [-378, 100, 4], [-380, 220, 4],
-      [-90, -545, 5], [-15, -540, 5], [55, -548, 5], [130, -542, 5]
+      [498, 95, 6.2], [542, 108, 6.4], [534, 148, 6.3], [502, 154, 6.2],
+      [-42, -250, 1.96], [-44, -135, 1.96], [-40, -15, 1.96], [-43, 105, 1.96], [-42, 220, 1.96],
+      [-90, -552, 2.7], [-15, -548, 2.7], [55, -556, 2.7], [130, -550, 2.7]
     ];
     for (const [px, pz, py] of spots) {
+      if (isNearRoadCorridor(px, pz, 18)) continue;
       const pInst = palmBase.clone(true);
-      pInst.scale.setScalar(1.35 + Math.random() * 0.6);
+      pInst.scale.setScalar(1.3 + Math.random() * 0.55);
       pInst.position.set(px, py, pz);
       pInst.rotation.y = Math.random() * Math.PI * 2;
       group.add(pInst);
@@ -752,8 +886,8 @@ export function buildBridgeWorld(scene, preset) {
     const clusters = [
       { cx: 468, cz: 92, count: 14, spread: 24 },
       { cx: 468, cz: 158, count: 14, spread: 24 },
-      { cx: -372, cz: -180, count: 16, spread: 48 },
-      { cx: -372, cz: 120, count: 16, spread: 48 },
+      { cx: -24, cz: -180, count: 16, spread: 48 },
+      { cx: -24, cz: 160, count: 16, spread: 48 },
       { cx: 30, cz: -522, count: 18, spread: 64 }
     ];
     for (const cl of clusters) {
@@ -792,43 +926,43 @@ export function buildBridgeWorld(scene, preset) {
   lhGroup.add(lighthouseBeam);
   group.add(lhGroup);
 
-  // 7. Coastal Promenade Walkway & Worli Sea Face Boulevard with Pedestrians + Mumbai Traffic!
-  const promX = -352;
+  // 7. Coastal Promenade Walkway & Marine Drive overlooking the Sea Link (cleanly seated at y=2.0m!)
+  const promX = -46;
   const promDeck = new THREE.Mesh(
-    new THREE.BoxGeometry(10, 1.2, 640),
+    new THREE.BoxGeometry(10, 0.5, 580),
     new THREE.MeshStandardMaterial({ color: 0xbcb6a8, roughness: 0.92 })
   );
-  promDeck.position.set(promX, 2.6, 0);
+  promDeck.position.set(promX, 2.02, 0);
   group.add(promDeck);
   const blvdRoad = new THREE.Mesh(
-    new THREE.BoxGeometry(18, 0.9, 640),
+    new THREE.BoxGeometry(16, 0.4, 580),
     new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.88 })
   );
-  blvdRoad.position.set(promX - 14, 2.65, 0);
+  blvdRoad.position.set(promX - 13, 2.0, 0);
   group.add(blvdRoad);
 
-  // Articulated naturally-walking 3D pedestrians along the coastal promenade!
+  // Articulated naturally-walking 3D pedestrians grounded squarely on the coastal promenade!
   const pedestrians = [];
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 20; i++) {
     const p = createRealisticPedestrian(i);
-    const z = -260 + i * 22 + (Math.random() - 0.5) * 8;
-    const x = promX + (Math.random() - 0.5) * 6.5;
+    const z = -260 + i * 26 + (Math.random() - 0.5) * 8;
+    const x = promX + (Math.random() - 0.5) * 6.0;
     const dir = i % 2 === 0 ? 1 : -1;
-    p.group.position.set(x, 3.2, z);
+    p.group.position.set(x, 2.28, z);
     p.group.rotation.y = dir > 0 ? 0 : Math.PI;
     group.add(p.group);
     pedestrians.push({ ...p, x, z, dir, speed: 1.35 + Math.random() * 0.75, phase: Math.random() * Math.PI * 2 });
   }
 
-  // Authentic Mumbai Traffic cruising on the coastal Sea Face Boulevard (red BEST buses, autos, taxis!)
+  // Authentic Mumbai Traffic cruising on the coastal Sea Face Boulevard (grounded at y=2.2m!)
   const coastalTraffic = [];
   const loadTrafficModel = (path, laneOff, dir, speed, count) => {
     gltfLoader.load(path, (gltf) => {
       for (let i = 0; i < count; i++) {
         const inst = gltf.scene.clone(true);
-        const z = -280 + i * (560 / count) + (Math.random() - 0.5) * 18;
-        const x = promX - 14 + laneOff;
-        inst.position.set(x, 3.12, z);
+        const z = -260 + i * (520 / count) + (Math.random() - 0.5) * 18;
+        const x = promX - 13 + laneOff;
+        inst.position.set(x, 2.22, z);
         inst.rotation.y = dir > 0 ? Math.PI : 0;
         group.add(inst);
         coastalTraffic.push({ mesh: inst, x, z, dir, speed });

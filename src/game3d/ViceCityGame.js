@@ -15,7 +15,7 @@ import {
 } from '../data/catalog.js';
 import { SoundManager } from '../managers/SoundManager.js';
 import { CityBuilder, TIME_PRESETS, OCEAN_X } from './CityBuilder.js';
-import { buildCarModel3D, buildTrafficCar } from './CarModel3D.js';
+import { buildCarModel3D, buildTrafficCar, disposeCarModel3D } from './CarModel3D.js';
 import { DrivingPhysics3D, resolveCircleAABB } from './DrivingPhysics3D.js';
 import { MobileControls } from './MobileControls.js';
 import { CrazyGamesSDK } from './CrazyGamesSDK.js';
@@ -33,15 +33,52 @@ import {
   getCrewById,
   getMissionById,
   getMissionState,
+  getCareerCompletion,
   loadMissionProgress,
   getPlayerLevelInfo,
   isMissionUnlocked,
   evaluateMissionResult,
-  recordMissionResult
+  recordMissionResult,
+  computeReplayMultiplier
 } from './MissionSystem.js';
+import { ACHIEVEMENTS, loadUnlockedAchievements, evaluateAchievements } from './Achievements.js';
+import { renderCareerTab, renderAchievementsTab } from './CareerUI.js';
+import {
+  GAME_MODES,
+  loadGameState,
+  saveGameState,
+  recordDistrictVisit,
+  getNextCareerMission,
+  getSharedProgressSummary
+} from './GameState.js';
+import {
+  PURSUIT_STATES,
+  getHeatConfig,
+  evaluateHeatFromSuspicion,
+  computeCopTacticOffset,
+  clampHealth,
+  computePoliceDamage,
+  getDamageHandlingFactor,
+  computeEscapeReward
+} from './PoliceSystem.js';
+import {
+  CAR_FILTER_CATEGORIES,
+  DEFAULT_TUNING,
+  TUNING_PRESETS,
+  sanitizeTuning,
+  applyTuningToPhysics,
+  previewUpgradeDelta,
+  loadCarBuilds,
+  getBuildsForCar,
+  upsertCarBuild,
+  renameCarBuild,
+  deleteCarBuild
+} from './GarageBuilds.js';
+import { OpenWorldEventManager } from './OpenWorldEvents.js';
+import { createOpenWorldDirector } from './OpenWorldDirector.js';
 import { ICON } from './Icons.js';
 import { buildShowroomBay, SHOWROOM_POS } from './ShowroomBay.js';
-import { createWorldAssetManager } from './WorldAssets.js';
+import { createWorldAssetManager, loadAssetGLB, ASSET_REGISTRY } from './WorldAssets.js';
 import { DriftSparksFX } from './DriftSparksFX.js';
 import { RaceFXPlus, CIRCUITS, BRIDGE_CITY_WAYPOINTS, FLAT_CITY_WAYPOINTS } from './RaceFXPlus.js';
 import { buildNFSRaceTrackFX } from './RaceTrackFX.js';
@@ -90,11 +127,13 @@ function normalizeAngle(a) {
 }
 
 function getDistrict(x, z) {
-  if (x > 260) return 'ARABIAN SEA SPAN';
-  if (x > 130) return 'BANDRA APPROACH';
-  if (z < -210) return 'BANDRA RECLAMATION';
-  if (z > 210) return 'WORLI SEA FACE';
-  return 'WEST CABLE SPAN';
+  if (x >= 180) return 'SEA LINK BRIDGE';
+  if (x > -80 && z > 220) return 'COASTAL HIGHWAY';
+  if (x <= -80 && z > 260) return 'CITY ENTRY';
+  if (x <= -420 && z >= -260 && z <= 260) return 'INDUSTRIAL DISTRICT';
+  if (x <= -60 && z < -220) return 'MAIN CITY';
+  if (x > -60 && z < -220) return 'SEA LINK ON-RAMP';
+  return 'PALM CITY';
 }
 
 export class ViceCityGame {
@@ -103,7 +142,12 @@ export class ViceCityGame {
     this.prefs = loadPrefs();
     this.carIndex = this.prefs.carIndex % CARS.length;
     this.paintIndex = this.prefs.paintIndex % PAINT_SWATCHES.length;
+    this.customHex = this.prefs.customHex || null;
     this.custom = { ...DEFAULT_CUSTOM, ...(this.prefs.custom || {}) };
+    this.tuning = sanitizeTuning(this.prefs.tuning);
+    this.carBuilds = loadCarBuilds();
+    this.garageCarFilter = 'ALL';
+    this.garagePreviewRatings = null;
     this.mode = 'race'; // Primary focus: Street Race circuit!
     this.timeKey = 'sunset';
     this.cameraModeIdx = 0;
@@ -159,6 +203,7 @@ export class ViceCityGame {
     this.intro = new IntroCutscene(this.scene);
     this.showroomBay = buildShowroomBay(this.scene);
     this.worldAssets = createWorldAssetManager(this.scene, SHOWROOM_POS, { isPhone: this.isPhone });
+    this.owDirector = createOpenWorldDirector(this.scene, { isPhone: this.isPhone });
     this.driftSparks = new DriftSparksFX(this.scene);
     this.fxPlus = new RaceFXPlus(this.scene);
     this.atmosphereFX = buildAtmosphereFX(this.scene);
@@ -213,15 +258,11 @@ export class ViceCityGame {
     this.garageFocusY = 0.72;
     this.garageTargetY = 0.72;
 
-    // Subtle automotive showroom fill lights (active in menu orbit, zero roof glare!)
+    // Single subtle showroom fill light (sky dome + PMREM envMap already provide crisp rim reflections!)
     this.showroomLights = new THREE.Group();
-    const srKey = new THREE.PointLight(0xe8f1ff, 3.2, 22, 1.6);
+    const srKey = new THREE.PointLight(0xe8f1ff, 3.6, 24, 1.5);
     srKey.position.set(5.6, 5.8, 6.2);
-    const srRim = new THREE.PointLight(0x6ab4ff, 2.6, 22, 1.6);
-    srRim.position.set(-6.0, 4.2, -5.2);
-    const srFill = new THREE.PointLight(0xc2d8ff, 1.8, 20, 1.6);
-    srFill.position.set(6.0, 2.8, -4.8);
-    this.showroomLights.add(srKey, srRim, srFill);
+    this.showroomLights.add(srKey);
     this.scene.add(this.showroomLights);
 
     // Build feathered billboard sprite pool for wispy tyre smoke & nitro dust
@@ -282,11 +323,23 @@ export class ViceCityGame {
     this.spawnRivals();
     this.setRivalsVisible(false);
 
-    // ─── NFS Features: Police Pursuits, Speed Traps, Rain ───
+    // ─── NFS Features: Unified 5-Level Police Pursuits, Speed Traps, Rain ───
     this.heatLevel = 0; // 0 = clean, 1..5 = active police pursuit
+    this.pursuitState = PURSUIT_STATES.PATROL;
+    this.suspicion = 0;
     this.escapeTimer = 0;
+    this.searchTimer = 0;
+    this.bustTimer = 0;
+    this.copHitCooldown = 0;
+    this.lastKnownPos = null; // { x, z } used during SEARCHING (no omniscience!)
+    this.chaseElapsed = 0;
+    this.activeCopCount = 0;
     this.sirenTimer = 0;
     this.sirenHigh = true;
+    this.heatRoadblocks = [];
+    this.heatRoadblockGroup = new THREE.Group();
+    this.heatRoadblockGroup.name = 'PalmCity_HeatRoadblocks';
+    this.scene.add(this.heatRoadblockGroup);
     this.rainEnabled = false;
     this.rainLines = buildRainSystem(this.scene, 480);
     const preTrackCount = (this.world.trackColliders || []).length;
@@ -335,7 +388,12 @@ export class ViceCityGame {
     this.playerName = CrazyGamesSDK.getItem('vice_driver_name') || `DRIVER ${Math.floor(10 + Math.random() * 89)}`;
     this.missionProgress = loadMissionProgress();
     this.activeMission = null;
-    this.missionTab = 'ch1';
+    this.missionTab = 'career';
+    this.careerTier = 1;
+    this.achievementsUnlocked = loadUnlockedAchievements();
+    this.gameState = loadGameState();
+    this.gameMode = GAME_MODES.HOME;
+    this.owEvents = new OpenWorldEventManager();
     this.briefingMission = null;
     this.selectedSideBet = 0;
     this.activeSideBet = 0;
@@ -385,15 +443,17 @@ export class ViceCityGame {
         this.playerModel.root.parent.remove(this.playerModel.root);
       }
       this.scene.remove(this.playerModel.root);
+      disposeCarModel3D(this.playerModel);
     }
     if (this.turntableCar && this.turntableCar.parent) {
       this.turntableCar.parent.remove(this.turntableCar);
       this.turntableCar = null;
     }
-    const base = resolveCarPaint(CARS[this.carIndex], this.paintIndex);
+    const base = resolveCarPaint(CARS[this.carIndex], this.paintIndex, this.customHex);
     const tuneObj = ACCESSORY_OPTIONS.tune.find((t) => t.id === this.custom.tune) || ACCESSORY_OPTIONS.tune[0];
     const upgraded = applyUpgradesToStats(base.stats, base.ratings, this.owned?.upgrades, tuneObj.mult);
-    this.playerDef = { ...base, stats: upgraded.stats, ratings: upgraded.ratings };
+    const tunedStats = applyTuningToPhysics(upgraded.stats, this.tuning);
+    this.playerDef = { ...base, stats: tunedStats, ratings: upgraded.ratings };
     this.playerModel = buildCarModel3D(base, { isPlayer: true, custom: this.custom });
     const headOpt = ACCESSORY_OPTIONS.headlights.find((h) => h.id === this.custom.headlights);
     this.headlightCones = buildHeadlightCones(this.playerModel.root, headOpt?.color ?? 0xeef8ff);
@@ -454,13 +514,18 @@ export class ViceCityGame {
   spawnRivals() {
     for (const r of this.rivals) {
       this.scene.remove(r.model.root);
+      disposeCarModel3D(r.model);
     }
     this.rivals = [];
-    const otherIdx = (this.carIndex + 1) % CARS.length;
+    // Use fast preloaded real Blender models (cyber=29k tris, redwing=98k tris) for rivals
+    // so the player's hero car (e.g. 163k-tri GT3 R) isn't duplicated 5x across the grid!
+    const fastPool = CARS.filter((c) => c.style === 'cyber' || c.style === 'redwing');
+    const pool = fastPool.length ? fastPool : CARS;
     const rivalColors = [0xf2b705, 0x0f75d6, 0xe6e9ef, 0x1a1e26, 0x1d8a4b];
-    for (let i = 0; i < 5; i++) {
-      const base = CARS[(i % 2 === 0 ? otherIdx : this.carIndex) % CARS.length];
-      const def = base.style === 'redwing'
+    const rivalCount = this.isPhone ? 3 : 5;
+    for (let i = 0; i < rivalCount; i++) {
+      const base = pool[i % pool.length];
+      const def = base.style === 'cyber' || base.style === 'redwing'
         ? { ...base, primaryColor: rivalColors[i % rivalColors.length], paintId: 'rival' }
         : base;
       const model = buildCarModel3D(def, { isPlayer: false });
@@ -528,7 +593,10 @@ export class ViceCityGame {
         this.bossMode = true;
         this.bossCarIndex = CARS.findIndex((_, i) => !this.isCarOwned(i));
         this.bossDef = BOSS_DEFS[(Math.floor(this.raceWins / 3) - 1) % BOSS_DEFS.length];
-        for (const r of this.rivals) this.scene.remove(r.model.root);
+        for (const r of this.rivals) {
+          this.scene.remove(r.model.root);
+          disposeCarModel3D(r.model);
+        }
         this.rivals = [];
         const bCar = CARS[this.bossCarIndex];
         const bModel = buildCarModel3D(bCar, { isPlayer: false });
@@ -565,6 +633,8 @@ export class ViceCityGame {
         this.setRivalsVisible(true);
         const crew = this.activeMission?.crewId ? getCrewById(this.activeMission.crewId) : null;
         const crewLeadName = this.activeMission?.rivalName || crew?.leader || null;
+        const diffScaleMap = { EASY: 0.86, MEDIUM: 0.94, HARD: 1.01, 'VERY HARD': 1.06 };
+        const diffMult = diffScaleMap[this.activeMission?.difficulty] || 1.0;
         const laneChoices = [-4.2, -2.1, 0, 2.1, 4.2];
         this.rivals.forEach((r, i) => {
           const slot = i + 1;
@@ -583,8 +653,11 @@ export class ViceCityGame {
           r.eliminated = false;
           r.isBoss = Boolean(i === 0 && (this.activeMission?.isBoss || isDuelMission));
           r.label = (i === 0 && crewLeadName) ? crewLeadName : RIVAL_DRIVER_NAMES[i % RIVAL_DRIVER_NAMES.length];
+          const baseMaxSpeed = 39 + i * 2.1;
           if (i === 0 && crew && r.model.root) {
-            r.maxSpeed = Math.max(46, Math.min(72, 42 + crew.aggression * 24));
+            r.maxSpeed = Math.max(44, Math.min(72, (42 + crew.aggression * 24) * diffMult));
+          } else {
+            r.maxSpeed = Math.max(32, Math.min(68, baseMaxSpeed * diffMult));
           }
           if (isDuelMission && i > 0) {
             r.model.root.visible = false;
@@ -618,9 +691,27 @@ export class ViceCityGame {
       this.blueZone.mesh.visible = true;
       this.blueZone.rim.visible = true;
     } else {
-      this.playerState.x = 208 + (gridSlot % 2 === 0 ? -4 : 4);
-      this.playerState.z = 80 + Math.floor(gridSlot / 2) * 10;
-      this.playerState.yaw = Math.PI; // cruising North along palm-lined Ocean Drive sunset!
+      // Spawn cleanly on the active connected road spline (NEVER hardcoded ocean coordinates x=208,z=80!)
+      const cOW = CIRCUITS[this.circuitIndex] || CIRCUITS[0];
+      const stInfo = this.isFullBridgeActive() ? sampleBridgeHeight(cOW.startX, cOW.startZ) : null;
+      if (stInfo) {
+        const laneOff = gridSlot % 2 === 0 ? -3.0 : 3.0;
+        this.playerState.x = stInfo.station.x + stInfo.nx * laneOff;
+        this.playerState.z = stInfo.station.z + stInfo.nz * laneOff;
+        this.playerState.y = stInfo.y;
+        this.playerState.yaw = stInfo.station.yaw;
+      } else {
+        this.playerState.x = cOW.startX;
+        this.playerState.z = cOW.startZ;
+        this.playerState.y = 0;
+        this.playerState.yaw = cOW.startYaw;
+      }
+      this.camPos.set(
+        this.playerState.x - Math.sin(this.playerState.yaw) * 9,
+        this.playerState.y + 3.4,
+        this.playerState.z - Math.cos(this.playerState.yaw) * 9
+      );
+      this.camLook.set(this.playerState.x, this.playerState.y + 1.2, this.playerState.z);
       this.playerState.hp = 100;
       this.playerState.empCharges = 1;
       this.world.gateGroup.visible = false;
@@ -636,6 +727,15 @@ export class ViceCityGame {
     this.playerState.vx = 0;
     this.playerState.vz = 0;
     this.playerState.speed = 0;
+    this.resetPursuitState();
+    if ((this.playerState.hp ?? 100) < 100) {
+      this.playerState.hp = 100;
+      if (this.gameState) {
+        this.gameState.vehicleHp = 100;
+        saveGameState(this.gameState);
+      }
+      this.showCallout('GARAGE: VEHICLE REPAIRED · 100%', 1.8);
+    }
     this.playerState.boostCharge = 70;
     this.playerState.boostActive = false;
     this.playerState.boostTimer = 0;
@@ -651,6 +751,7 @@ export class ViceCityGame {
     SoundManager.setMuted(this.prefs.muted);
     SoundManager.playClick();
     CrazyGamesSDK.gameplayStart();
+    this._missionRewarded = false;
     this.mobileControls?.tryLockLandscape();
     this.playerState.gearMode = 'D';
     this.playerState.reverseHoldTimer = 0;
@@ -675,11 +776,14 @@ export class ViceCityGame {
       onEngineRoar: () => {
         SoundManager.playBoost();
         this.flashAlpha = 0.25;
-        if (this.playerModel?.flames) {
-          this.playerModel.flames.forEach((f) => { f.visible = true; f.scale.y = 0.9; });
+        if (this.playerModel?.exhaustFX) {
+          this.playerModel.exhaustFX.update(0.016, 1.2, { backfireActive: true, revLevel: 1.0 });
         }
       },
       onDone: () => {
+        if (this.playerModel?.exhaustFX) {
+          this.playerModel.exhaustFX.update(0.05, 1.3, { boostActive: false, backfireActive: false, revLevel: 0 });
+        }
         if (this.playerModel?.flames) {
           this.playerModel.flames.forEach((f) => { f.visible = false; });
         }
@@ -731,6 +835,15 @@ export class ViceCityGame {
     this.playerState.vx = 0;
     this.playerState.vz = 0;
     this.playerState.speed = 0;
+    this.resetPursuitState();
+    if ((this.playerState.hp ?? 100) < 100) {
+      this.playerState.hp = 100;
+      if (this.gameState) {
+        this.gameState.vehicleHp = 100;
+        saveGameState(this.gameState);
+      }
+      this.showCallout('GARAGE: VEHICLE REPAIRED · 100%', 1.8);
+    }
     const c0 = CIRCUITS[this.circuitIndex] || CIRCUITS[0];
     this.playerState.x = c0.startX;
     this.playerState.z = c0.startZ;
@@ -799,10 +912,14 @@ export class ViceCityGame {
   }
 
   spawnPolice() {
+    // Pool 5 reusable Crown Victoria Police Interceptors (Heat 1..5 distinct response counts)
+    // Station 12 places Cruiser #0 right ahead on the Sea Link so players IMMEDIATELY spot police on spawn!
     const patrolSpots = [
-      { x: 202, z: -180, yaw: 0 },
-      { x: -104, z: 60, yaw: Math.PI },
-      { x: 0, z: 240, yaw: Math.PI }
+      { x: 202, z: -180, yaw: 0, station: 12, lane: -5.2, dir: -1 },
+      { x: -104, z: 60, yaw: Math.PI, station: 225, lane: 5.2, dir: 1 },
+      { x: 0, z: 240, yaw: Math.PI, station: 390, lane: -5.2, dir: -1 },
+      { x: -420, z: -110, yaw: 0, station: 300, lane: 5.2, dir: 1 },
+      { x: -120, z: -260, yaw: Math.PI * 0.5, station: 480, lane: -5.2, dir: -1 }
     ];
     for (const s of patrolSpots) {
       const model = buildPoliceCar();
@@ -812,26 +929,176 @@ export class ViceCityGame {
       this.cops.push({
         model,
         x: s.x,
+        y: 0,
         z: s.z,
         yaw: s.yaw,
-        speed: 18,
+        speed: 16,
         chasing: false,
-        wheelSpin: 0
+        wheelSpin: 0,
+        station: s.station,
+        patrolLane: s.lane,
+        patrolDir: s.dir,
+        _bridgeInit: false
       });
+    }
+
+    // Pool 4 dynamic roadblock barricades reused across Heat 3-5 (zero runtime allocations!)
+    const barMat = new THREE.MeshStandardMaterial({ color: 0xd9dee6, roughness: 0.72, metalness: 0.15 });
+    const stripeMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
+    const beaconMat = new THREE.MeshBasicMaterial({ color: 0xffb800 });
+    const barGeo = new THREE.BoxGeometry(6.4, 1.15, 0.9);
+    const stripeGeo = new THREE.BoxGeometry(6.46, 0.24, 0.94);
+    const beaconGeo = new THREE.SphereGeometry(0.18, 8, 8);
+    for (let i = 0; i < 4; i++) {
+      const rb = new THREE.Group();
+      rb.add(new THREE.Mesh(barGeo, barMat));
+      const stM = new THREE.Mesh(stripeGeo, stripeMat);
+      stM.position.y = 0.25;
+      rb.add(stM);
+      const b1 = new THREE.Mesh(beaconGeo, beaconMat);
+      b1.position.set(-2.6, 0.72, 0);
+      const b2 = new THREE.Mesh(beaconGeo, beaconMat);
+      b2.position.set(2.6, 0.72, 0);
+      rb.add(b1, b2);
+      rb.visible = false;
+      this.heatRoadblockGroup.add(rb);
+      this.heatRoadblocks.push({ mesh: rb, active: false, x: 0, y: 0, z: 0, hitCd: 0 });
+    }
+    // Upgrade pooled roadblock visuals with the user's real road_barriers.glb CementBarrier once loaded!
+    loadAssetGLB(ASSET_REGISTRY.props.barriers).then((src) => {
+      if (!src) return;
+      let cement = null;
+      src.traverse((ch) => {
+        if (!cement && ch.isMesh && /CementBarrier/i.test(ch.name)) cement = ch;
+      });
+      if (!cement) return;
+      for (const rb of this.heatRoadblocks) {
+        while (rb.mesh.children.length > 0) rb.mesh.remove(rb.mesh.children[0]);
+        for (const ox of [-1.8, 1.8]) {
+          const piece = cement.clone(true);
+          piece.rotation.x = -Math.PI / 2;
+          piece.scale.multiplyScalar(1.1);
+          piece.updateMatrixWorld(true);
+          const b = new THREE.Box3().setFromObject(piece);
+          const sz = new THREE.Vector3();
+          b.getSize(sz);
+          const sc = 1.18 / Math.max(0.1, sz.y);
+          piece.scale.multiplyScalar(sc);
+          piece.updateMatrixWorld(true);
+          const b2 = new THREE.Box3().setFromObject(piece);
+          piece.position.set(ox, -b2.min.y - 0.58, 0);
+          rb.mesh.add(piece);
+        }
+        const b1 = new THREE.Mesh(beaconGeo, beaconMat);
+        b1.position.set(-2.6, 0.72, 0);
+        const b2 = new THREE.Mesh(beaconGeo, beaconMat);
+        b2.position.set(2.6, 0.72, 0);
+        rb.mesh.add(b1, b2);
+      }
+    });
+  }
+
+  resetPursuitState() {
+    this.heatLevel = 0;
+    this.pursuitState = PURSUIT_STATES.PATROL;
+    this.suspicion = 0;
+    this.escapeTimer = 0;
+    this.searchTimer = 0;
+    this.bustTimer = 0;
+    this.chaseElapsed = 0;
+    this.lastKnownPos = null;
+    this.activeCopCount = 0;
+    for (const c of this.cops) {
+      c.chasing = false;
+      c._bridgeInit = false;
+    }
+    for (const rb of this.heatRoadblocks) {
+      rb.active = false;
+      rb.mesh.visible = false;
     }
   }
 
-  triggerPursuit(heat = 1) {
-    if (this.heatLevel === 0) {
+  updateHeatRoadblocks(heatLevel) {
+    const cfg = getHeatConfig(Math.max(1, heatLevel));
+    const needed = heatLevel >= 3 && this.isFullBridgeActive() ? cfg.roadblocks : 0;
+    if (needed === 0) {
+      for (const rb of this.heatRoadblocks) {
+        rb.active = false;
+        rb.mesh.visible = false;
+      }
+      return;
+    }
+    // Place roadblocks ahead of player along the spline leaving a wide drivable opposite lane!
+    const p = this.playerState;
+    let bestSt = 0;
+    let bestD = Infinity;
+    for (let s = 0; s < 540; s += 6) {
+      const st = sampleBridgeStation(s);
+      const d = Math.hypot(st.x - p.x, st.z - p.z);
+      if (d < bestD) { bestD = d; bestSt = s; }
+    }
+    for (let i = 0; i < this.heatRoadblocks.length; i++) {
+      const rb = this.heatRoadblocks[i];
+      if (i >= needed) {
+        rb.active = false;
+        rb.mesh.visible = false;
+        continue;
+      }
+      if (!rb.active || Math.hypot(rb.x - p.x, rb.z - p.z) > 360) {
+        const stIdx = (bestSt + 24 + i * 28) % 540;
+        const st = sampleBridgeStation(stIdx);
+        const side = i % 2 === 0 ? -4.8 : 4.8; // leaves ~11m clear gap on the opposite side!
+        rb.x = st.x + st.nx * side;
+        rb.z = st.z + st.nz * side;
+        rb.y = st.y + 0.58;
+        rb.mesh.position.set(rb.x, rb.y, rb.z);
+        rb.mesh.rotation.y = Math.atan2(st.tx, st.tz);
+        rb.mesh.visible = true;
+        rb.active = true;
+        rb.hitCd = 0;
+      }
+    }
+  }
+
+  applyPlayerDamage(amount, label = null) {
+    const prev = clampHealth(this.playerState.hp ?? 100);
+    const next = clampHealth(prev - Math.max(0, Number(amount) || 0));
+    this.playerState.hp = next;
+    if (this.gameState) {
+      this.gameState.vehicleHp = next;
+      saveGameState(this.gameState);
+    }
+    if (label) this.showCallout(`${label} (-${Math.round(amount)} HP)`, 0.9);
+    return next;
+  }
+
+  triggerPursuit(heat = 1, reason = null) {
+    const targetHeat = Math.min(5, Math.max(1, Math.floor(heat)));
+    const wasClean = this.heatLevel === 0;
+    const escalated = targetHeat > this.heatLevel;
+    if (wasClean) {
       SoundManager.playPursuitStart();
-      this.showCallout('POLICE PURSUIT! SHAKE THEM!', 1.8);
+      this.chaseElapsed = 0;
     }
-    this.heatLevel = Math.min(5, Math.max(this.heatLevel, heat));
+    this.heatLevel = Math.max(this.heatLevel, targetHeat);
+    this.pursuitState = PURSUIT_STATES.CHASE;
     this.escapeTimer = 0;
-    for (const c of this.cops) {
-      c.chasing = true;
-      c._bridgeInit = false;
+    this.searchTimer = 0;
+    this.bustTimer = 0;
+    this.lastKnownPos = { x: this.playerState.x, z: this.playerState.z };
+    const cfg = getHeatConfig(this.heatLevel);
+    if (wasClean || escalated) {
+      const msg = reason
+        ? `${reason} · HEAT ${this.heatLevel} ${cfg.name}`
+        : `HEAT ${this.heatLevel} · ${cfg.name}!`;
+      this.showCallout(msg, 2.2);
+      if (escalated && !wasClean) SoundManager.playPursuitStart();
     }
+    this.cops.forEach((c, idx) => {
+      c.chasing = idx < cfg.maxUnits;
+      if (c.chasing && !c._bridgeInit) c._bridgeInit = false;
+    });
+    this.updateHeatRoadblocks(this.heatLevel);
   }
 
   loadOwnership() {
@@ -940,7 +1207,9 @@ export class ViceCityGame {
         </div>
         <nav class="vc-sb-nav">
           <button class="vc-sb-item active" id="sb-home" title="Home">${ICON.home(17)}<span>Home</span></button>
-          <button class="vc-sb-item" id="sb-missions" title="Missions">${ICON.missions(17)}<span>Missions</span></button>
+          <button class="vc-sb-item" id="sb-openworld" title="Enter Open World Free Roam">${ICON.wind(17)}<span>Open World</span></button>
+          <button class="vc-sb-item" id="sb-missions" title="Career Missions">${ICON.missions(17)}<span>Missions</span></button>
+          <button class="vc-sb-item" id="sb-underground" title="Underground Crews &amp; Contracts">${ICON.flame(17)}<span>Underground</span></button>
           <button class="vc-sb-item" id="sb-garage" title="Garage">${ICON.car(17)}<span>Garage</span></button>
           <button class="vc-sb-item" id="sb-settings" title="Controls & Settings">${ICON.settings(17)}<span>Settings</span></button>
         </nav>
@@ -1021,6 +1290,12 @@ export class ViceCityGame {
             </div>
 
             <div class="vc-dock-actions">
+              <div class="vc-lap-seg vc-route-seg" aria-label="Start route">
+                <span class="vc-lap-lbl">START</span>
+                <button class="vc-seg-btn active" id="btn-route-0" title="Start on Sea Link Bridge">BRIDGE</button>
+                <button class="vc-seg-btn" id="btn-route-1" title="Start inside Main City skyscrapers">CITY</button>
+                <button class="vc-seg-btn" id="btn-route-2" title="Start in Industrial District">IND</button>
+              </div>
               <div class="vc-lap-seg" aria-label="Race laps">
                 <span class="vc-lap-lbl">LAPS</span>
                 <button class="vc-seg-btn" id="btn-lap-1">1</button>
@@ -1028,9 +1303,10 @@ export class ViceCityGame {
                 <button class="vc-seg-btn" id="btn-lap-3">3</button>
               </div>
               <button class="vc-dock-btn" id="btn-open-missions">${ICON.missions(13)}<span>MISSIONS</span></button>
+              <button class="vc-dock-btn" id="btn-open-world">${ICON.wind(13)}<span>OPEN WORLD</span></button>
               <button class="vc-dock-btn" id="btn-all-cars">${ICON.wrench(13)}<span>CUSTOMIZE</span></button>
               <button class="vc-dock-btn" id="btn-open-upgrade">${ICON.chevUp(13)}<span>UPGRADE</span></button>
-              <button class="vc-play-btn vc-dock-race" id="btn-play"><span>START RACE</span>${ICON.next(16)}</button>
+              <button class="vc-play-btn vc-dock-race" id="btn-play"><span>CONTINUE CAREER</span>${ICON.next(16)}</button>
             </div>
           </div>
         </div>
@@ -1106,6 +1382,8 @@ export class ViceCityGame {
               <button class="vc-bay-tab active" data-cat="cars">${ICON.car(13)}<span>CARS</span></button>
               <button class="vc-bay-tab" data-cat="customize">${ICON.wrench(13)}<span>CUSTOMIZE</span></button>
               <button class="vc-bay-tab" data-cat="upgrade">${ICON.chevUp(13)}<span>UPGRADE</span></button>
+              <button class="vc-bay-tab" data-cat="tuning">${ICON.sliders(13)}<span>TUNING</span></button>
+              <button class="vc-bay-tab" data-cat="builds">${ICON.star(13)}<span>BUILDS</span></button>
             </div>
             <div class="vc-bay-subtabs hidden" id="bay-subtabs"></div>
           </div>
@@ -1144,8 +1422,28 @@ export class ViceCityGame {
       </div>
 
       <div class="vc-heat-bar hidden" id="hud-heat-bar">
-        <div class="vc-heat-label" id="hud-heat-label">HEAT 1 · EVADING</div>
+        <div class="vc-heat-top">
+          <div class="vc-heat-label" id="hud-heat-label">HEAT 1 · PATROL</div>
+          <div class="vc-heat-pips" id="hud-heat-pips"><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
+        <div class="vc-heat-meta">
+          <span id="hud-heat-status">ACTIVE CHASE</span>
+          <span id="hud-heat-units">1 UNIT</span>
+          <span class="vc-heat-bounty" id="hud-heat-bounty">+$2,200</span>
+        </div>
         <div class="vc-heat-track"><div class="vc-heat-fill" id="hud-heat-fill" style="width:0%;"></div></div>
+      </div>
+
+      <div class="vc-ow-invite hidden" id="hud-ow-invite">
+        <div class="vc-ow-inv-meta">
+          <span class="vc-ow-inv-tag" id="ow-inv-tag">STREET RACE</span>
+          <b id="ow-inv-title">Spontaneous Bridge Sprint</b>
+          <span class="vc-ow-inv-desc" id="ow-inv-desc">Nearby racers lined up ahead.</span>
+        </div>
+        <div class="vc-ow-inv-actions">
+          <button class="vc-ow-btn is-accept" id="btn-ow-accept">ACCEPT [Y]</button>
+          <button class="vc-ow-btn" id="btn-ow-ignore">IGNORE [N]</button>
+        </div>
       </div>
 
       <div class="vc-mirror-frame hidden" id="hud-mirror-frame">
@@ -1231,6 +1529,9 @@ export class ViceCityGame {
         <h2 id="pause-title">PAUSED</h2>
         <div id="pause-stats" style="font-size:14px;color:#d6e4ff;line-height:1.6;"></div>
         <button class="vc-modal-btn primary" id="btn-resume">RESUME</button>
+        <button class="vc-modal-btn" id="btn-pause-openworld">OPEN WORLD</button>
+        <button class="vc-modal-btn" id="btn-pause-career">CAREER MISSIONS</button>
+        <button class="vc-modal-btn" id="btn-pause-repair">REPAIR VEHICLE</button>
         <button class="vc-modal-btn" id="btn-mob-settings">TOUCH &amp; CONTROLS</button>
         <button class="vc-modal-btn" id="btn-restart">RESTART</button>
         <button class="vc-modal-btn" id="btn-menu">BACK TO GARAGE</button>
@@ -1369,18 +1670,15 @@ export class ViceCityGame {
       <div class="vc-missions-card vc-campaign-card">
         <div class="vc-missions-head">
           <div>
-            <div class="vc-garage-eyebrow">OPEN-WORLD STREET CAMPAIGN</div>
+            <div class="vc-garage-eyebrow">10-LEVEL OPEN-WORLD CAREER</div>
             <div class="vc-missions-title">PALM CITY: RISE OF THE STREETS</div>
           </div>
           <div class="vc-missions-stats" id="missions-profile-bar"></div>
           <button class="vc-help-close" id="btn-missions-close" title="Close">${ICON.close(15)}</button>
         </div>
         <div class="vc-camp-tabs" id="camp-tabs">
-          <button class="vc-camp-tab active" data-ctab="ch1">CH 01</button>
-          <button class="vc-camp-tab" data-ctab="ch2">CH 02</button>
-          <button class="vc-camp-tab" data-ctab="ch3">CH 03</button>
-          <button class="vc-camp-tab" data-ctab="ch4">CH 04</button>
-          <button class="vc-camp-tab" data-ctab="ch5">CH 05</button>
+          <button class="vc-camp-tab active" data-ctab="career">CAREER</button>
+          <button class="vc-camp-tab" data-ctab="achievements">ACHIEVEMENTS</button>
           <button class="vc-camp-tab is-accent" data-ctab="crews">CREWS</button>
           <button class="vc-camp-tab is-accent" data-ctab="activities">ACTIVITIES</button>
           <button class="vc-camp-tab is-accent" data-ctab="map">WORLD MAP</button>
@@ -1523,14 +1821,14 @@ export class ViceCityGame {
       if (this._nextMissionId) {
         const nextM = getMissionById(this._nextMissionId);
         if (nextM) {
-          this.openMissionBriefing(nextM);
+          this.startMission(nextM.id, 0);
           return;
         }
       }
       this.activeMission = null;
       this.activeSideBet = 0;
       this.championshipState = null;
-      this.heatLevel = 0;
+      this.resetPursuitState();
       this.cleanupMissionProps();
       this.returnToMenu();
       this.openMissionSelect();
@@ -1598,9 +1896,17 @@ export class ViceCityGame {
       SoundManager.unlock();
       SoundManager.playClick();
     });
+    this.menuEl.querySelector('#sb-openworld')?.addEventListener('click', () => this.enterOpenWorld());
     this.menuEl.querySelector('#sb-missions')?.addEventListener('click', () => {
       SoundManager.unlock();
       SoundManager.playClick();
+      this.missionTab = 'career';
+      this.openMissionSelect();
+    });
+    this.menuEl.querySelector('#sb-underground')?.addEventListener('click', () => {
+      SoundManager.unlock();
+      SoundManager.playClick();
+      this.missionTab = 'crews';
       this.openMissionSelect();
     });
     this.menuEl.querySelector('#sb-garage')?.addEventListener('click', () => this.openGarageModal('cars'));
@@ -1692,9 +1998,32 @@ export class ViceCityGame {
       missionsBtn.onclick = () => {
         SoundManager.unlock();
         SoundManager.playClick();
+        this.missionTab = 'career';
         this.openMissionSelect();
       };
     }
+
+    const owBtn = this.menuEl.querySelector('#btn-open-world');
+    if (owBtn) owBtn.onclick = () => this.enterOpenWorld();
+
+    this.hudEl.querySelector('#btn-ow-accept')?.addEventListener('click', () => this.acceptOpenWorldInvite());
+    this.hudEl.querySelector('#btn-ow-ignore')?.addEventListener('click', () => this.ignoreOpenWorldInvite());
+    this.pauseEl.querySelector('#btn-pause-openworld')?.addEventListener('click', () => {
+      this.pauseEl.classList.add('hidden');
+      this.enterOpenWorld();
+    });
+    this.pauseEl.querySelector('#btn-pause-career')?.addEventListener('click', () => {
+      this.pauseEl.classList.add('hidden');
+      this.hudEl.classList.add('hidden');
+      this.mobileControls?.setVisible(false);
+      this.mirrorFrameEl?.classList.add('hidden');
+      this.owDirector?.setActive(false);
+      this.hudEl.querySelector('#hud-ow-invite')?.classList.add('hidden');
+      this.phase = 'menu';
+      this.menuEl.classList.remove('hidden');
+      this.missionTab = 'career';
+      this.openMissionSelect();
+    });
 
     this.menuEl.querySelector('#btn-play').onclick = () => {
       if (!this.isCarOwned(this.carIndex)) {
@@ -1704,11 +2033,23 @@ export class ViceCityGame {
         });
         return;
       }
-      this.activeMission = null;
-      this.championshipState = null;
-      this.cleanupMissionProps();
-      this.startSession();
+      // CONTINUE CAREER -> jumps directly into the next unlocked uncleared career mission!
+      const targetM = getNextCareerMission(this.missionProgress);
+      if (targetM) {
+        this.gameMode = GAME_MODES.CAREER;
+        this.gameState.gameMode = GAME_MODES.CAREER;
+        saveGameState(this.gameState);
+        this.startMission(targetM.id, 0);
+      } else {
+        this.activeMission = null;
+        this.championshipState = null;
+        this.cleanupMissionProps();
+        this.startSession();
+      }
     };
+    this.menuEl.querySelector('#btn-route-0').onclick = () => this.selectCircuit(0);
+    this.menuEl.querySelector('#btn-route-1').onclick = () => this.selectCircuit(1);
+    this.menuEl.querySelector('#btn-route-2').onclick = () => this.selectCircuit(2);
     this.menuEl.querySelector('#btn-lap-1').onclick = () => { this.raceTotalLaps = 1; this.refreshMenuUI(); };
     this.menuEl.querySelector('#btn-lap-2').onclick = () => { this.raceTotalLaps = 2; this.refreshMenuUI(); };
     this.menuEl.querySelector('#btn-lap-3').onclick = () => { this.raceTotalLaps = 3; this.refreshMenuUI(); };
@@ -1752,6 +2093,26 @@ export class ViceCityGame {
       if (this.activeMission) this.startMission(this.activeMission.id, this.activeSideBet);
       else this.startSession();
     };
+    this.pauseEl.querySelector('#btn-pause-repair')?.addEventListener('click', () => {
+      const curHp = Math.round(clampHealth(this.playerState.hp ?? 100));
+      if (curHp >= 100) {
+        this.showCallout('VEHICLE ALREADY AT 100%', 1.2);
+        return;
+      }
+      const cost = this.cash >= 350 ? 350 : 0;
+      if (cost > 0) {
+        this.cash -= cost;
+        CrazyGamesSDK.setItem('vice_cash', String(Math.floor(this.cash)));
+      }
+      this.playerState.hp = 100;
+      if (this.gameState) {
+        this.gameState.vehicleHp = 100;
+        saveGameState(this.gameState);
+      }
+      SoundManager.playClick();
+      this.showCallout(cost > 0 ? `REPAIRED TO 100% (-$${cost})` : 'EMERGENCY REPAIR · 100%', 1.6);
+      this.updateHUD(0);
+    });
     this.pauseEl.querySelector('#btn-menu').onclick = () => {
       this.activeMission = null;
       this.activeSideBet = 0;
@@ -1880,7 +2241,9 @@ export class ViceCityGame {
       rear: 'rear',
       front: 'front',
       tint: 'side',
-      upgrade: 'hero'
+      upgrade: 'hero',
+      tuning: 'side',
+      builds: 'hero'
     };
     const camKey = topCat === 'customize' ? this.garageSub : topCat;
     this.setGarageCamPreset(camFor[camKey] || 'hero');
@@ -1966,8 +2329,24 @@ export class ViceCityGame {
     };
 
     if (cat === 'cars') {
+      if (subWrap) {
+        subWrap.classList.remove('hidden');
+        subWrap.innerHTML = '';
+        CAR_FILTER_CATEGORIES.forEach((fc) => {
+          const btn = document.createElement('button');
+          btn.className = `vc-bay-subtab ${(this.garageCarFilter || 'ALL') === fc.id ? 'active' : ''}`;
+          btn.textContent = fc.label;
+          btn.onclick = () => {
+            SoundManager.playClick();
+            this.garageCarFilter = fc.id;
+            this.renderGarageStrip();
+          };
+          subWrap.appendChild(btn);
+        });
+      }
       CARS.forEach((cRaw, idx) => {
-        const car = resolveCarPaint(cRaw, idx === this.carIndex ? this.paintIndex : 0);
+        if ((this.garageCarFilter || 'ALL') !== 'ALL' && (cRaw.category || 'SPORTS') !== this.garageCarFilter) return;
+        const car = resolveCarPaint(cRaw, idx === this.carIndex ? this.paintIndex : 0, idx === this.carIndex ? this.customHex : null);
         const isOwned = this.isCarOwned(idx);
         const isActive = idx === this.carIndex;
         const tile = document.createElement('div');
@@ -1975,7 +2354,7 @@ export class ViceCityGame {
         tile.innerHTML = `
           <div class="vc-tile-stage">
             <img class="vc-tile-photo" alt="${cRaw.shortName}" src="${cRaw.previewUrl || './ui/preview_redwing.jpg'}" />
-            <span class="vc-tile-tier">${cRaw.manufacturer || cRaw.origin}</span>
+            <span class="vc-tile-tier">${cRaw.category || 'SPORTS'} · ${cRaw.manufacturer || cRaw.origin}</span>
             ${isActive ? `<span class="vc-tile-check" aria-label="Selected">${ICON.check(11)}</span>` : ''}
           </div>
           <div class="vc-tile-meta">
@@ -1985,7 +2364,7 @@ export class ViceCityGame {
                 ${isActive ? 'ACTIVE' : isOwned ? 'OWNED' : `$${cRaw.price.toLocaleString()}`}
               </div>
             </div>
-            <div class="vc-tile-sub">${car.engine} · ${cRaw.drivetrain}</div>
+            <div class="vc-tile-sub">${car.engine} · ${cRaw.drivetrain} · 0–100 ${cRaw.zeroTo100}</div>
           </div>
         `;
         tile.onclick = () => {
@@ -2004,9 +2383,11 @@ export class ViceCityGame {
         addSectionLabel('COLOR');
         PAINT_SWATCHES.forEach((sw, idx) => {
           const hex = `#${(sw.primary === null ? raw.primaryColor : sw.primary).toString(16).padStart(6, '0')}`;
-          addPartCard(sw.name, 'Body Paint', this.paintIndex === idx, true, 0, hex, () => {
+          addPartCard(sw.name, 'Body Paint', !this.customHex && this.paintIndex === idx, true, 0, hex, () => {
             SoundManager.unlock();
             SoundManager.playClick();
+            this.customHex = null;
+            this.prefs.customHex = null;
             this.paintIndex = idx;
             this.prefs.paintIndex = idx;
             savePrefs(this.prefs);
@@ -2017,6 +2398,22 @@ export class ViceCityGame {
             this.refreshMenuUI();
           });
         });
+        const pickerWrap = document.createElement('label');
+        pickerWrap.className = 'vc-bay-colorpick';
+        const curHex = this.customHex || `#${raw.primaryColor.toString(16).padStart(6, '0')}`;
+        pickerWrap.innerHTML = `<span>CUSTOM HEX</span><input type="color" value="${curHex}" aria-label="Custom paint color" />`;
+        const colIn = pickerWrap.querySelector('input');
+        colIn.oninput = (e) => {
+          this.customHex = e.target.value;
+          this.prefs.customHex = this.customHex;
+          savePrefs(this.prefs);
+          this.spawnPlayerCar();
+          this.placeCarOnTurntable();
+          this.refreshGarageHeader();
+          this.refreshMenuUI();
+        };
+        colIn.onchange = () => this.renderGarageStrip();
+        strip.appendChild(pickerWrap);
         addSectionLabel('FINISH');
         ACCESSORY_OPTIONS.paintFinish.forEach((opt) => {
           const owned = !opt.price || this.owned.items.includes(`paintFinish:${opt.id}`);
@@ -2048,6 +2445,13 @@ export class ViceCityGame {
             const owned = !opt.price || this.owned.items.includes(`spoiler:${opt.id}`);
             addPartCard(opt.label, 'Rear Aero Wing', this.custom.spoiler === opt.id, owned, opt.price, undefined, () => buyOrEquip('spoiler', opt));
           });
+        } else {
+          addSectionLabel('SPOILER');
+          const infoCard = document.createElement('div');
+          infoCard.className = 'vc-part-card is-locked';
+          infoCard.style.opacity = '0.6';
+          infoCard.innerHTML = `<div class="vc-part-top"><span class="vc-price-tag locked">${ICON.lock(10)} FIXED AERO</span></div><div class="vc-part-title">MODEL WING</div><div class="vc-part-sub">Fixed factory aero geometry</div>`;
+          strip.appendChild(infoCard);
         }
         addSectionLabel('EXHAUST FLAMES');
         ACCESSORY_OPTIONS.flames.forEach((opt) => {
@@ -2088,16 +2492,21 @@ export class ViceCityGame {
 
     if (cat === 'upgrade') {
       if (!this.owned.upgrades) this.owned.upgrades = { ...DEFAULT_UPGRADES };
-      addSectionLabel('PERFORMANCE');
+      const tuneObj = ACCESSORY_OPTIONS.tune.find((t) => t.id === this.custom.tune) || ACCESSORY_OPTIONS.tune[0];
+      addSectionLabel('PERFORMANCE (10 PARTS · 5 TIERS)');
       UPGRADE_CATEGORIES.forEach((up) => {
         const curLv = Math.max(0, Math.min(up.maxLevel, Number(this.owned.upgrades[up.id]) || 0));
         const isMax = curLv >= up.maxLevel;
         const nextPrice = isMax ? 0 : up.prices[curLv + 1];
         const canAfford = this.cash >= nextPrice;
+        const preview = isMax ? null : previewUpgradeDelta(raw.stats, raw.ratings, this.owned.upgrades, up.id, up.maxLevel, tuneObj.mult, this.tuning);
         const card = document.createElement('button');
         card.className = `vc-upgrade-card clickable ${isMax ? 'is-max' : canAfford ? 'can-buy' : 'is-locked'}`;
         const pips = Array.from({ length: up.maxLevel }, (_, i) => `<i class="${i < curLv ? 'on' : ''}"></i>`).join('');
         const iconFn = ICON[up.icon] || ICON.gauge;
+        const deltaText = preview
+          ? (preview.speedGainPct > 0 ? `+${preview.speedGainPct}% SPD` : preview.accelGainPct > 0 ? `+${preview.accelGainPct}% ACC` : '+GRIP/RESP')
+          : 'MAXED';
         card.innerHTML = `
           <div class="vc-up-top">
             <span class="vc-up-icon">${iconFn(15)}</span>
@@ -2105,9 +2514,19 @@ export class ViceCityGame {
           </div>
           <div class="vc-up-title">${up.name}</div>
           <div class="vc-up-stage">${up.labels[curLv]}${isMax ? '' : ` → ${up.labels[curLv + 1]}`}</div>
-          <div class="vc-up-desc">${up.desc}</div>
+          <div class="vc-up-desc">${up.desc} · ${deltaText}</div>
           <div class="vc-up-pips">${pips}</div>
         `;
+        card.onmouseenter = () => {
+          if (preview) {
+            this.garagePreviewRatings = preview;
+            this.refreshGarageHeader();
+          }
+        };
+        card.onmouseleave = () => {
+          this.garagePreviewRatings = null;
+          this.refreshGarageHeader();
+        };
         card.onclick = () => {
           if (isMax) {
             this.showShopToast(`${up.name} is already MAXED!`);
@@ -2115,6 +2534,7 @@ export class ViceCityGame {
           }
           this.tryPurchase(nextPrice, `${up.name} ${up.labels[curLv + 1]}`, () => {
             this.owned.upgrades[up.id] = curLv + 1;
+            this.garagePreviewRatings = null;
             this.spawnPlayerCar();
             this.placeCarOnTurntable();
             this.refreshGarageHeader();
@@ -2143,6 +2563,153 @@ export class ViceCityGame {
           });
         }, iconFn(14));
       });
+      return;
+    }
+
+    if (cat === 'tuning') {
+      addSectionLabel('PRESETS');
+      TUNING_PRESETS.forEach((preset) => {
+        const isMatch = Object.keys(DEFAULT_TUNING).every((k) => Math.abs((this.tuning[k] || 0) - (preset.values[k] || 0)) < 0.05);
+        addPartCard(preset.label, preset.desc, isMatch, true, 0, undefined, () => {
+          SoundManager.playClick();
+          this.tuning = sanitizeTuning(preset.values);
+          this.prefs.tuning = { ...this.tuning };
+          savePrefs(this.prefs);
+          this.spawnPlayerCar();
+          this.placeCarOnTurntable();
+          this.refreshGarageHeader();
+          this.renderGarageStrip();
+          this.showShopToast(`${preset.label} TUNING APPLIED`);
+        }, ICON.sliders(13));
+      });
+      addSectionLabel('FINE TUNE');
+      const sliders = [
+        { k: 'steering', label: 'STEERING', lo: 'CALM', hi: 'SHARP' },
+        { k: 'suspension', label: 'SUSPENSION', lo: 'SOFT', hi: 'STIFF' },
+        { k: 'rideHeight', label: 'RIDE HEIGHT', lo: 'LOW', hi: 'HIGH' },
+        { k: 'brakeBias', label: 'BRAKE BIAS', lo: 'REAR', hi: 'FRONT' },
+        { k: 'diff', label: 'DIFF LOCK', lo: 'OPEN', hi: 'LOCKED' },
+        { k: 'driftGrip', label: 'DRIFT / GRIP', lo: 'DRIFT', hi: 'GRIP' },
+        { k: 'nitroPower', label: 'NITRO BURST', lo: 'ECO', hi: 'MAX' }
+      ];
+      sliders.forEach((sl) => {
+        const val = Math.round((this.tuning[sl.k] || 0) * 100);
+        const card = document.createElement('div');
+        card.className = 'vc-tune-card';
+        card.innerHTML = `
+          <div class="vc-tune-head"><span>${sl.label}</span><b>${val > 0 ? `+${val}` : val}%</b></div>
+          <input type="range" min="-100" max="100" step="5" value="${val}" aria-label="${sl.label}" />
+          <div class="vc-tune-ends"><span>${sl.lo}</span><span>${sl.hi}</span></div>
+        `;
+        const inp = card.querySelector('input');
+        const valB = card.querySelector('b');
+        inp.oninput = (e) => {
+          const v = Number(e.target.value) / 100;
+          this.tuning[sl.k] = v;
+          valB.textContent = `${Math.round(v * 100) > 0 ? '+' : ''}${Math.round(v * 100)}%`;
+        };
+        inp.onchange = () => {
+          this.prefs.tuning = { ...this.tuning };
+          savePrefs(this.prefs);
+          this.spawnPlayerCar();
+          this.placeCarOnTurntable();
+          this.refreshGarageHeader();
+        };
+        strip.appendChild(card);
+      });
+      const resetBtn = document.createElement('button');
+      resetBtn.className = 'vc-part-card clickable';
+      resetBtn.innerHTML = `<div class="vc-part-top"><span class="vc-price-tag">RESET</span></div><div class="vc-part-title">DEFAULT TUNE</div><div class="vc-part-sub">Factory balanced sliders</div>`;
+      resetBtn.onclick = () => {
+        SoundManager.playClick();
+        this.tuning = { ...DEFAULT_TUNING };
+        this.prefs.tuning = { ...this.tuning };
+        savePrefs(this.prefs);
+        this.spawnPlayerCar();
+        this.placeCarOnTurntable();
+        this.refreshGarageHeader();
+        this.renderGarageStrip();
+      };
+      strip.appendChild(resetBtn);
+      return;
+    }
+
+    if (cat === 'builds') {
+      addSectionLabel(`SAVED · ${raw.shortName}`);
+      const saveBox = document.createElement('div');
+      saveBox.className = 'vc-build-save-row';
+      saveBox.innerHTML = `<input class="vc-build-input" type="text" maxlength="22" placeholder="Street / Drift Build" aria-label="Build name" /><button class="vc-dock-btn cyan" type="button">SAVE</button>`;
+      const bIn = saveBox.querySelector('input');
+      const bSave = saveBox.querySelector('button');
+      bIn.onkeydown = (e) => e.stopPropagation();
+      bIn.onkeyup = (e) => e.stopPropagation();
+      bSave.onclick = () => {
+        const res = upsertCarBuild(this.carBuilds, raw.id, bIn.value || `${raw.shortName} Build`, {
+          paintIndex: this.paintIndex,
+          customHex: this.customHex,
+          custom: this.custom,
+          upgrades: this.owned.upgrades,
+          tuning: this.tuning
+        });
+        this.carBuilds = res.builds;
+        SoundManager.playClick();
+        this.showShopToast(`SAVED "${res.saved.name.toUpperCase()}"`);
+        this.renderGarageStrip();
+      };
+      strip.appendChild(saveBox);
+
+      const list = getBuildsForCar(this.carBuilds, raw.id);
+      if (!list.length) {
+        const empty = document.createElement('div');
+        empty.className = 'vc-part-card';
+        empty.innerHTML = `<div class="vc-part-title">NO BUILDS SAVED</div><div class="vc-part-sub">Save builds strictly for ${raw.shortName}.</div>`;
+        strip.appendChild(empty);
+      } else {
+        list.forEach((b) => {
+          const card = document.createElement('div');
+          card.className = 'vc-build-card';
+          card.innerHTML = `
+            <div class="vc-part-title">${b.name}</div>
+            <div class="vc-part-sub">${b.customHex ? b.customHex.toUpperCase() : (PAINT_SWATCHES[b.paintIndex]?.name || 'FACTORY')} · ${(b.custom?.rims || 'factory').toUpperCase()}</div>
+            <div class="vc-build-actions">
+              <button class="is-load" data-act="load">LOAD</button>
+              <button data-act="ren">RENAME</button>
+              <button class="is-del" data-act="del">DEL</button>
+            </div>
+          `;
+          card.querySelector('[data-act="load"]').onclick = () => {
+            this.paintIndex = b.paintIndex || 0;
+            this.customHex = b.customHex || null;
+            this.custom = { ...DEFAULT_CUSTOM, ...(b.custom || {}) };
+            this.owned.upgrades = { ...DEFAULT_UPGRADES, ...(b.upgrades || {}) };
+            this.tuning = sanitizeTuning(b.tuning);
+            this.prefs.paintIndex = this.paintIndex;
+            this.prefs.customHex = this.customHex;
+            this.prefs.custom = { ...this.custom };
+            this.prefs.tuning = { ...this.tuning };
+            savePrefs(this.prefs);
+            this.saveOwnership();
+            this.spawnPlayerCar();
+            this.placeCarOnTurntable();
+            this.refreshGarageHeader();
+            this.refreshMenuUI();
+            this.showShopToast(`LOADED "${b.name.toUpperCase()}"`);
+          };
+          card.querySelector('[data-act="ren"]').onclick = () => {
+            const nxt = window.prompt('Rename build:', b.name);
+            if (nxt && nxt.trim()) {
+              this.carBuilds = renameCarBuild(this.carBuilds, raw.id, b.id, nxt.trim());
+              this.renderGarageStrip();
+            }
+          };
+          card.querySelector('[data-act="del"]').onclick = () => {
+            this.carBuilds = deleteCarBuild(this.carBuilds, raw.id, b.id);
+            this.renderGarageStrip();
+          };
+          strip.appendChild(card);
+        });
+      }
+      return;
     }
   }
 
@@ -2181,29 +2748,31 @@ export class ViceCityGame {
 
   refreshGarageHeader() {
     const raw = CARS[this.carIndex];
-    const car = resolveCarPaint(raw, this.paintIndex);
+    const car = resolveCarPaint(raw, this.paintIndex, this.customHex);
     const tuneObj = ACCESSORY_OPTIONS.tune.find((t) => t.id === this.custom.tune) || ACCESSORY_OPTIONS.tune[0];
     const { ratings } = applyUpgradesToStats(raw.stats, raw.ratings, this.owned?.upgrades, tuneObj.mult);
+    const prev = this.garagePreviewRatings;
     const nameEl = this.garageEl.querySelector('#bay-car-name');
     if (nameEl) nameEl.textContent = car.shortName;
     const specEl = this.garageEl.querySelector('#bay-car-spec');
-    if (specEl) specEl.textContent = `${raw.manufacturer ? `${raw.manufacturer} · ` : ''}${raw.engine} · ${raw.drivetrain} · 0–100 ${raw.zeroTo100}`;
+    if (specEl) specEl.textContent = `${raw.category || 'SPORTS'} · ${raw.manufacturer ? `${raw.manufacturer} · ` : ''}${raw.engine} · ${raw.drivetrain} · 0–100 ${raw.zeroTo100}`;
     const raceBtn = this.garageEl.querySelector('#btn-bay-race');
     if (raceBtn) {
       raceBtn.innerHTML = this.isCarOwned(this.carIndex)
         ? `<span>SELECT &amp; RACE</span>${ICON.next(15)}`
         : `<span>BUY $${raw.price.toLocaleString()}</span>${ICON.next(15)}`;
     }
-    const setBar = (id, val) => {
+    const setBar = (id, val, diff = 0) => {
       const f = this.garageEl.querySelector(`#gst-${id}`);
       const t = this.garageEl.querySelector(`#gst-${id}-v`);
-      if (f) f.style.width = `${val}%`;
-      if (t) t.textContent = String(val);
+      const disp = diff > 0 ? Math.min(100, val + diff) : val;
+      if (f) f.style.width = `${disp}%`;
+      if (t) t.innerHTML = diff > 0 ? `${val}<span class="vc-stat-delta">+${diff}</span>` : String(val);
     };
-    setBar('spd', ratings.speed);
-    setBar('acc', ratings.accel);
-    setBar('drf', ratings.drift);
-    setBar('grp', ratings.grip);
+    setBar('spd', ratings.speed, prev?.diff?.speed || 0);
+    setBar('acc', ratings.accel, prev?.diff?.accel || 0);
+    setBar('drf', ratings.drift, prev?.diff?.drift || 0);
+    setBar('grp', ratings.grip, prev?.diff?.grip || 0);
   }
 
   renderGarageThumb(carDef, customCfg) {
@@ -2353,6 +2922,12 @@ export class ViceCityGame {
       xpFill.style.width = `${Math.max(8, lvlInfo.pct)}%`;
     }
 
+    const r0 = this.menuEl.querySelector('#btn-route-0');
+    const r1 = this.menuEl.querySelector('#btn-route-1');
+    const r2 = this.menuEl.querySelector('#btn-route-2');
+    if (r0) r0.classList.toggle('active', this.circuitIndex === 0);
+    if (r1) r1.classList.toggle('active', this.circuitIndex === 1);
+    if (r2) r2.classList.toggle('active', this.circuitIndex === 2);
     this.menuEl.querySelector('#btn-lap-1').classList.toggle('active', this.raceTotalLaps === 1);
     this.menuEl.querySelector('#btn-lap-2').classList.toggle('active', this.raceTotalLaps === 2);
     this.menuEl.querySelector('#btn-lap-3').classList.toggle('active', this.raceTotalLaps === 3);
@@ -2365,7 +2940,7 @@ export class ViceCityGame {
       ? `<span>BUY $${raw.price.toLocaleString()}</span>${ICON.next(16)}`
       : bossReady
         ? `<span>BOSS DUEL</span>${ICON.next(16)}`
-        : `<span>START RACE</span>${ICON.next(16)}`;
+        : `<span>CONTINUE CAREER</span>${ICON.next(16)}`;
     playBtn.classList.toggle('boss-mode', bossReady);
     const dockEl = this.menuEl.querySelector('.vc-dock');
     if (dockEl) dockEl.style.setProperty('--car-accent', car.glowColor);
@@ -2473,6 +3048,10 @@ export class ViceCityGame {
         this.showCallout(this.rainEnabled ? 'RAIN ON' : 'RAIN OFF', 1.0);
       } else if (code === 'KeyB') {
         this.triggerPursuit(Math.min(5, this.heatLevel + 1));
+      } else if (code === 'KeyY' && this.owEvents?.activeInvite) {
+        this.acceptOpenWorldInvite();
+      } else if (code === 'KeyN' && this.owEvents?.activeInvite) {
+        this.ignoreOpenWorldInvite();
       } else if (code === 'KeyE') {
         this.fireEmpBlast();
       } else if (code === 'KeyR' && this.phase !== 'finished') this.startSession();
@@ -2502,9 +3081,15 @@ export class ViceCityGame {
       }
     });
 
-    // Silence audio cleanly when user switches browser tabs
+    // Clear held inputs & silence audio cleanly when user switches tabs or blurs window (prevents stuck keys!)
+    const clearHeldInputs = () => {
+      this.keys = {};
+      this.mobileControls?.clearInputs();
+    };
+    window.addEventListener('blur', clearHeldInputs);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
+        clearHeldInputs();
         SoundManager.silenceContinuous();
       }
     });
@@ -2947,7 +3532,77 @@ export class ViceCityGame {
 
   isFullBridgeActive() {
     const curB = BIOMES[this.biomeIndex] || BIOMES[0];
-    return curB.id === 'city' && this.circuitIndex === 0 && this.mode === 'race';
+    return curB.id === 'city' && (this.mode === 'race' || this.mode === 'freeroam');
+  }
+
+  enterOpenWorld() {
+    SoundManager.unlock();
+    SoundManager.playClick();
+    this.gameMode = GAME_MODES.OPEN_WORLD;
+    this.gameState.gameMode = GAME_MODES.OPEN_WORLD;
+    saveGameState(this.gameState);
+    this.mode = 'freeroam';
+    this.activeMission = null;
+    this.championshipState = null;
+    this.cleanupMissionProps();
+    this.owEvents.reset();
+    this.heatLevel = 0;
+    this.startSession();
+    this.setRivalsVisible(false);
+    this.owDirector?.setActive(true, this.gameState.collectedIds);
+    if (this.world.gateGroup) this.world.gateGroup.visible = false;
+    const sum = getSharedProgressSummary(this.missionProgress, this.gameState);
+    this.showCallout(`OPEN WORLD · ${sum.districtsDiscovered}/${sum.districtsTotal} DISTRICTS`, 2.2);
+  }
+
+  acceptOpenWorldInvite() {
+    const spec = this.owEvents?.accept();
+    const el = this.hudEl?.querySelector('#hud-ow-invite');
+    if (el) el.classList.add('hidden');
+    if (!spec) return;
+    SoundManager.playClick();
+    this.gameState.openWorldEventsCompleted = (this.gameState.openWorldEventsCompleted || 0) + 1;
+    saveGameState(this.gameState);
+    this.startDynamicEvent(spec);
+  }
+
+  ignoreOpenWorldInvite() {
+    this.owEvents?.ignore();
+    this.gameState.openWorldEventsIgnored = (this.gameState.openWorldEventsIgnored || 0) + 1;
+    saveGameState(this.gameState);
+    const el = this.hudEl?.querySelector('#hud-ow-invite');
+    if (el) el.classList.add('hidden');
+  }
+
+  startDynamicEvent(spec) {
+    this.activeMission = spec;
+    this.activeSideBet = 0;
+    this.missionCollisions = 0;
+    this.missionCollisionCooldown = 0;
+    this.missionIntegrity = 100;
+    this.missionTimerRemaining = spec.timeLimitSec || 0;
+    this.missionPeakSpeed = 0;
+    this.missionSpeedSum = 0;
+    this.missionSpeedSamples = 0;
+    this.missionEscapeTimer = 0;
+    this.missionEscapeGoal = spec.escapeDurationSec || 36;
+    this.missionBustTimer = 0;
+    this.missionBusted = false;
+    this.missionEscaped = false;
+    this.mode = 'race';
+    this.raceTotalLaps = spec.laps || 1;
+    if (spec.timeKey) {
+      this.timeKey = spec.timeKey;
+      CityBuilder.applyTimePreset(this.scene, this.world, this.timeKey);
+      this.scene.environment = getCarEnvMap(this.renderer, this.timeKey);
+    }
+    this.startSession();
+    this.setRivalsVisible(Boolean(spec.hasRivals));
+    if (spec.heatTarget) {
+      this.heatLevel = spec.heatTarget;
+      SoundManager.playPursuitStart();
+    }
+    this.showCallout(`${spec.title.toUpperCase()}`, 2.0);
   }
 
   selectBiome(idx) {
@@ -2958,8 +3613,8 @@ export class ViceCityGame {
     const isCity = b.id === 'city';
     const isCoastal = b.id === 'city' || b.id === 'sea';
 
-    // Pure Open-Ocean Bridge View vs Nature Biomes: ZERO cluttered city boxes under the bridge!
-    const fullBridge = isCity && this.circuitIndex === 0;
+    // Pure Open-Ocean Bridge ↔ Connected Miami City World vs Nature Biomes!
+    const fullBridge = isCity;
     if (this.world.bridgeGroup) this.world.bridgeGroup.visible = fullBridge;
     if (this.world.bridgeWorld?.group) this.world.bridgeWorld.group.visible = fullBridge;
     if (this.world.legacyGroundGroup) this.world.legacyGroundGroup.visible = !fullBridge;
@@ -3054,12 +3709,13 @@ export class ViceCityGame {
 
     const prog = this.missionProgress;
     const lvl = getPlayerLevelInfo(prog.xp);
-    const storyCleared = MISSIONS.filter((m) => prog.completed[m.id]?.medal && prog.completed[m.id].medal !== 'none').length;
-    const goldCount = Object.values(prog.completed).filter((e) => e.medal === 'gold').length;
+    const completion = getCareerCompletion(prog);
+    const achUnlocked = Object.keys(this.achievementsUnlocked || {}).length;
     bar.innerHTML = `
-      <div class="vc-mp-chip"><strong>LV ${lvl.level}</strong><span>${lvl.xp} XP</span></div>
-      <div class="vc-mp-chip"><strong>${storyCleared}/${MISSIONS.length}</strong><span>CLEARED</span></div>
-      <div class="vc-mp-chip is-gold">${ICON.star(12)}<strong>${goldCount}</strong><span>GOLD</span></div>
+      <div class="vc-mp-chip"><strong>LV ${lvl.level}</strong><span>${Math.round(lvl.pct * 100)}% XP</span></div>
+      <div class="vc-mp-chip"><strong>${completion.cleared}/${completion.total}</strong><span>CAREER</span></div>
+      <div class="vc-mp-chip is-gold">${ICON.star(12)}<strong>${completion.golds}</strong><span>GOLD</span></div>
+      <div class="vc-mp-chip"><strong>${achUnlocked}/${ACHIEVEMENTS.length}</strong><span>BADGES</span></div>
       <div class="vc-mp-chip is-cash"><strong>$${this.cash.toLocaleString()}</strong><span>CASH</span></div>
       ${prog.trophies > 0 ? `<div class="vc-mp-chip is-gold">${ICON.trophy(12)}<strong>${prog.trophies}</strong><span>TROPHY</span></div>` : ''}
     `;
@@ -3067,6 +3723,41 @@ export class ViceCityGame {
     this.missionsEl.querySelectorAll('[data-ctab]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.ctab === this.missionTab);
     });
+
+    // ── 10-LEVEL CAREER TAB (50 Playable Missions) ──
+    if (this.missionTab === 'career') {
+      renderCareerTab({
+        grid,
+        banner,
+        progress: prog,
+        cash: this.cash,
+        activeTier: this.careerTier,
+        activeMissionId: this.activeMission?.id || null,
+        ownedCarsCount: CARS.filter((_, i) => this.isCarOwned(i)).length,
+        totalCarsCount: CARS.length,
+        onSelectTier: (tierId) => {
+          SoundManager.playClick();
+          this.careerTier = tierId;
+          this.renderMissionGrid();
+        },
+        onBriefMission: (m) => {
+          SoundManager.playClick();
+          this.openMissionBriefing(m);
+        }
+      });
+      return;
+    }
+
+    // ── ACHIEVEMENTS TAB ──
+    if (this.missionTab === 'achievements') {
+      renderAchievementsTab({
+        grid,
+        banner,
+        progress: prog,
+        unlockedMap: this.achievementsUnlocked
+      });
+      return;
+    }
 
     const diffClass = (d) => d === 'EASY' ? 'easy' : d === 'MEDIUM' ? 'med' : d === 'HARD' ? 'hard' : 'vhard';
     grid.className = 'vc-missions-grid';
@@ -3404,6 +4095,33 @@ export class ViceCityGame {
         this.missionTraffic.push({ mesh, station: idx, lane, speed: 12 + (i % 3) * 4.5, x, z, y: st.y, yaw });
       }
     }
+    if (mission.hasRoadblocks) {
+      const count = mission.roadblockCount || 4;
+      const barMat = new THREE.MeshStandardMaterial({ color: 0xd9dee6, roughness: 0.72, metalness: 0.15 });
+      const stripeMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
+      const beaconMat = new THREE.MeshBasicMaterial({ color: 0xffb800 });
+      const barGeo = new THREE.BoxGeometry(6.2, 1.15, 0.9);
+      const stripeGeo = new THREE.BoxGeometry(6.25, 0.24, 0.94);
+      const beaconGeo = new THREE.SphereGeometry(0.18, 8, 8);
+      for (let i = 0; i < count; i++) {
+        const stIdx = Math.floor(42 + (i / count) * 340) % 540;
+        const st = sampleBridgeStation(stIdx);
+        const side = i % 2 === 0 ? -4.2 : 4.2;
+        const rb = new THREE.Group();
+        rb.add(new THREE.Mesh(barGeo, barMat));
+        const stM = new THREE.Mesh(stripeGeo, stripeMat);
+        stM.position.y = 0.25;
+        rb.add(stM);
+        const b1 = new THREE.Mesh(beaconGeo, beaconMat);
+        b1.position.set(-2.6, 0.72, 0);
+        const b2 = new THREE.Mesh(beaconGeo, beaconMat);
+        b2.position.set(2.6, 0.72, 0);
+        rb.add(b1, b2);
+        rb.position.set(st.x + st.nx * side, st.y + 0.58, st.z + st.nz * side);
+        rb.rotation.y = Math.atan2(st.tx, st.tz);
+        this.missionPropsGroup.add(rb);
+      }
+    }
     if (mission.hasCollectibles) {
       const count = mission.collectibleCount || 10;
       const torusGeo = new THREE.TorusGeometry(2.1, 0.34, 10, 24);
@@ -3443,6 +4161,8 @@ export class ViceCityGame {
     this.missionEscaped = false;
     this.missionTokensCollected = 0;
     this.heatLevel = 0;
+    this.resetPursuitState();
+    this._missionRewarded = false;
     this._pendingChampNext = false;
     this._nextMissionId = null;
     this.mode = 'race';
@@ -3453,6 +4173,10 @@ export class ViceCityGame {
     }
     this.championshipState = null;
     this.raceTotalLaps = mission.laps || 1;
+    // Automatically jump to the mission's starting sector on the connected Sea Link ↔ City map!
+    if (typeof mission.circuitIndex === 'number' && mission.circuitIndex !== this.circuitIndex) {
+      this.selectCircuit(mission.circuitIndex, true);
+    }
     this.timeKey = mission.timeKey || 'sunset';
     CityBuilder.applyTimePreset(this.scene, this.world, this.timeKey);
     this.scene.environment = getCarEnvMap(this.renderer, this.timeKey);
@@ -3460,20 +4184,16 @@ export class ViceCityGame {
     if (this.rainLines) this.rainLines.visible = this.rainEnabled;
     this.startSession();
     this.setRivalsVisible(Boolean(mission.hasRivals));
+    this.owDirector?.setActive(false);
     this.spawnMissionProps(mission);
+    const introCrew = mission.crewId ? getCrewById(mission.crewId) : null;
     if (mission.type === 'pursuit') {
-      this.heatLevel = mission.heatTarget || 2;
-      SoundManager.playPursuitStart();
-      this.showCallout(`HEAT ${this.heatLevel} · SURVIVE ${this.missionEscapeGoal}s!`, 2.4);
-    } else if (mission.chapter >= 2 || mission.timeKey === 'night' || mission.type === 'traffic' || mission.type === 'delivery' || mission.type === 'elimination') {
-      // Real Crown Victoria Police Interceptors actively pursue during night, underground, traffic & high-heat missions!
-      this.heatLevel = mission.heatTarget || (mission.chapter >= 3 ? 2 : 1);
-      for (const c of this.cops) {
-        c.chasing = true;
-        c._bridgeInit = false;
-      }
-      SoundManager.playPursuitStart();
-      this.showCallout(`${mission.title.toUpperCase()} · HEAT ${this.heatLevel}`, 2.2);
+      this.triggerPursuit(mission.heatTarget || 2, `SURVIVE ${this.missionEscapeGoal}s`);
+    } else if (mission.heatTarget || mission.type === 'roadblock' || mission.chapter >= 3 || mission.timeKey === 'night' || mission.type === 'traffic' || mission.type === 'delivery' || mission.type === 'elimination') {
+      const radioLine = introCrew ? `${introCrew.leader}: "${introCrew.taunt}"` : mission.title.toUpperCase();
+      this.triggerPursuit(mission.heatTarget || (mission.chapter >= 3 ? 2 : 1), radioLine);
+    } else if (introCrew) {
+      this.showCallout(`${introCrew.leader}: "${introCrew.taunt}"`, 3.2);
     } else {
       this.showCallout(`${mission.title.toUpperCase()}`, 2.0);
     }
@@ -3502,6 +4222,38 @@ export class ViceCityGame {
 
   updateMission(dt) {
     if (this.missionCollisionCooldown > 0) this.missionCollisionCooldown = Math.max(0, this.missionCollisionCooldown - dt);
+    // Open World District Discovery + Spontaneous Dynamic Events!
+    if (this.gameMode === GAME_MODES.OPEN_WORLD && this.phase === 'playing') {
+      const distName = getDistrict(this.playerState.x, this.playerState.z);
+      const newlyDisc = recordDistrictVisit(this.gameState, distName);
+      if (newlyDisc) {
+        this.missionProgress.xp += newlyDisc.rewardXp;
+        this.addReward(newlyDisc.rewardCash, newlyDisc.rewardXp);
+        this.showCallout(`DISCOVERED: ${newlyDisc.label.toUpperCase()} +$${newlyDisc.rewardCash.toLocaleString()}`, 2.4);
+      }
+      const evState = this.owEvents.tick(dt, {
+        isOpenWorld: this.mode === 'freeroam',
+        hasActiveMission: Boolean(this.activeMission),
+        speedKmh: this.playerState.speed * 3.6,
+        district: distName,
+        circuitIndex: this.circuitIndex,
+        timeKey: this.timeKey
+      });
+      const invEl = this.hudEl?.querySelector('#hud-ow-invite');
+      if (invEl) {
+        if (evState.invite) {
+          invEl.classList.remove('hidden');
+          const tagEl = invEl.querySelector('#ow-inv-tag');
+          const tEl2 = invEl.querySelector('#ow-inv-title');
+          const dEl2 = invEl.querySelector('#ow-inv-desc');
+          if (tagEl) tagEl.textContent = `${evState.invite.tag} · +$${evState.invite.rewardCash.toLocaleString()}`;
+          if (tEl2) tEl2.textContent = evState.invite.title;
+          if (dEl2) dEl2.textContent = `${evState.invite.desc} (${Math.ceil(this.owEvents.inviteRemaining)}s)`;
+        } else {
+          invEl.classList.add('hidden');
+        }
+      }
+    }
     if (this.activeMission) {
       const m = this.activeMission;
       const p = this.playerState;
@@ -3511,14 +4263,30 @@ export class ViceCityGame {
       const rEl = this.hudEl?.querySelector('#hud-mission-reward');
 
       for (const tc of this.missionTraffic) {
-        tc.station = (tc.station + tc.speed * dt * 0.16) % 210;
-        const st = sampleBridgeStation(Math.floor(tc.station));
-        tc.x = st.x + st.nx * tc.lane;
-        tc.z = st.z + st.nz * tc.lane;
-        tc.y = st.y;
-        tc.yaw = Math.atan2(st.tx, st.tz);
-        tc.mesh.position.set(tc.x, tc.y, tc.z);
-        tc.mesh.rotation.y = tc.yaw;
+        tc.station = (tc.station + tc.speed * dt * 0.14 + 540) % 540;
+        const mCurve = this.world.raceTrackFX?.curve;
+        let x; let y; let z; let yaw;
+        if (mCurve) {
+          const u = tc.station / 540;
+          const pt = mCurve.getPointAt(u);
+          const tg = mCurve.getTangentAt(u).normalize();
+          const hl = Math.hypot(tg.x, tg.z) || 1;
+          const nx = -tg.z / hl;
+          const nz = tg.x / hl;
+          x = pt.x + nx * tc.lane;
+          y = pt.y;
+          z = pt.z + nz * tc.lane;
+          yaw = Math.atan2(tg.x / hl, tg.z / hl);
+        } else {
+          const st = sampleBridgeStation(Math.floor(tc.station));
+          x = st.x + st.nx * tc.lane;
+          y = st.y;
+          z = st.z + st.nz * tc.lane;
+          yaw = Math.atan2(st.tx, st.tz);
+        }
+        tc.x = x; tc.y = y; tc.z = z; tc.yaw = yaw;
+        tc.mesh.position.set(x, y, z);
+        tc.mesh.rotation.y = yaw;
         const d = Math.hypot(p.x - tc.x, p.z - tc.z);
         if (d < 3.7 && this.phase === 'playing') {
           const nx = (p.x - tc.x) / (d || 1);
@@ -3892,6 +4660,8 @@ export class ViceCityGame {
   }
 
   finalizeRaceResults(entries, myRank, completedCourse = true, timedOut = false) {
+    if (this.phase === 'finished' || this._missionRewarded) return;
+    this._missionRewarded = true;
     const p = this.playerState;
     this.phase = 'finished';
     this.pendingResults = null;
@@ -3978,23 +4748,47 @@ export class ViceCityGame {
           escaped: this.missionEscaped,
           sideBet: this.activeSideBet
         });
-        const lv = recordMissionResult(this.missionProgress, m, ev, { elapsedSec, driftScore: this.driftScore, peakSpeedKmh: this.missionPeakSpeed });
-        prize = ev.totalCash;
-        repGain = ev.xpReward;
+        const prevEntry = this.missionProgress.completed?.[m.id] || null;
+        const replayInfo = computeReplayMultiplier(prevEntry, ev);
+        const scaledBaseCash = Math.round(ev.cashReward * replayInfo.cashMult);
+        const scaledCleanBonus = Math.round(ev.cleanBonus * replayInfo.cashMult);
+        const scaledXp = Math.round(ev.xpReward * replayInfo.xpMult);
+        const totalScaledCash = scaledBaseCash + scaledCleanBonus + ev.betDelta;
+
+        const lv = recordMissionResult(this.missionProgress, m, { ...ev, xpReward: scaledXp }, { elapsedSec, driftScore: this.driftScore, peakSpeedKmh: this.missionPeakSpeed });
+        const unlockedNow = evaluateAchievements(this.missionProgress, this.achievementsUnlocked);
+        let achBonusCash = 0;
+        let achBonusXp = 0;
+        for (const ach of unlockedNow) {
+          achBonusCash += ach.rewardCash;
+          achBonusXp += ach.rewardXp;
+        }
+        if (achBonusCash > 0) {
+          this.missionProgress.xp += achBonusXp;
+          this.addReward(achBonusCash, achBonusXp);
+          this.showCallout(`ACHIEVEMENT: ${unlockedNow[0].title.toUpperCase()} +$${achBonusCash.toLocaleString()}`, 2.6);
+        }
+        prize = totalScaledCash;
+        repGain = scaledXp;
         // Apply reward safely (never let cash drop below $0 on lost side-bet!)
         const appliedCash = prize < 0 ? -Math.min(this.cash, Math.abs(prize)) : prize;
         this.addReward(appliedCash, repGain);
-        if (ev.passed && ev.medal === 'gold') CrazyGamesSDK.happytime();
+        if (ev.passed && ev.medal === 'gold' && !replayInfo.isReplay) CrazyGamesSDK.happytime();
         const crew = getCrewById(m.crewId);
         const betNote = ev.betDelta !== 0 ? ` · BET ${ev.betDelta > 0 ? '+' : '-'}$${Math.abs(ev.betDelta).toLocaleString()}` : '';
-        if (eyebrowEl) eyebrowEl.textContent = `${m.num ? `MISSION ${String(m.num).padStart(2, '0')} · ` : 'ACTIVITY · '}${m.title.toUpperCase()}`;
+        const replayNote = replayInfo.upgradedMedal
+          ? ' · MEDAL UPGRADE!'
+          : replayInfo.isReplay
+            ? ' · REPLAY BONUS (40%)'
+            : '';
+        if (eyebrowEl) eyebrowEl.textContent = `${m.tier ? `LV ${String(m.tier).padStart(2, '0')} · ` : m.num ? `MISSION ${String(m.num).padStart(2, '0')} · ` : 'ACTIVITY · '}${m.title.toUpperCase()}`;
         if (medalEl) {
           medalEl.textContent = ev.passed ? `${ev.medal.toUpperCase()}${ev.cleanBonus > 0 ? ' · CLEAN' : ''}` : 'FAILED';
           medalEl.className = `vc-medal-pill ${ev.passed ? ev.medal : 'fail'}`;
         }
         this.resultsEl.querySelector('#res-title').textContent = ev.passed ? 'MISSION COMPLETE' : 'MISSION FAILED';
         this.resultsEl.querySelector('#res-sub').textContent = ev.passed
-          ? `${lv.leveledUp ? `LEVEL UP -> LV ${lv.newLevel} · ` : ''}${crew.leader}: "${crew.victoryLine}"${betNote}`
+          ? `${lv.leveledUp ? `LEVEL UP -> LV ${lv.newLevel} · ` : ''}${crew.leader}: "${crew.victoryLine}"${replayNote}${betNote}`
           : `${ev.failReason}${betNote}`;
         if (s2Lbl) {
           s2Lbl.textContent = m.type === 'delivery' ? 'INTEGRITY'
@@ -4006,15 +4800,14 @@ export class ViceCityGame {
         }
         if (s4Lbl) s4Lbl.textContent = 'XP';
         if (againBtn) againBtn.textContent = 'RETRY';
-        const curIdx = MISSIONS.findIndex((x) => x.id === m.id);
-        const nxt = curIdx >= 0 && curIdx + 1 < MISSIONS.length ? MISSIONS[curIdx + 1] : null;
-        if (nxt && isMissionUnlocked(nxt, this.missionProgress)) {
-          this._nextMissionId = nxt.id;
-          if (nextBtn) nextBtn.textContent = 'NEXT MISSION';
+        const nextCareer = ev.passed ? getNextCareerMission(this.missionProgress) : null;
+        if (nextCareer && nextCareer.id !== m.id) {
+          this._nextMissionId = nextCareer.id;
+          if (nextBtn) nextBtn.textContent = 'NEXT MISSION ->';
         } else if (nextBtn) {
-          nextBtn.textContent = 'CAMPAIGN';
+          nextBtn.textContent = 'CAREER HUB';
         }
-        this.heatLevel = 0;
+        this.resetPursuitState();
         this.cleanupMissionProps();
       }
     } else {
@@ -4106,14 +4899,19 @@ export class ViceCityGame {
   }
 
   spawnRoyaleRivals() {
-    for (const r of this.rivals) this.scene.remove(r.model.root);
+    for (const r of this.rivals) {
+      this.scene.remove(r.model.root);
+      disposeCarModel3D(r.model);
+    }
     this.rivals = [];
-    const others = CARS.filter((_, i) => i !== this.carIndex);
+    const fastPool = CARS.filter((c) => c.style === 'cyber' || c.style === 'redwing');
+    const others = fastPool.length ? fastPool : CARS.filter((_, i) => i !== this.carIndex);
     const spots = [
       [104, -220], [-104, -260], [-208, -40],
       [-208, 220], [0, 260], [104, 180]
     ];
-    for (let i = 0; i < 6; i++) {
+    const rivalCount = this.isPhone ? 4 : 6;
+    for (let i = 0; i < rivalCount; i++) {
       const def = others[i % others.length];
       const model = buildCarModel3D(def, { isPlayer: false });
       const [sx, sz] = spots[i];
@@ -4291,215 +5089,379 @@ export class ViceCityGame {
 
   updatePoliceAndTraps(dt, tSec) {
     const p = this.playerState;
-    const flash = Math.sin(tSec * 16) > 0;
-    const bridgePursuit = this.isFullBridgeActive() && this.heatLevel > 0;
+    const dtSafe = Math.min(0.05, Math.max(0.001, dt));
+    if (this.copHitCooldown > 0) this.copHitCooldown = Math.max(0, this.copHitCooldown - dtSafe);
 
-    // On-bridge pursuit: real Crown Victoria Police Interceptors chase RIGHT behind the player on the Sea Link deck!
-    if (this.isFullBridgeActive()) {
-      if (!bridgePursuit) {
-        for (const c of this.cops) c.model.root.visible = false;
-        return;
+    const flash = Math.sin(tSec * 16) > 0;
+    const onFullBridge = this.isFullBridgeActive();
+    const isOpenWorld = this.gameMode === GAME_MODES.OPEN_WORLD && this.mode === 'freeroam';
+    const isPursuitMission = this.activeMission?.type === 'pursuit';
+    const heatCfg = getHeatConfig(Math.max(1, this.heatLevel));
+    const playerKmh = (p.speed || 0) * 3.6;
+
+    // Gradual suspicion accumulation during aggressive Open-World speeding
+    if (this.phase === 'playing' && isOpenWorld) {
+      if (playerKmh > 195) this.suspicion += (playerKmh > 250 ? 22 : 11) * dtSafe;
+      else if (this.heatLevel === 0) this.suspicion = Math.max(0, this.suspicion - 12 * dtSafe);
+      if (this.heatLevel === 0) {
+        const nextH = evaluateHeatFromSuspicion(this.suspicion);
+        if (nextH > 0) this.triggerPursuit(nextH, 'HIGH-SPEED DETECTED');
+      } else if (this.pursuitState === PURSUIT_STATES.CHASE) {
+        this.chaseElapsed += dtSafe;
+        // Escalate naturally across long aggressive pursuits (1 -> 5)
+        const nextH = evaluateHeatFromSuspicion(this.suspicion + this.chaseElapsed * 14);
+        if (nextH > this.heatLevel && this.heatLevel < 5) {
+          this.triggerPursuit(nextH, 'REINFORCEMENTS INBOUND');
+        }
       }
+    }
+
+    // Roadblock collision check (Heat 3-5)
+    for (const rb of this.heatRoadblocks) {
+      if (!rb.active) continue;
+      if (rb.hitCd > 0) rb.hitCd -= dtSafe;
+      if (this.phase === 'playing' && rb.hitCd <= 0) {
+        const d = Math.hypot(p.x - rb.x, p.z - rb.z);
+        if (d < 3.6 && Math.abs((p.y || 0) - (rb.y - 0.58)) < 2.8) {
+          rb.hitCd = 0.9;
+          const nx = (p.x - rb.x) / (d || 1);
+          const nz = (p.z - rb.z) / (d || 1);
+          p.x += nx * (3.6 - d);
+          p.z += nz * (3.6 - d);
+          p.vx *= 0.62;
+          p.vz *= 0.62;
+          const dmg = computePoliceDamage(p.speed, Math.max(3, this.heatLevel), this.hasPerk('armor'));
+          this.applyPlayerDamage(dmg, 'ROADBLOCK HIT');
+          this.missionCollisions++;
+          this.shake = Math.max(this.shake, 0.72);
+          SoundManager.playBump(0.95);
+          this.driftSparks?.emitSparks(p.x, p.z, nx, nz, 18, (p.y || 0) + 0.55);
+        }
+      }
+    }
+
+    let closestCop = Infinity;
+    let activeUnits = 0;
+
+    // ─── Unified Sea Link <-> City Spline Police AI (Patrol + Chase + Search + Escape) ───
+    if (onFullBridge) {
+      // Keep 3 visible patrols across Open World (Sea Link, City Entry, Main City) and 1 on normal race mode!
+      const visiblePatrols = isOpenWorld ? 3 : 1;
+      const desiredActive = this.heatLevel > 0 ? Math.min(this.cops.length, heatCfg.maxUnits) : visiblePatrols;
       const pfx = Math.sin(p.yaw);
       const pfz = Math.cos(p.yaw);
       const prx = pfz;
       const prz = -pfx;
+
       this.cops.forEach((c, idx) => {
-        if (idx >= 2) {
+        if (idx >= desiredActive) {
           c.model.root.visible = false;
+          c.chasing = false;
           return;
         }
         c.model.root.visible = true;
-        c.chasing = true;
-        c.model.redBulb.material.color.setHex(flash ? 0xff1e3c : 0x3a0812);
-        c.model.blueBulb.material.color.setHex(flash ? 0x091c3a : 0x1e8cff);
-        c.model.redLight.intensity = flash ? 5.2 : 0;
-        c.model.blueLight.intensity = !flash ? 5.2 : 0;
+        c.chasing = this.heatLevel > 0;
 
-        // Place clearly behind/flanking player on bridge deck
-        const side = idx === 0 ? -2.8 : 2.8;
-        const desiredDist = idx === 0 ? 8.5 : 14.5;
-        const tx = p.x - pfx * desiredDist + prx * side;
-        const tz = p.z - pfz * desiredDist + prz * side;
-        if (!c._bridgeInit || Math.hypot(c.x - p.x, c.z - p.z) > 65) {
-          c.x = tx;
-          c.z = tz;
-          c.yaw = p.yaw;
-          c.speed = Math.max(12, p.speed);
+        // Emergency lightbar strobe pattern (calm patrol dim, pursuit alternating bright!)
+        if (c.chasing) {
+          activeUnits++;
+          c.model.redBulb.material.color.setHex(flash ? 0xff1e3c : 0x3a0812);
+          c.model.blueBulb.material.color.setHex(flash ? 0x091c3a : 0x1e8cff);
+          c.model.redLight.intensity = flash ? 5.2 : 0;
+          c.model.blueLight.intensity = !flash ? 5.2 : 0;
+        } else {
+          const slowFlash = Math.sin(tSec * 4.5 + idx) > 0;
+          c.model.redBulb.material.color.setHex(slowFlash ? 0x991b2e : 0x26080f);
+          c.model.blueBulb.material.color.setHex(slowFlash ? 0x091c3a : 0x1d4ed8);
+          c.model.redLight.intensity = slowFlash ? 1.4 : 0;
+          c.model.blueLight.intensity = !slowFlash ? 1.4 : 0;
+        }
+
+        if (!c.chasing) {
+          // Smooth continuous interpolated patrol along the connected Sea Link <-> City spline
+          const stSpd = 0.08 * c.patrolDir * (16 / 8) * dtSafe;
+          c.station = (c.station + stSpd + 540) % 540;
+          const i0 = Math.floor(c.station) % 540;
+          const i1 = (i0 + 1) % 540;
+          const frac = c.station - Math.floor(c.station);
+          const s0 = sampleBridgeStation(i0);
+          const s1 = sampleBridgeStation(i1);
+          const bx = s0.x + (s1.x - s0.x) * frac;
+          const by = s0.y + (s1.y - s0.y) * frac;
+          const bz = s0.z + (s1.z - s0.z) * frac;
+          const nx = s0.nx + (s1.nx - s0.nx) * frac;
+          const nz = s0.nz + (s1.nz - s0.nz) * frac;
+          const tx = s0.tx + (s1.tx - s0.tx) * frac;
+          const tz = s0.tz + (s1.tz - s0.tz) * frac;
+          c.x = bx + nx * c.patrolLane;
+          c.z = bz + nz * c.patrolLane;
+          c.y = by;
+          c.yaw = Math.atan2(tx * c.patrolDir, tz * c.patrolDir);
+          c.speed = 16;
           c._bridgeInit = true;
+          const dPat = Math.hypot(p.x - c.x, p.z - c.z);
+          if (dPat < closestCop) closestCop = dPat;
+          // Detect reckless high-speed pass near a patrol cruiser!
+          if (this.phase === 'playing' && isOpenWorld && dPat < 42 && playerKmh > 145) {
+            this.suspicion += (playerKmh > 200 ? 120 : 65) * dtSafe;
+            const esc = evaluateHeatFromSuspicion(this.suspicion);
+            if (esc > this.heatLevel) this.triggerPursuit(esc, 'PATROL SPOTTED YOU');
+          }
+        } else {
+          // Initial spawn for reinforcements: safe distance away on the road (never on top of player!)
+          if (!c._bridgeInit || Math.hypot(c.x - p.x, c.z - p.z) > 220) {
+            const spawnDist = idx % 2 === 0 ? -(32 + idx * 12) : (48 + idx * 14);
+            const lane = idx % 2 === 0 ? -4.2 : 4.2;
+            const sx = p.x + pfx * spawnDist + prx * lane;
+            const sz = p.z + pfz * spawnDist + prz * lane;
+            const stClamp = { x: sx, z: sz, vx: 0, vz: 0, yaw: p.yaw };
+            constrainToBridge(stClamp, 2.0);
+            c.x = stClamp.x;
+            c.z = stClamp.z;
+            c.yaw = spawnDist > 0 ? normalizeAngle(p.yaw + Math.PI) : p.yaw;
+            c.speed = Math.max(18, Math.min(heatCfg.maxSpeedMs * 0.85, p.speed));
+            c._bridgeInit = true;
+          }
+
+          if (this.phase === 'playing') {
+            const isSearching = this.pursuitState === PURSUIT_STATES.SEARCHING || this.pursuitState === PURSUIT_STATES.COOLDOWN;
+            const tac = computeCopTacticOffset(idx, this.heatLevel);
+            // When SEARCHING, police steer to lastKnownPos — never omnisciently tracking the player!
+            const targetX = isSearching && this.lastKnownPos
+              ? this.lastKnownPos.x + Math.sin(tSec * 0.9 + idx * 2.1) * 18
+              : p.x + pfx * tac.along + prx * tac.side;
+            const targetZ = isSearching && this.lastKnownPos
+              ? this.lastKnownPos.z + Math.cos(tSec * 0.9 + idx * 2.1) * 18
+              : p.z + pfz * tac.along + prz * tac.side;
+
+            const dxT = targetX - c.x;
+            const dzT = targetZ - c.z;
+            const distToTarget = Math.hypot(dxT, dzT);
+            const desiredYaw = Math.atan2(dxT, dzT);
+            const yawErr = normalizeAngle(desiredYaw - c.yaw);
+            const maxTurn = heatCfg.turnRate * dtSafe;
+            c.yaw = normalizeAngle(c.yaw + Math.max(-maxTurn, Math.min(maxTurn, yawErr * 3.4 * dtSafe)));
+
+            const desiredSpd = isSearching
+              ? Math.min(30, heatCfg.maxSpeedMs * 0.62)
+              : distToTarget < 6 ? Math.max(10, p.speed * 0.95) : heatCfg.maxSpeedMs;
+            const spdDelta = desiredSpd - c.speed;
+            c.speed += Math.sign(spdDelta) * Math.min(Math.abs(spdDelta), heatCfg.accel * dtSafe);
+            c.speed = Math.max(0, Math.min(heatCfg.maxSpeedMs, c.speed));
+
+            const cState = {
+              x: c.x + Math.sin(c.yaw) * c.speed * dtSafe,
+              z: c.z + Math.cos(c.yaw) * c.speed * dtSafe,
+              vx: Math.sin(c.yaw) * c.speed,
+              vz: Math.cos(c.yaw) * c.speed,
+              yaw: c.yaw
+            };
+            constrainToBridge(cState, 2.0);
+            if (Number.isFinite(cState.x) && Number.isFinite(cState.z)) {
+              c.x = cState.x;
+              c.z = cState.z;
+            }
+          }
+
+          // Solid ram collision with player + fair bounded damage!
+          const ndx = p.x - c.x;
+          const ndz = p.z - c.z;
+          const ndist = Math.hypot(ndx, ndz);
+          if (ndist < closestCop) closestCop = ndist;
+          if (this.phase === 'playing' && ndist < 3.9 && Math.abs((p.y || 0) - (c.y || 0)) < 3.5) {
+            const nx = ndx / (ndist || 0.001);
+            const nz = ndz / (ndist || 0.001);
+            const push = (3.9 - ndist) * 0.55;
+            p.x += nx * push;
+            p.z += nz * push;
+            c.x -= nx * push;
+            c.z -= nz * push;
+            p.vx += nx * (7 + this.heatLevel * 1.4);
+            p.vz += nz * (7 + this.heatLevel * 1.4);
+            c.speed *= 0.72;
+            if (this.copHitCooldown <= 0) {
+              this.copHitCooldown = 0.85;
+              const impact = Math.max(10, Math.abs(p.speed - c.speed) + c.speed * 0.45);
+              const dmg = computePoliceDamage(impact, this.heatLevel, this.hasPerk('armor'));
+              this.applyPlayerDamage(dmg, 'COP RAM');
+              this.missionCollisions++;
+              this.suspicion += 32;
+              this.shake = Math.max(this.shake, 0.55);
+              SoundManager.playBump(0.82);
+              this.driftSparks?.emitSparks((p.x + c.x) * 0.5, (p.z + c.z) * 0.5, nx, nz, 16, (p.y || 0) + 0.55);
+            }
+          }
+          c.y = sampleBridgeHeight(c.x, c.z).y;
         }
-        const lerp = this.phase === 'playing' ? Math.min(1, dt * (2.6 + idx * 0.4)) : 1;
-        c.x += (tx - c.x) * lerp;
-        c.z += (tz - c.z) * lerp;
-        const cState = { x: c.x, z: c.z, vx: 0, vz: 0, yaw: c.yaw };
-        constrainToBridge(cState, 1.9);
-        if (Number.isFinite(cState.x) && Number.isFinite(cState.z)) {
-          c.x = cState.x;
-          c.z = cState.z;
+
+        // Cop-vs-Cop safe separation
+        for (let j = idx + 1; j < desiredActive; j++) {
+          const other = this.cops[j];
+          if (!other || !other.model.root.visible) continue;
+          const odx = c.x - other.x;
+          const odz = c.z - other.z;
+          const od = Math.hypot(odx, odz);
+          if (od > 0 && od < 4.5) {
+            const push = (4.5 - od) * 0.5;
+            c.x += (odx / od) * push;
+            c.z += (odz / od) * push;
+            other.x -= (odx / od) * push;
+            other.z -= (odz / od) * push;
+          }
         }
-        const desiredYaw = Math.atan2(p.x - c.x, p.z - c.z);
-        const yawErr = normalizeAngle(desiredYaw - c.yaw);
-        c.yaw = normalizeAngle(c.yaw + Math.max(-2.8, Math.min(2.8, yawErr * 4.5)) * dt);
-        const deckY = sampleBridgeHeight(c.x, c.z).y;
-        c.speed = Math.max(0, p.speed);
-        c.wheelSpin += (c.speed / 0.36) * dt;
-        c.model.root.position.set(c.x, deckY, c.z);
+
+        c.wheelSpin += (c.speed / 0.36) * dtSafe;
+        c.model.root.position.set(c.x, c.y || 0, c.z);
         c.model.root.rotation.y = c.yaw;
         for (const w of c.model.wheels) w.rotation.x = c.wheelSpin;
       });
-      return;
-    }
-    for (const c of this.cops) {
-      c._bridgeInit = false;
-      c.model.root.visible = true;
-    }
-    let closestCop = Infinity;
+    } else {
+      // ─── Flat City fallback (same unified Heat 1..5 state & damage!) ───
+      this.cops.forEach((c, idx) => {
+        const shouldShow = this.heatLevel === 0 ? idx < 3 : idx < heatCfg.maxUnits;
+        c.model.root.visible = shouldShow;
+        c.chasing = this.heatLevel > 0 && shouldShow;
+        if (!shouldShow) return;
+        if (c.chasing) activeUnits++;
 
-    for (const c of this.cops) {
-      // Flashing red/blue rooftop lightbars & street glare!
-      c.model.redBulb.material.color.setHex(flash ? 0xff1e3c : 0x3a0812);
-      c.model.blueBulb.material.color.setHex(flash ? 0x091c3a : 0x1e8cff);
-      c.model.redLight.intensity = c.chasing && flash ? 4.8 : flash ? 1.8 : 0;
-      c.model.blueLight.intensity = c.chasing && !flash ? 4.8 : !flash ? 1.8 : 0;
+        c.model.redBulb.material.color.setHex(flash ? 0xff1e3c : 0x3a0812);
+        c.model.blueBulb.material.color.setHex(flash ? 0x091c3a : 0x1e8cff);
+        c.model.redLight.intensity = c.chasing && flash ? 4.8 : flash ? 1.8 : 0;
+        c.model.blueLight.intensity = c.chasing && !flash ? 4.8 : !flash ? 1.8 : 0;
 
-      const dx = p.x - c.x;
-      const dz = p.z - c.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < closestCop) closestCop = dist;
+        const dx = p.x - c.x;
+        const dz = p.z - c.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < closestCop) closestCop = dist;
 
-      // Trigger pursuit automatically if blowing past a cop at > 140 KM/H!
-      if (!c.chasing && this.phase === 'playing' && this.mode !== 'race' && dist < 34 && p.speed > 38) {
-        this.triggerPursuit(1);
-      }
+        if (!c.chasing && this.phase === 'playing' && this.mode !== 'race' && dist < 34 && p.speed > 38) {
+          this.triggerPursuit(1, 'PATROL SPOTTED YOU');
+        }
 
-      if (c.chasing && this.phase === 'playing') {
-        const desiredYaw = Math.atan2(dx, dz);
-        const err = normalizeAngle(desiredYaw - c.yaw);
-        c.yaw = normalizeAngle(c.yaw + Math.max(-2.6, Math.min(2.6, err * 3.0)) * dt);
-        const targetSpd = Math.min(68, 38 + this.heatLevel * 6.5);
-        c.speed += (targetSpd - c.speed) * Math.min(1, dt * 1.8);
+        if (c.chasing && this.phase === 'playing') {
+          const isSearching = this.pursuitState === PURSUIT_STATES.SEARCHING || this.pursuitState === PURSUIT_STATES.COOLDOWN;
+          const tx = isSearching && this.lastKnownPos ? this.lastKnownPos.x : p.x;
+          const tz = isSearching && this.lastKnownPos ? this.lastKnownPos.z : p.z;
+          const desiredYaw = Math.atan2(tx - c.x, tz - c.z);
+          const err = normalizeAngle(desiredYaw - c.yaw);
+          c.yaw = normalizeAngle(c.yaw + Math.max(-heatCfg.turnRate, Math.min(heatCfg.turnRate, err * 3.0)) * dtSafe);
+          const targetSpd = isSearching ? heatCfg.maxSpeedMs * 0.6 : heatCfg.maxSpeedMs;
+          c.speed += (targetSpd - c.speed) * Math.min(1, dtSafe * 1.8);
 
-        // Sub-stepped police movement with solid building/wall collision + steer around!
-        const cVx = Math.sin(c.yaw) * c.speed;
-        const cVz = Math.cos(c.yaw) * c.speed;
-        const cState = { x: c.x, z: c.z, vx: cVx, vz: cVz };
-        const steps = Math.max(1, Math.min(4, Math.ceil((c.speed * dt) / 0.9)));
-        const sDt = dt / steps;
-        let hitWall = false;
-        const maxBeachX = OCEAN_X + 104;
-        for (let s = 0; s < steps; s++) {
-          cState.x += cState.vx * sDt;
-          cState.z += cState.vz * sDt;
+          const cState = { x: c.x, z: c.z, vx: Math.sin(c.yaw) * c.speed, vz: Math.cos(c.yaw) * c.speed };
+          const maxBeachX = OCEAN_X + 104;
+          cState.x += cState.vx * dtSafe;
+          cState.z += cState.vz * dtSafe;
+          let hitWall = false;
           if (cState.x > maxBeachX) { cState.x = maxBeachX; cState.vx *= -0.3; hitWall = true; }
           if (cState.x < -344) { cState.x = -344; cState.vx *= -0.3; hitWall = true; }
           if (cState.z > 448) { cState.z = 448; cState.vz *= -0.3; hitWall = true; }
           if (cState.z < -448) { cState.z = -448; cState.vz *= -0.3; hitWall = true; }
-          for (let pass = 0; pass < 2; pass++) {
-            for (const col of this.world.colliders) {
-              const bx = cState.x;
-              const bz = cState.z;
-              resolveCircleAABB(cState, 2.0, col);
-              if (Math.hypot(cState.x - bx, cState.z - bz) > 0.01) hitWall = true;
-            }
+          for (const col of this.world.colliders) {
+            const bx = cState.x;
+            const bz = cState.z;
+            resolveCircleAABB(cState, 2.0, col);
+            if (Math.hypot(cState.x - bx, cState.z - bz) > 0.01) hitWall = true;
           }
-        }
-        c.x = cState.x;
-        c.z = cState.z;
-        if (hitWall) {
-          c.speed *= 0.62;
-          // Slide & steer smoothly along bounced vector so cops go AROUND buildings!
-          if (Math.hypot(cState.vx, cState.vz) > 2) {
-            c.yaw = Math.atan2(cState.vx, cState.vz);
-          } else {
-            c.yaw = normalizeAngle(c.yaw + Math.PI * 0.45);
+          c.x = cState.x;
+          c.z = cState.z;
+          if (hitWall) c.speed *= 0.62;
+
+          const ndist = Math.hypot(p.x - c.x, p.z - c.z);
+          if (ndist < 3.9 && this.copHitCooldown <= 0) {
+            this.copHitCooldown = 0.85;
+            const nx = (p.x - c.x) / (ndist || 0.001);
+            const nz = (p.z - c.z) / (ndist || 0.001);
+            p.x += nx * (3.9 - ndist) * 0.55;
+            p.z += nz * (3.9 - ndist) * 0.55;
+            p.vx += nx * 10;
+            p.vz += nz * 10;
+            c.speed *= 0.72;
+            const dmg = computePoliceDamage(c.speed, this.heatLevel, this.hasPerk('armor'));
+            this.applyPlayerDamage(dmg, 'COP RAM');
+            this.shake = Math.max(this.shake, 0.65);
+            SoundManager.playBump(0.85);
+            this.driftSparks?.emitSparks((p.x + c.x) * 0.5, (p.z + c.z) * 0.5, nx, nz, 16);
           }
+        } else {
+          c.z += Math.cos(c.yaw) * 14 * dtSafe;
+          if (c.z > 390) c.yaw = Math.PI;
+          if (c.z < -390) c.yaw = 0;
         }
-
-        // Solid ram collision with player (mutual separation!)
-        const ndx = p.x - c.x;
-        const ndz = p.z - c.z;
-        const ndist = Math.hypot(ndx, ndz);
-        if (ndist < 3.9) {
-          const nx = ndx / (ndist || 0.001);
-          const nz = ndz / (ndist || 0.001);
-          const push = (3.9 - ndist) * 0.55;
-          p.x += nx * push;
-          p.z += nz * push;
-          c.x -= nx * push;
-          c.z -= nz * push;
-          p.vx += nx * 10;
-          p.vz += nz * 10;
-          c.speed *= 0.72;
-          this.shake = Math.max(this.shake, 0.65);
-          SoundManager.playBump(0.85);
-          this.driftSparks?.emitSparks((p.x + c.x) * 0.5, (p.z + c.z) * 0.5, nx, nz, 18);
-          this.showCallout('COP HIT!', 0.8);
-        }
-      } else {
-        // Calm avenue patrol (also collision-safe!)
-        c.z += Math.cos(c.yaw) * 14 * dt;
-        const pat = { x: c.x, z: c.z, vx: 0, vz: Math.cos(c.yaw) * 14 };
-        for (const col of this.world.colliders) {
-          resolveCircleAABB(pat, 2.0, col);
-        }
-        c.x = pat.x;
-        c.z = pat.z;
-        if (c.z > 390) c.yaw = Math.PI;
-        if (c.z < -390) c.yaw = 0;
-      }
-
-      // Cop-vs-Cop separation so police cruisers never overlap each other
-      for (const other of this.cops) {
-        if (other === c) continue;
-        const odx = c.x - other.x;
-        const odz = c.z - other.z;
-        const od = Math.hypot(odx, odz);
-        if (od > 0 && od < 4.2) {
-          const push = (4.2 - od) * 0.5;
-          c.x += (odx / od) * push;
-          c.z += (odz / od) * push;
-          other.x -= (odx / od) * push;
-          other.z -= (odz / od) * push;
-        }
-      }
-
-      c.wheelSpin += (c.speed / 0.38) * dt;
-      c.model.root.position.set(c.x, 0, c.z);
-      c.model.root.rotation.y = c.yaw;
-      for (const w of c.model.wheels) w.rotation.x = c.wheelSpin;
+        c.wheelSpin += (c.speed / 0.38) * dtSafe;
+        c.model.root.position.set(c.x, 0, c.z);
+        c.model.root.rotation.y = c.yaw;
+        for (const w of c.model.wheels) w.rotation.x = c.wheelSpin;
+      });
     }
 
-    // Active pursuit escape countdown & sirens
+    this.activeCopCount = activeUnits;
+
+    // ─── Unified Pursuit LOS / Search / Cooldown / Bust / Escape State Machine ───
     if (this.heatLevel > 0 && this.phase === 'playing') {
-      this.sirenTimer -= dt;
-      if (this.sirenTimer <= 0 && closestCop < 120) {
+      this.sirenTimer -= dtSafe;
+      if (this.sirenTimer <= 0 && closestCop < 130) {
         this.sirenTimer = 0.42;
         this.sirenHigh = !this.sirenHigh;
         SoundManager.playSirenBlip(this.sirenHigh);
       }
 
-      const escapeGoal = 9.0;
-      if (closestCop > 88) {
-        this.escapeTimer += dt;
-        if (this.escapeTimer >= escapeGoal) {
-          const bounty = 1500 + this.heatLevel * 1000;
-          this.addReward(bounty, 400 + this.heatLevel * 250);
-          this.heatLevel = 0;
-          this.escapeTimer = 0;
-          for (const c of this.cops) c.chasing = false;
-          SoundManager.playLap(true);
-          this.showCallout(`ESCAPED! +$${bounty.toLocaleString()}`, 2.4);
+      if (closestCop <= heatCfg.escapeDistM) {
+        // Line of sight maintained — update lastKnownPos!
+        this.lastKnownPos = { x: p.x, z: p.z };
+        this.pursuitState = PURSUIT_STATES.CHASE;
+        this.searchTimer = 0;
+        this.escapeTimer = Math.max(0, this.escapeTimer - dtSafe * 1.1);
+
+        // Bust check when pinned slow right next to police
+        if (closestCop < 9.5 && playerKmh < 18 && !isPursuitMission) {
+          this.bustTimer += dtSafe;
+          if (this.bustTimer >= 3.5) {
+            const fine = Math.min(this.cash, 500 * this.heatLevel);
+            if (fine > 0) {
+              this.cash -= fine;
+              CrazyGamesSDK.setItem('vice_cash', String(Math.floor(this.cash)));
+            }
+            this.playerState.hp = 100;
+            if (this.gameState) { this.gameState.vehicleHp = 100; saveGameState(this.gameState); }
+            this.resetPursuitState();
+            this.showCallout(fine > 0 ? `BUSTED! FINE -$${fine.toLocaleString()}` : 'BUSTED! RELEASED', 2.8);
+            return;
+          }
+        } else {
+          this.bustTimer = Math.max(0, this.bustTimer - dtSafe * 1.2);
         }
-      } else {
-        this.escapeTimer = Math.max(0, this.escapeTimer - dt * 0.8);
+      } else if (!isPursuitMission) {
+        // Player broke line of sight! Police search lastKnownPos then enter cooldown!
+        this.bustTimer = 0;
+        if (this.searchTimer < heatCfg.searchSec) {
+          this.pursuitState = PURSUIT_STATES.SEARCHING;
+          this.searchTimer += dtSafe * (playerKmh > 120 ? 1.25 : 1.0);
+        } else {
+          this.pursuitState = PURSUIT_STATES.COOLDOWN;
+          this.escapeTimer += dtSafe;
+          if (this.escapeTimer >= heatCfg.cooldownSec) {
+            const reward = computeEscapeReward(this.heatLevel, Math.max(1, activeUnits));
+            this.missionProgress.xp += reward.xp;
+            this.addReward(reward.cash, reward.xp);
+            if (this.gameState) {
+              this.gameState.pursuitsEscaped = (this.gameState.pursuitsEscaped || 0) + 1;
+              this.gameState.highestHeatEscaped = Math.max(this.gameState.highestHeatEscaped || 0, this.heatLevel);
+              saveGameState(this.gameState);
+            }
+            this.resetPursuitState();
+            SoundManager.playLap(true);
+            this.showCallout(`ESCAPED HEAT ${reward.heatLevel}! +$${reward.cash.toLocaleString()} · +${reward.xp} XP`, 2.8);
+          }
+        }
       }
     }
 
     // Speed Trap Camera Gates!
-    if (this.phase === 'playing') {
+    if (this.phase === 'playing' && !onFullBridge) {
       for (const trap of this.speedTraps) {
         if (trap.cooldown > 0) {
-          trap.cooldown -= dt;
+          trap.cooldown -= dtSafe;
           continue;
         }
         const dist = Math.hypot(p.x - trap.x, p.z - trap.z);
@@ -4512,7 +5474,9 @@ export class ViceCityGame {
           SoundManager.playSpeedTrap();
           this.showCallout(`SPEED TRAP: ${kmh} KM/H  +$${cashBonus}`, 2.0);
           if (kmh >= 210 && this.mode !== 'race') {
-            this.triggerPursuit(Math.min(5, this.heatLevel + 1));
+            this.suspicion += 110;
+            const esc = evaluateHeatFromSuspicion(this.suspicion);
+            if (esc > this.heatLevel) this.triggerPursuit(esc, 'SPEED TRAP ALERT');
           }
         }
       }
@@ -4607,17 +5571,17 @@ export class ViceCityGame {
           assets: this.worldAssets?.status || null
         };
       }
-      if (fps < 36) {
+      if (fps < 42) {
         this.lowFpsStreak++;
         this.highFpsStreak = 0;
         if (this.heavyFXEnabled) this.heavyFXEnabled = false;
-        if (this.isPhone && this.lowFpsStreak >= 2 && this.renderer.getPixelRatio() > 0.85) {
-          this.renderer.setPixelRatio(0.85);
+        if (this.lowFpsStreak >= 2 && this.renderer.getPixelRatio() > (this.isPhone ? 0.85 : 1.0)) {
+          this.renderer.setPixelRatio(this.isPhone ? 0.85 : 1.0);
         }
-      } else if (fps > 52) {
+      } else if (fps > 55) {
         this.lowFpsStreak = 0;
         this.highFpsStreak++;
-        if (this.highFpsStreak >= 3 && !this.isPhone && !this.heavyFXEnabled) {
+        if (this.highFpsStreak >= 4 && !this.isPhone && !this.heavyFXEnabled) {
           this.heavyFXEnabled = true;
           this.highFpsStreak = 0;
         }
@@ -4664,11 +5628,13 @@ export class ViceCityGame {
         const vib = this.revLevel * 0.012;
         this.playerModel.bodyTilt.rotation.z = (Math.random() - 0.5) * vib;
         this.playerModel.bodyTilt.rotation.x = -this.revLevel * 0.018;
-        if (this.playerModel.flames) {
-          const showPop = this.revLevel > 0.72 || (!this.revHolding && this.revLevel > 0.25 && Math.random() < 0.22);
-          this.playerModel.flames.forEach((f) => {
-            f.visible = showPop;
-            if (showPop) f.scale.y = 0.4 + Math.random() * 0.65 * this.revLevel;
+        if (this.playerModel.exhaustFX) {
+          const isPop = !this.revHolding && this.revLevel > 0.28 && Math.random() < 0.22;
+          this.playerModel.exhaustFX.update(dt, tSec, {
+            boostActive: false,
+            backfireActive: isPop,
+            revLevel: this.revLevel,
+            highRpm: this.revLevel > 0.78
           });
         }
         if (this.playerModel.tailMat) {
@@ -4693,6 +5659,7 @@ export class ViceCityGame {
         SHOWROOM_POS.z + Math.cos(this.orbitAngle) * horiz
       );
       this.camera.lookAt(SHOWROOM_POS.x, SHOWROOM_POS.y + this.garageFocusY, SHOWROOM_POS.z);
+      this.worldAssets?.update(dt, tSec, true);
       this.renderFrame();
       return;
     }
@@ -4715,6 +5682,7 @@ export class ViceCityGame {
       );
       this.camera.lookAt(p.x, baseY + 0.72, p.z);
       this.updateTraffic(dt);
+      this.worldAssets?.update(dt, tSec, false);
       updateSoaringBirds(this.birds, dt, tSec, this.timeKey !== 'night');
       updatePedestrians(this.pedestrians, dt, tSec);
       // Lightweight pedestrian dodge reaction when player car drives close!
@@ -4829,39 +5797,62 @@ export class ViceCityGame {
       }
       const curBiome = BIOMES[this.biomeIndex] || BIOMES[0];
       const onFullBridge = this.isFullBridgeActive();
-      DrivingPhysics3D.step(dt, p, input, this.playerDef.stats, this.world.colliders, {
-        gripMult: curBiome.gripMult || 1.0,
-        openCoast: curBiome.id === 'city' || curBiome.id === 'sea',
-        bridgeConstrain: onFullBridge ? constrainToBridge : null,
-        drivetrain: this.playerDef.drivetrain || 'RWD',
-        drivingSettings: this.mobileControls?.getDrivingSettings(),
-        onBoost: () => {
-          if (MISSION_DEFS[this.missionIdx % MISSION_DEFS.length].id === 'nitro_3') this.missionProg++;
-          if (this.hasPerk('twin_nos')) p.boostTimer *= 1.45;
-          SoundManager.playBoost();
-          this.shake = Math.max(this.shake, 0.35);
-          this.showCallout('NITRO!', 0.9);
-        },
-        onHit: (intensity) => {
-          if (intensity > 0.25 && this.missionCollisionCooldown <= 0) {
-            this.missionCollisions++;
-            this.missionIntegrity = Math.max(0, this.missionIntegrity - Math.round(6 + intensity * 14));
-            this.missionCollisionCooldown = 0.55;
+      const dmgFactor = getDamageHandlingFactor(p.hp ?? 100);
+      const effStats = dmgFactor < 0.999
+        ? { ...this.playerDef.stats, maxSpeed: this.playerDef.stats.maxSpeed * dmgFactor, accel: this.playerDef.stats.accel * dmgFactor }
+        : this.playerDef.stats;
+      const bSample = onFullBridge ? sampleBridgeHeight(p.x, p.z) : null;
+      const distOffCenter = bSample ? Math.hypot(p.x - bSample.station.x, p.z - bSample.station.z) : 0;
+      const activeSurface = this.rainEnabled
+        ? 'wet'
+        : onFullBridge && distOffCenter > 9.4
+          ? 'shoulder'
+          : !onFullBridge && p.x > OCEAN_X
+            ? 'sand'
+            : 'asphalt';
+      // Fixed-timestep physics accumulator (1/60s steps, capped) for rock-solid consistency across 30/60/120Hz!
+      const FIXED_DT = 1 / 60;
+      this._physAcc = Math.min(0.08, (this._physAcc || 0) + dt);
+      let physTicks = 0;
+      while (this._physAcc >= FIXED_DT * 0.85 && physTicks < 4) {
+        const stepDt = Math.min(FIXED_DT, this._physAcc);
+        this._physAcc -= stepDt;
+        physTicks++;
+        DrivingPhysics3D.step(stepDt, p, input, effStats, this.world.colliders, {
+          gripMult: curBiome.gripMult || 1.0,
+          surface: activeSurface,
+          openCoast: curBiome.id === 'city' || curBiome.id === 'sea',
+          bridgeConstrain: onFullBridge ? constrainToBridge : null,
+          drivetrain: this.playerDef.drivetrain || 'RWD',
+          drivingSettings: this.mobileControls?.getDrivingSettings(),
+          onBoost: () => {
+            if (MISSION_DEFS[this.missionIdx % MISSION_DEFS.length].id === 'nitro_3') this.missionProg++;
+            if (this.hasPerk('twin_nos')) p.boostTimer *= 1.45;
+            SoundManager.playBoost();
+            this.shake = Math.max(this.shake, 0.35);
+            this.showCallout('NITRO!', 0.9);
+          },
+          onHit: (intensity) => {
+            if (intensity > 0.25 && this.missionCollisionCooldown <= 0) {
+              this.missionCollisions++;
+              this.missionIntegrity = Math.max(0, this.missionIntegrity - Math.round(6 + intensity * 14));
+              this.missionCollisionCooldown = 0.55;
+            }
+            if (intensity > 0.32) {
+              this.lapClean = false;
+              this.missionCleanSec = 0;
+              if (MISSION_DEFS[this.missionIdx % MISSION_DEFS.length].id === 'clean_18') this.missionProg = 0;
+            }
+            if (this.hasPerk('armor')) {
+              p.vx *= 1.08;
+              p.vz *= 1.08;
+            }
+            SoundManager.playBump(intensity);
+            this.shake = Math.max(this.shake, intensity * (this.hasPerk('armor') ? 0.3 : 0.65));
+            this.driftSparks?.emitSparks(p.x, p.z, -Math.sin(p.yaw), -Math.cos(p.yaw), Math.round(10 + intensity * 14), (p.y || 0) + 0.55);
           }
-          if (intensity > 0.32) {
-            this.lapClean = false;
-            this.missionCleanSec = 0;
-            if (MISSION_DEFS[this.missionIdx % MISSION_DEFS.length].id === 'clean_18') this.missionProg = 0;
-          }
-          if (this.hasPerk('armor')) {
-            p.vx *= 1.08;
-            p.vz *= 1.08;
-          }
-          SoundManager.playBump(intensity);
-          this.shake = Math.max(this.shake, intensity * (this.hasPerk('armor') ? 0.3 : 0.65));
-          this.driftSparks?.emitSparks(p.x, p.z, -Math.sin(p.yaw), -Math.cos(p.yaw), Math.round(10 + intensity * 14), (p.y || 0) + 0.55);
-        }
-      });
+        });
+      }
 
       // Persistent twin tire skidmarks directly on the active road/bridge deck!
       const underOpt = ACCESSORY_OPTIONS.underglow.find((u) => u.id === this.custom.underglow);
@@ -4891,6 +5882,7 @@ export class ViceCityGame {
       m.root.rotation.y = p.yaw;
       m.bodyTilt.rotation.z = -p.roll; // realistic outward lean in corners
       m.bodyTilt.rotation.x = p.pitch + bridgePitch;
+      m.bodyTilt.position.y = p.surfaceBump || 0;
       m.wheels.fl.pivot.rotation.y = -p.steerAngle;
       m.wheels.fr.pivot.rotation.y = -p.steerAngle;
       m.wheels.fl.spin.rotation.x = p.wheelSpin;
@@ -4992,14 +5984,18 @@ export class ViceCityGame {
         this.fxPlus?.emitWaterSpray(p.x, p.z, p.yaw, p.speed, p.y || 0);
       }
 
-      // Brake light flare & nitro/backfire flames
+      // Brake light flare & organic volumetric GLSL exhaust flames + pooled sparks!
       const braking = input.throttle < 0 || p.isDrifting;
       if (m.tailMat) m.tailMat.color.setHex(braking ? 0xff4d6d : 0xd91032);
       if (m.tailGlowMat) m.tailGlowMat.opacity = braking ? 0.92 : 0.42;
-      const showFlame = p.boostActive || this.backfireTimer > 0;
-      for (const fl of m.flames) {
-        fl.visible = showFlame;
-        if (showFlame) fl.scale.y = p.boostActive ? 0.85 + Math.random() * 0.8 : 0.45 + Math.random() * 0.35;
+      if (m.exhaustFX) {
+        const rpmHigh = (p.speed / 82) > 0.85 && input.throttle > 0.5;
+        m.exhaustFX.update(dt, tSec, {
+          boostActive: p.boostActive,
+          backfireActive: this.backfireTimer > 0,
+          revLevel: 0,
+          highRpm: rpmHigh
+        });
       }
 
       // Engine + tire audio
@@ -5034,7 +6030,63 @@ export class ViceCityGame {
         this.biomeFX.aurora.position.x = -100 + Math.sin(tSec * 0.25) * 40;
       }
       this.updatePoliceAndTraps(dt, tSec);
-      this.worldAssets?.update(dt, tSec);
+      this.worldAssets?.update(dt, tSec, false);
+      this.owDirector?.update(dt, tSec, {
+        player: this.playerState,
+        isPlaying: this.phase === 'playing',
+        onTrafficHit: (_tc, intensity) => {
+          SoundManager.playBump(intensity);
+          this.shake = Math.max(this.shake, 0.35 + intensity * 0.4);
+          this.driftSparks?.emitSparks(p.x, p.z, -Math.sin(p.yaw), -Math.cos(p.yaw), 10, (p.y || 0) + 0.55);
+          if (intensity > 0.3 && this.copHitCooldown <= 0) {
+            this.copHitCooldown = 0.6;
+            const dmg = computePoliceDamage(intensity * 32, Math.max(1, this.heatLevel), this.hasPerk('armor'));
+            this.applyPlayerDamage(dmg);
+            this.suspicion += intensity * 85;
+            const esc = evaluateHeatFromSuspicion(this.suspicion);
+            if (esc > this.heatLevel) this.triggerPursuit(esc, 'TRAFFIC COLLISION');
+          }
+        },
+        onCollect: (c) => {
+          if (!this.gameState.collectedIds.includes(c.id)) {
+            this.gameState.collectedIds.push(c.id);
+            saveGameState(this.gameState);
+          }
+          this.missionProgress.xp += 120;
+          this.addReward(1000, 120);
+          SoundManager.playClick();
+          this.showCallout(`COLLECTIBLE: ${c.label.toUpperCase()} +$1,000`, 2.1);
+        },
+        onTrap: (tr, kmh) => {
+          if (kmh >= tr.targetKmh) {
+            this.flashAlpha = 0.65;
+            const isRecord = Math.round(kmh) > (this.gameState.bestTrapKmh || 0);
+            if (isRecord) {
+              this.gameState.bestTrapKmh = Math.round(kmh);
+              saveGameState(this.gameState);
+            }
+            this.missionProgress.xp += 140;
+            this.addReward(tr.rewardCash, 140);
+            this.showCallout(`${tr.label}: ${Math.round(kmh)} KM/H${isRecord ? ' · NEW PB' : ''} +$${tr.rewardCash.toLocaleString()}`, 2.2);
+            if (kmh > 210) {
+              this.suspicion += kmh > 260 ? 130 : 85;
+              const esc = evaluateHeatFromSuspicion(this.suspicion);
+              if (esc > this.heatLevel) this.triggerPursuit(esc, 'SPEED TRAP ALERT');
+            }
+          }
+        },
+        onDriftZone: (dz) => {
+          const scoreNow = Math.round(this.driftScore);
+          const isRecord = scoreNow > (this.gameState.bestDriftScore || 0);
+          if (isRecord) {
+            this.gameState.bestDriftScore = scoreNow;
+            saveGameState(this.gameState);
+          }
+          this.missionProgress.xp += 110;
+          this.addReward(950, 110);
+          this.showCallout(`${dz.label}${isRecord ? ' · NEW PB' : ''} +$950`, 1.9);
+        }
+      });
       this.updateCrossGameSystems(dt, tSec);
       updateRainSystem(this.rainLines, dt, carPos, p.speed);
       this.updateRivals(dt);
@@ -5062,8 +6114,8 @@ export class ViceCityGame {
     this.updateHUD(dt);
     this.renderFrame();
 
-    // Live Rear-View Mirror inset rendered straight to top-center WebGL scissor box (skipped on compact phones!)
-    const showMirror = this.phase === 'playing' && this.mode === 'race' && window.innerHeight > 540;
+    // Live Rear-View Mirror inset: skip shadow map re-render & clip far plane to 260m!
+    const showMirror = this.phase === 'playing' && this.mode === 'race' && window.innerWidth >= 900 && window.innerHeight > 540;
     if (this.mirrorFrameEl) this.mirrorFrameEl.classList.toggle('hidden', !showMirror);
     if (showMirror && this.mirrorCam) {
       const mw = 220;
@@ -5072,14 +6124,19 @@ export class ViceCityGame {
       const my = window.innerHeight - 14 - mh;
       const bx = -Math.sin(p.yaw);
       const bz = -Math.cos(p.yaw);
+      this.mirrorCam.far = 260;
+      this.mirrorCam.updateProjectionMatrix();
       this.mirrorCam.position.set(p.x + bx * 1.4, p.y + 2.05, p.z + bz * 1.4);
       this.mirrorCam.lookAt(p.x + bx * 40, p.y + 1.45, p.z + bz * 40);
+      const prevShadowAuto = this.renderer.shadowMap.autoUpdate;
+      this.renderer.shadowMap.autoUpdate = false;
       this.renderer.setScissorTest(true);
       this.renderer.setViewport(mx, my, mw, mh);
       this.renderer.setScissor(mx, my, mw, mh);
       this.renderer.render(this.scene, this.mirrorCam);
       this.renderer.setScissorTest(false);
       this.renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+      this.renderer.shadowMap.autoUpdate = prevShadowAuto;
     }
   }
 
@@ -5177,19 +6234,36 @@ export class ViceCityGame {
     const ratio = p.speed / 82;
     const gear = SoundManager.getGearFromRatio(ratio);
 
-    this.hudEl.querySelector('#hud-district').textContent = getDistrict(p.x, p.z);
-    this.hudEl.querySelector('#hud-speed').textContent = String(kmh);
-    const gearEl = this.hudEl.querySelector('#hud-gear');
+    // Cache DOM refs once instead of 20+ querySelector calls every single animation frame
+    if (!this._hud) {
+      const q = (sel) => this.hudEl.querySelector(sel);
+      this._hud = {
+        district: q('#hud-district'), speed: q('#hud-speed'), gear: q('#hud-gear'),
+        nitroPct: q('#hud-nitro-pct'), nitroFill: q('#hud-nitro-fill'),
+        cash: q('#hud-cash'), rep: q('#hud-rep'), score: q('#hud-score'),
+        combo: q('#hud-combo'), hpPct: q('#hud-hp-pct'), hpFill: q('#hud-hp-fill'),
+        empPill: q('#hud-emp-pill'), empCount: q('#hud-emp-count'),
+        heatBar: q('#hud-heat-bar'), heatLabel: q('#hud-heat-label'), heatFill: q('#hud-heat-fill'),
+        heatPips: q('#hud-heat-pips'), heatStatus: q('#hud-heat-status'), heatUnits: q('#hud-heat-units'), heatBounty: q('#hud-heat-bounty'),
+        navArrow: q('#hud-nav-arrow'), pos: q('#hud-pos'), lap: q('#hud-lap'),
+        navDir: q('#hud-nav-dir'), navText: q('#hud-nav-text')
+      };
+    }
+    const hud = this._hud;
+
+    hud.district.textContent = getDistrict(p.x, p.z);
+    hud.speed.textContent = String(kmh);
+    const gearEl = hud.gear;
     const isRev = p.gearMode === 'R';
     gearEl.textContent = isRev ? 'R' : `G${gear}`;
     gearEl.classList.toggle('is-reverse', isRev);
     this.mobileControls?.updateVisuals(p);
-    this.hudEl.querySelector('#hud-nitro-pct').textContent = `${Math.floor(p.boostCharge)}%`;
-    this.hudEl.querySelector('#hud-nitro-fill').style.width = `${p.boostCharge}%`;
-    this.hudEl.querySelector('#hud-cash').textContent = `$${this.cash.toLocaleString()}`;
-    this.hudEl.querySelector('#hud-rep').textContent = `${this.rep.toLocaleString()} REP`;
-    this.hudEl.querySelector('#hud-score').textContent = Math.floor(this.driftScore).toLocaleString();
-    const comboEl = this.hudEl.querySelector('#hud-combo');
+    hud.nitroPct.textContent = `${Math.floor(p.boostCharge)}%`;
+    hud.nitroFill.style.width = `${p.boostCharge}%`;
+    hud.cash.textContent = `$${this.cash.toLocaleString()}`;
+    hud.rep.textContent = `${this.rep.toLocaleString()} REP`;
+    hud.score.textContent = Math.floor(this.driftScore).toLocaleString();
+    const comboEl = hud.combo;
     if (this.stuntCombo > 1 && this.stuntComboTimer > 0) {
       comboEl.classList.remove('hidden');
       comboEl.textContent = `x${this.stuntCombo}`;
@@ -5197,37 +6271,57 @@ export class ViceCityGame {
       comboEl.classList.add('hidden');
     }
     const hpPct = Math.round(p.hp);
-    this.hudEl.querySelector('#hud-hp-pct').textContent = `${hpPct}%`;
-    const hpFill = this.hudEl.querySelector('#hud-hp-fill');
+    hud.hpPct.textContent = `${hpPct}%`;
+    const hpFill = hud.hpFill;
     hpFill.style.width = `${p.hp}%`;
     hpFill.classList.toggle('is-mid', hpPct <= 60 && hpPct > 30);
     hpFill.classList.toggle('is-low', hpPct <= 30);
-    const empEl = this.hudEl.querySelector('#hud-emp-pill');
-    const empCountEl = this.hudEl.querySelector('#hud-emp-count');
+    const empEl = hud.empPill;
+    const empCountEl = hud.empCount;
     if (empCountEl) empCountEl.textContent = String(p.empCharges);
     if (empEl) empEl.classList.toggle('is-empty', p.empCharges <= 0);
 
-    // Heat pursuit HUD bar
-    const heatBar = this.hudEl.querySelector('#hud-heat-bar');
+    // Heat pursuit HUD bar (5 Heat Pips + Status + Active Units + Bounty + Progress!)
+    const heatBar = hud.heatBar;
     if (this.heatLevel > 0) {
+      const cfg = getHeatConfig(this.heatLevel);
       heatBar.classList.remove('hidden');
+      heatBar.style.setProperty('--heat-accent', cfg.accent);
+      heatBar.classList.toggle('is-searching', this.pursuitState === PURSUIT_STATES.SEARCHING);
+      heatBar.classList.toggle('is-cooldown', this.pursuitState === PURSUIT_STATES.COOLDOWN);
+      if (hud.heatPips) {
+        const pips = hud.heatPips.children;
+        for (let i = 0; i < pips.length; i++) pips[i].classList.toggle('is-on', i < this.heatLevel);
+      }
+      const rewardEst = computeEscapeReward(this.heatLevel, Math.max(1, this.activeCopCount || cfg.maxUnits));
+      if (hud.heatUnits) hud.heatUnits.textContent = `${this.activeCopCount || cfg.maxUnits} ${(this.activeCopCount || cfg.maxUnits) === 1 ? 'UNIT' : 'UNITS'}`;
+      if (hud.heatBounty) hud.heatBounty.textContent = `+$${rewardEst.cash.toLocaleString()}`;
+      if (hud.heatLabel) hud.heatLabel.textContent = `HEAT ${this.heatLevel} · ${cfg.name}`;
+
       if (this.activeMission?.type === 'pursuit') {
         const goal = Math.max(1, this.missionEscapeGoal || 45);
         const pct = Math.min(100, (this.missionEscapeTimer / goal) * 100);
         const left = Math.max(0, goal - this.missionEscapeTimer).toFixed(0);
-        this.hudEl.querySelector('#hud-heat-label').textContent =
-          this.missionBustTimer > 0.3
-            ? `HEAT ${this.heatLevel} · BUSTING ${Math.round((this.missionBustTimer / 3.5) * 100)}%`
-            : `HEAT ${this.heatLevel} · SURVIVE ${left}s`;
-        this.hudEl.querySelector('#hud-heat-fill').style.width = `${pct}%`;
+        if (hud.heatStatus) {
+          hud.heatStatus.textContent = this.missionBustTimer > 0.3
+            ? `BUSTING ${Math.round((this.missionBustTimer / 3.5) * 100)}%`
+            : `SURVIVE ${left}s`;
+        }
+        hud.heatFill.style.width = `${pct}%`;
+      } else if (this.bustTimer > 0.25) {
+        if (hud.heatStatus) hud.heatStatus.textContent = `BUSTING ${Math.round((this.bustTimer / 3.5) * 100)}%`;
+        hud.heatFill.style.width = `${Math.min(100, (this.bustTimer / 3.5) * 100)}%`;
+      } else if (this.pursuitState === PURSUIT_STATES.SEARCHING) {
+        const pct = Math.min(100, (this.searchTimer / Math.max(1, cfg.searchSec)) * 100);
+        if (hud.heatStatus) hud.heatStatus.textContent = `SEARCHING · ${cfg.tactic}`;
+        hud.heatFill.style.width = `${pct}%`;
+      } else if (this.pursuitState === PURSUIT_STATES.COOLDOWN) {
+        const pct = Math.min(100, (this.escapeTimer / Math.max(1, cfg.cooldownSec)) * 100);
+        if (hud.heatStatus) hud.heatStatus.textContent = 'COOLDOWN · ESCAPING';
+        hud.heatFill.style.width = `${pct}%`;
       } else {
-        const escapeGoal = 9.0;
-        const pct = Math.min(100, (this.escapeTimer / escapeGoal) * 100);
-        this.hudEl.querySelector('#hud-heat-label').textContent =
-          this.isFullBridgeActive()
-            ? `HEAT ${this.heatLevel} · INTERCEPTORS CHASING`
-            : pct > 2 ? `HEAT ${this.heatLevel} · EVADING` : `HEAT ${this.heatLevel} · PURSUIT`;
-        this.hudEl.querySelector('#hud-heat-fill').style.width = `${this.isFullBridgeActive() ? Math.min(100, this.heatLevel * 20) : pct}%`;
+        if (hud.heatStatus) hud.heatStatus.textContent = `ACTIVE · ${cfg.tactic}`;
+        hud.heatFill.style.width = `${Math.min(100, this.heatLevel * 20)}%`;
       }
     } else {
       heatBar.classList.add('hidden');
@@ -5253,22 +6347,20 @@ export class ViceCityGame {
     this.drawTachometer(gearProg, p.boostActive);
     this.drawSpeedLines(ratio, p.boostActive);
 
-    const navArrow = this.hudEl.querySelector('#hud-nav-arrow');
+    const navArrow = hud.navArrow;
     if (this.mode === 'race') {
     const soloMission = Boolean(this.activeMission && !this.activeMission.hasRivals);
     if (soloMission) {
-      const posEl = this.hudEl.querySelector('#hud-pos');
-      if (posEl) posEl.innerHTML = `<span class="vc-pos-big">01</span><span class="vc-pos-tot"> / 01</span>`;
+      if (hud.pos) hud.pos.innerHTML = `<span class="vc-pos-big">01</span><span class="vc-pos-tot"> / 01</span>`;
     } else {
       const pos = this.playerPosCached || this.getPlayerPosition();
       const total = this.rivals.length + 1;
       const pStr = String(pos).padStart(2, '0');
       const tStr = String(total).padStart(2, '0');
-      const posEl = this.hudEl.querySelector('#hud-pos');
-      if (posEl) posEl.innerHTML = `<span class="vc-pos-big">${pStr}</span><span class="vc-pos-tot"> / ${tStr}</span>`;
+      if (hud.pos) hud.pos.innerHTML = `<span class="vc-pos-big">${pStr}</span><span class="vc-pos-tot"> / ${tStr}</span>`;
     }
     const bossTag = this.bossMode ? ` · BOSS` : '';
-    this.hudEl.querySelector('#hud-lap').textContent = `LAP ${Math.min(p.lap, this.raceTotalLaps)}/${this.raceTotalLaps} · ${formatTime(this.raceElapsedMs)}${bossTag}`;
+    if (hud.lap) hud.lap.textContent = `LAP ${Math.min(p.lap, this.raceTotalLaps)}/${this.raceTotalLaps} · ${formatTime(this.raceElapsedMs)}${bossTag}`;
 
       // Live directional checkpoint arrow + exact distance in meters!
       const wps = this.world.raceWaypoints;
@@ -5279,19 +6371,34 @@ export class ViceCityGame {
       const relYaw = normalizeAngle(Math.atan2(dx, dz) - p.yaw);
       const dirSym = relYaw > 0.45 ? '↰' : relYaw < -0.45 ? '↱' : '↑';
       navArrow.classList.remove('hidden');
-      this.hudEl.querySelector('#hud-nav-dir').textContent = dirSym;
+      if (hud.navDir) hud.navDir.textContent = dirSym;
       const cdTxt = this.finishCountdown > 0 ? ` · ${Math.ceil(this.finishCountdown)}s LEFT` : '';
-      this.hudEl.querySelector('#hud-nav-text').textContent =
+      if (hud.navText) hud.navText.textContent =
         `GATE ${p.nextGate + 1}/${wps.length} · ${distM}m${cdTxt}`;
     } else if (this.mode === 'royale') {
       navArrow.classList.add('hidden');
       const alive = this.rivals.filter((r) => r.alive).length + 1;
-      this.hudEl.querySelector('#hud-pos').textContent = `ALIVE ${alive}`;
-      this.hudEl.querySelector('#hud-lap').textContent = `KO: ${this.takedowns}`;
+      if (hud.pos) hud.pos.textContent = `ALIVE ${alive}`;
+      if (hud.lap) hud.lap.textContent = `KO: ${this.takedowns}`;
     } else {
       navArrow.classList.add('hidden');
-      this.hudEl.querySelector('#hud-pos').textContent = 'CRUISE';
-      this.hudEl.querySelector('#hud-lap').textContent = this.playerDef.shortName;
+      const isOW = this.gameMode === GAME_MODES.OPEN_WORLD;
+      if (isOW) {
+        const sum = getSharedProgressSummary(this.missionProgress, this.gameState);
+        const colDone = this.gameState.collectedIds?.length || 0;
+        if (hud.pos) hud.pos.textContent = 'OPEN WORLD';
+        if (hud.lap) hud.lap.textContent = `${sum.districtsDiscovered}/${sum.districtsTotal} ZONES · ${colDone}/8 ITEMS`;
+      } else {
+        if (hud.pos) hud.pos.textContent = 'CRUISE';
+        if (hud.lap) hud.lap.textContent = this.playerDef.shortName;
+      }
+    }
+
+    // Hide career mission card during pure Open World free roam (clean cinematic view!)
+    const mCardEl = this.hudEl?.querySelector('#hud-mission-card');
+    if (mCardEl) {
+      const hideCard = this.gameMode === GAME_MODES.OPEN_WORLD && !this.activeMission;
+      mCardEl.classList.toggle('hidden', hideCard);
     }
 
     if (this.calloutTimer > 0) {
@@ -5330,10 +6437,22 @@ export class ViceCityGame {
     // Clean Open-Ocean Bridge Radar (or road grid for nature biomes!)
     if (this.isFullBridgeActive()) {
       ctx.fillStyle = biome.mapBg;
-      ctx.fillRect(-700 * scale, -700 * scale, 1400 * scale, 1400 * scale);
+      ctx.fillRect(-1100 * scale, -750 * scale, 2200 * scale, 1500 * scale);
+      // Solid City Mainland District (left half of radar — clearly contrasts with Arabian Sea!)
+      ctx.fillStyle = 'rgba(42, 48, 60, 0.90)';
+      ctx.fillRect(-950 * scale, -520 * scale, 920 * scale, 1020 * scale);
+      ctx.strokeStyle = 'rgba(130, 155, 190, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-950 * scale, -520 * scale, 920 * scale, 1020 * scale);
+      // Subtle city block street grid hint inside the city district
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      for (let gx = -820; gx <= -120; gx += 110) {
+        for (let gz = -420; gz <= 360; gz += 110) {
+          ctx.fillRect(gx * scale, gz * scale, 72 * scale, 72 * scale);
+        }
+      }
       // Distant bay islands on radar
       ctx.fillStyle = 'rgba(72, 106, 98, 0.42)';
-      ctx.beginPath(); ctx.ellipse(-760 * scale, -20 * scale, 290 * scale, 560 * scale, 0, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.ellipse(-10 * scale, -830 * scale, 560 * scale, 220 * scale, 0, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.ellipse(520 * scale, 125 * scale, 62 * scale, 72 * scale, 0, 0, Math.PI * 2); ctx.fill();
     } else {
@@ -5366,39 +6485,41 @@ export class ViceCityGame {
       }
     }
 
+    // Cache sampled curve points once per track instead of allocating 240 Vector3s every frame!
+    const activeCurve = this.world.raceTrackFX?.curve || null;
+    if (activeCurve && activeCurve !== this._mmCurveRef) {
+      this._mmCurveRef = activeCurve;
+      this._mmCurvePts = activeCurve.getPoints(100).map((pt) => ({ x: pt.x * scale, z: pt.z * scale }));
+    }
+    const mmPts = activeCurve ? this._mmCurvePts : null;
+
     // Draw elevated Sky-Bridge deck outline cleanly right on GPS radar!
-    if (this.isFullBridgeActive() && this.world.raceTrackFX?.curve) {
-      const bPts = this.world.raceTrackFX.curve.getPoints(120);
+    if (this.isFullBridgeActive() && mmPts) {
       ctx.save();
       ctx.strokeStyle = 'rgba(205,216,232,0.75)';
       ctx.lineWidth = 10;
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      bPts.forEach((pt, i) => {
-        if (i === 0) ctx.moveTo(pt.x * scale, pt.z * scale);
-        else ctx.lineTo(pt.x * scale, pt.z * scale);
-      });
+      for (let i = 0; i < mmPts.length; i++) {
+        if (i === 0) ctx.moveTo(mmPts[i].x, mmPts[i].z);
+        else ctx.lineTo(mmPts[i].x, mmPts[i].z);
+      }
       ctx.closePath();
       ctx.stroke();
       ctx.restore();
     }
 
-    // Glowing GPS route ribbon & pulsing active checkpoint ring
+    // Glowing GPS route ribbon & pulsing active checkpoint ring (zero slow canvas shadowBlur!)
     if (this.mode === 'race') {
-      if (this.world.raceTrackFX && this.world.raceTrackFX.curve) {
-        const pts = this.world.raceTrackFX.curve.getPoints(120);
+      if (mmPts) {
         ctx.save();
         ctx.strokeStyle = biome.mapAccent;
-        ctx.shadowColor = biome.mapAccent;
-        ctx.shadowBlur = 8;
         ctx.lineWidth = 4;
         ctx.beginPath();
-        pts.forEach((pt, i) => {
-          const mx = pt.x * scale;
-          const mz = pt.z * scale;
-          if (i === 0) ctx.moveTo(mx, mz);
-          else ctx.lineTo(mx, mz);
-        });
+        for (let i = 0; i < mmPts.length; i++) {
+          if (i === 0) ctx.moveTo(mmPts[i].x, mmPts[i].z);
+          else ctx.lineTo(mmPts[i].x, mmPts[i].z);
+        }
         ctx.closePath();
         ctx.stroke();
         ctx.restore();
@@ -5423,12 +6544,58 @@ export class ViceCityGame {
       }
     }
 
+    // Open World live markers on GPS radar (gold collectibles, cyan traps, magenta drift zones, green garage!)
+    if (this.gameMode === GAME_MODES.OPEN_WORLD && this.owDirector) {
+      const mk = this.owDirector.getMinimapMarkers();
+      ctx.fillStyle = '#22e58b';
+      ctx.beginPath();
+      ctx.arc(mk.garage.x * scale, mk.garage.z * scale, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#22d3ee';
+      for (const tr of mk.traps) {
+        ctx.fillRect(tr.x * scale - 3, tr.z * scale - 3, 6, 6);
+      }
+      ctx.fillStyle = '#ff2ea6';
+      for (const dz of mk.driftZones) {
+        ctx.beginPath();
+        ctx.arc(dz.x * scale, dz.z * scale, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#facc15';
+      for (const col of mk.collectibles) {
+        ctx.beginPath();
+        ctx.arc(col.x * scale, col.z * scale, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Police search zone ring around lastKnownPos when losing line of sight!
+    if ((this.pursuitState === PURSUIT_STATES.SEARCHING || this.pursuitState === PURSUIT_STATES.COOLDOWN) && this.lastKnownPos) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(245, 185, 66, 0.14)';
+      ctx.strokeStyle = '#f5b942';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(this.lastKnownPos.x * scale, this.lastKnownPos.z * scale, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Active Heat 3-5 roadblocks on radar
+    ctx.fillStyle = '#fb923c';
+    for (const rb of this.heatRoadblocks) {
+      if (!rb.active) continue;
+      ctx.fillRect(rb.x * scale - 3, rb.z * scale - 3, 6, 6);
+    }
+
     // Police interceptors pulsing red/blue on GPS!
     const blinkRed = Math.sin(performance.now() * 0.016) > 0;
     for (const c of this.cops) {
-      ctx.fillStyle = c.chasing ? (blinkRed ? '#ff2442' : '#1e8cff') : 'rgba(130,185,255,0.75)';
+      if (!c.model.root.visible) continue;
+      ctx.fillStyle = c.chasing ? (blinkRed ? '#ff2442' : '#1e8cff') : 'rgba(130,185,255,0.85)';
       ctx.beginPath();
-      ctx.arc(c.x * scale, c.z * scale, c.chasing ? 4.8 : 3.0, 0, Math.PI * 2);
+      ctx.arc(c.x * scale, c.z * scale, c.chasing ? 4.8 : 3.2, 0, Math.PI * 2);
       ctx.fill();
     }
 

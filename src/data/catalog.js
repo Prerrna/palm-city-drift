@@ -74,85 +74,64 @@ export const ACCESSORY_OPTIONS = {
 };
 
 export const UPGRADE_CATEGORIES = [
-  {
-    id: 'engine',
-    name: 'ENGINE',
-    desc: 'Top speed & peak horsepower',
-    icon: 'flame',
-    maxLevel: 3,
-    prices: [0, 1200, 2600, 4800],
-    labels: ['STOCK', 'STREET', 'SPORT', 'RACE']
-  },
-  {
-    id: 'transmission',
-    name: 'TRANSMISSION',
-    desc: 'Acceleration & shift pull',
-    icon: 'zap',
-    maxLevel: 3,
-    prices: [0, 1000, 2200, 4200],
-    labels: ['STOCK', 'SHORT', 'SEQUENTIAL', 'GT3 SPEC']
-  },
-  {
-    id: 'brakes',
-    name: 'BRAKES',
-    desc: 'Stopping force & trail stability',
-    icon: 'disc',
-    maxLevel: 3,
-    prices: [0, 800, 1800, 3400],
-    labels: ['STOCK', 'SLOTTED', 'CARBON', 'ENDURANCE']
-  },
-  {
-    id: 'suspension',
-    name: 'SUSPENSION',
-    desc: 'Corner response & turn-in',
-    icon: 'sliders',
-    maxLevel: 3,
-    prices: [0, 900, 2000, 3800],
-    labels: ['STOCK', 'LOWERED', 'COILOVER', 'TRACK']
-  },
-  {
-    id: 'tires',
-    name: 'TIRES',
-    desc: 'Lateral grip & drift control',
-    icon: 'wind',
-    maxLevel: 3,
-    prices: [0, 950, 2100, 3900],
-    labels: ['STREET', 'SPORT', 'SEMI-SLICK', 'PRO SLICK']
-  }
+  { id: 'engine', name: 'ENGINE', desc: 'Top speed & peak horsepower', icon: 'flame', maxLevel: 4, prices: [0, 1200, 2600, 4800, 7500], labels: ['STOCK', 'STREET', 'SPORT', 'PRO', 'ELITE'] },
+  { id: 'turbo', name: 'TURBO', desc: 'Boost response & mid-range pull', icon: 'wind', maxLevel: 4, prices: [0, 1400, 2900, 5200, 8200], labels: ['STOCK', 'STREET', 'SPORT', 'PRO', 'ELITE'] },
+  { id: 'ecu', name: 'ECU', desc: 'Rev limit & peak power curve', icon: 'gauge', maxLevel: 4, prices: [0, 1100, 2400, 4400, 7000], labels: ['STOCK', 'STREET', 'SPORT', 'PRO', 'ELITE'] },
+  { id: 'exhaust', name: 'EXHAUST', desc: 'Flow efficiency & throttle snap', icon: 'flame', maxLevel: 4, prices: [0, 900, 2000, 3800, 6200], labels: ['STOCK', 'STREET', 'SPORT', 'PRO', 'ELITE'] },
+  { id: 'transmission', name: 'TRANSMISSION', desc: 'Acceleration & shift pull', icon: 'zap', maxLevel: 4, prices: [0, 1000, 2200, 4200, 6800], labels: ['STOCK', 'STREET', 'SPORT', 'PRO', 'ELITE'] },
+  { id: 'suspension', name: 'SUSPENSION', desc: 'Corner response & turn-in', icon: 'sliders', maxLevel: 4, prices: [0, 900, 2000, 3800, 6000], labels: ['STOCK', 'STREET', 'SPORT', 'PRO', 'ELITE'] },
+  { id: 'tires', name: 'TIRES', desc: 'Lateral grip & drift control', icon: 'wind', maxLevel: 4, prices: [0, 950, 2100, 3900, 6400], labels: ['STOCK', 'STREET', 'SPORT', 'PRO', 'ELITE'] },
+  { id: 'brakes', name: 'BRAKES', desc: 'Stopping force & trail stability', icon: 'disc', maxLevel: 4, prices: [0, 800, 1800, 3400, 5600], labels: ['STOCK', 'STREET', 'SPORT', 'PRO', 'ELITE'] },
+  { id: 'differential', name: 'DIFFERENTIAL', desc: 'Corner exit traction & drift lock', icon: 'sliders', maxLevel: 4, prices: [0, 950, 2100, 4000, 6600], labels: ['STOCK', 'STREET', 'SPORT', 'PRO', 'ELITE'] },
+  { id: 'nitro', name: 'NITRO', desc: 'Boost thrust & discharge duration', icon: 'zap', maxLevel: 4, prices: [0, 1300, 2700, 4900, 7800], labels: ['STOCK', 'STREET', 'SPORT', 'PRO', 'ELITE'] }
 ];
 
 export const DEFAULT_UPGRADES = {
   engine: 0,
+  turbo: 0,
+  ecu: 0,
+  exhaust: 0,
   transmission: 0,
-  brakes: 0,
   suspension: 0,
-  tires: 0
+  tires: 0,
+  brakes: 0,
+  differential: 0,
+  nitro: 0
 };
 
 export function applyUpgradesToStats(baseStats, baseRatings, upgrades = DEFAULT_UPGRADES, tuneMult = 1.0) {
   const u = { ...DEFAULT_UPGRADES, ...(upgrades || {}) };
-  const eng = Math.max(0, Math.min(3, Number(u.engine) || 0));
-  const trn = Math.max(0, Math.min(3, Number(u.transmission) || 0));
-  const brk = Math.max(0, Math.min(3, Number(u.brakes) || 0));
-  const sus = Math.max(0, Math.min(3, Number(u.suspension) || 0));
-  const tir = Math.max(0, Math.min(3, Number(u.tires) || 0));
+  const lv = (k) => Math.max(0, Math.min(4, Number(u[k]) || 0));
+  const eng = lv('engine');
+  const trb = lv('turbo');
+  const ecu = lv('ecu');
+  const exh = lv('exhaust');
+  const trn = lv('transmission');
+  const sus = lv('suspension');
+  const tir = lv('tires');
+  const brk = lv('brakes');
+  const dif = lv('differential');
+  const nit = lv('nitro');
 
+  const speedMult = tuneMult * (1 + eng * 0.038 + ecu * 0.02 + exh * 0.012);
+  const accelMult = (1 + (tuneMult - 1) * 0.85) * (1 + trn * 0.045 + trb * 0.035 + dif * 0.015);
   const stats = {
     ...baseStats,
-    maxSpeed: baseStats.maxSpeed * tuneMult * (1 + eng * 0.045),
-    accel: baseStats.accel * (1 + (tuneMult - 1) * 0.85) * (1 + trn * 0.055),
-    handling: baseStats.handling * (1 + sus * 0.045),
-    grip: baseStats.grip + tir * 6,
-    drift: baseStats.drift + tir * 4 + sus * 2,
-    brakeMult: 1 + brk * 0.14
+    maxSpeed: baseStats.maxSpeed * speedMult,
+    accel: baseStats.accel * accelMult,
+    handling: baseStats.handling * (1 + sus * 0.036 + dif * 0.014),
+    grip: baseStats.grip + tir * 5 + dif * 1.5,
+    drift: baseStats.drift + tir * 3 + sus * 1.5 + dif * 2.5,
+    brakeMult: 1 + brk * 0.12,
+    boostPower: (baseStats.boostPower || 1.65) + nit * 0.08 + trb * 0.025
   };
   const clamp100 = (n) => Math.max(0, Math.min(100, Math.round(n)));
   const tuneBoost = Math.round((tuneMult - 1) * 18);
   const ratings = {
-    speed: clamp100((baseRatings?.speed ?? 85) + eng * 2 + tuneBoost * 0.4),
-    accel: clamp100((baseRatings?.accel ?? 85) + trn * 2 + tuneBoost * 0.3),
-    drift: clamp100((baseRatings?.drift ?? 80) + tir * 3 + sus * 2),
-    grip: clamp100((baseRatings?.grip ?? 85) + tir * 2 + brk * 2 + sus * 1)
+    speed: clamp100((baseRatings?.speed ?? 85) + eng * 2 + ecu * 1 + exh * 0.5 + tuneBoost * 0.4),
+    accel: clamp100((baseRatings?.accel ?? 85) + trn * 2 + trb * 1.5 + dif * 0.5 + tuneBoost * 0.3),
+    drift: clamp100((baseRatings?.drift ?? 80) + tir * 2 + sus * 1 + dif * 1.5),
+    grip: clamp100((baseRatings?.grip ?? 85) + tir * 2 + brk * 1.5 + sus * 1)
   };
   return { stats, ratings };
 }
@@ -179,6 +158,7 @@ export const DEFAULT_CUSTOM = {
 export const CARS = [
   {
     id: 'red-wing-rs',
+    category: 'TRACK',
     price: 0,
     manufacturer: 'STUTTGART RS',
     name: 'RED WING RS',
@@ -200,11 +180,12 @@ export const CARS = [
     supportsPaint: true,
     supportsWindowTint: true,
     supportsSpoilerToggle: false,
-    stats: { maxSpeed: 615, accel: 628, handling: 3.50, drift: 62, grip: 78, boostPower: 1.68 },
+    stats: { maxSpeed: 615, accel: 628, handling: 3.50, drift: 62, grip: 78, boostPower: 1.68, massKg: 1450, suspensionStiff: 1.15 },
     ratings: { speed: 92, accel: 94, drift: 84, grip: 90 }
   },
   {
     id: 'cyber-wedge',
+    category: 'HYPERCAR',
     price: 0,
     manufacturer: 'PALM LABS',
     name: 'CYBER WEDGE',
@@ -224,11 +205,12 @@ export const CARS = [
     supportsPaint: true,
     supportsWindowTint: true,
     supportsSpoilerToggle: true,
-    stats: { maxSpeed: 605, accel: 625, handling: 3.34, drift: 66, grip: 72, boostPower: 1.66 },
+    stats: { maxSpeed: 605, accel: 625, handling: 3.34, drift: 66, grip: 72, boostPower: 1.66, massKg: 1820, suspensionStiff: 0.96 },
     ratings: { speed: 90, accel: 95, drift: 86, grip: 88 }
   },
   {
     id: 'apex-992-gt3',
+    category: 'TRACK',
     name: 'APEX 992 GT3',
     shortName: 'APEX 992 GT3',
     tagline: 'GT3 Endurance Spec · Wide Wing',
@@ -246,11 +228,12 @@ export const CARS = [
     supportsPaint: true,
     supportsWindowTint: true,
     supportsSpoilerToggle: true,
-    stats: { maxSpeed: 615, accel: 618, handling: 3.42, drift: 68, grip: 78, boostPower: 1.68 },
+    stats: { maxSpeed: 615, accel: 618, handling: 3.42, drift: 68, grip: 78, boostPower: 1.68, massKg: 1250, suspensionStiff: 1.28 },
     ratings: { speed: 95, accel: 93, drift: 89, grip: 96 }
   },
   {
     id: 'milano-155-ti',
+    category: 'STREET',
     name: 'MILANO 155 TI',
     shortName: 'MILANO 155 TI',
     tagline: 'DTM Touring Legend · V6 AWD',
@@ -268,11 +251,12 @@ export const CARS = [
     supportsPaint: true,
     supportsWindowTint: true,
     supportsSpoilerToggle: true,
-    stats: { maxSpeed: 590, accel: 608, handling: 3.36, drift: 74, grip: 74, boostPower: 1.62 },
+    stats: { maxSpeed: 590, accel: 608, handling: 3.36, drift: 74, grip: 74, boostPower: 1.62, massKg: 1090, suspensionStiff: 1.18 },
     ratings: { speed: 88, accel: 91, drift: 94, grip: 90 }
   },
   {
     id: 'giulia-gtam',
+    category: 'SPORTS',
     name: 'GIULIA GTAM',
     shortName: 'GIULIA GTAM',
     tagline: 'Track Edition · Carbon Aero',
@@ -290,12 +274,21 @@ export const CARS = [
     supportsPaint: true,
     supportsWindowTint: true,
     supportsSpoilerToggle: false,
-    stats: { maxSpeed: 600, accel: 612, handling: 3.38, drift: 71, grip: 75, boostPower: 1.65 },
+    stats: { maxSpeed: 600, accel: 612, handling: 3.38, drift: 71, grip: 75, boostPower: 1.65, massKg: 1580, suspensionStiff: 1.05 },
     ratings: { speed: 92, accel: 92, drift: 91, grip: 92 }
   }
 ];
 
-export function resolveCarPaint(carDef, paintIndex = 0) {
+export function resolveCarPaint(carDef, paintIndex = 0, customHex = null) {
+  if (customHex && typeof customHex === 'string' && /^#[0-9a-fA-F]{6}$/.test(customHex)) {
+    const prim = parseInt(customHex.slice(1), 16);
+    return {
+      ...carDef,
+      paintId: 'custom',
+      primaryColor: prim,
+      glowColor: customHex
+    };
+  }
   const swatch = PAINT_SWATCHES[paintIndex % PAINT_SWATCHES.length];
   if (!swatch || swatch.id === 'factory') {
     return { ...carDef, paintId: 'factory' };
@@ -380,6 +373,8 @@ export function loadPrefs() {
   const defaults = {
     carIndex: 0,
     paintIndex: 0,
+    customHex: null,
+    tuning: null,
     trackIndex: 0,
     laps: 3,
     mode: 'race',
@@ -398,6 +393,8 @@ export function loadPrefs() {
     return {
       carIndex: typeof parsed.carIndex === 'number' ? parsed.carIndex % CARS.length : 0,
       paintIndex: typeof parsed.paintIndex === 'number' ? parsed.paintIndex % PAINT_SWATCHES.length : 0,
+      customHex: typeof parsed.customHex === 'string' && /^#[0-9a-fA-F]{6}$/.test(parsed.customHex) ? parsed.customHex : null,
+      tuning: parsed.tuning && typeof parsed.tuning === 'object' ? parsed.tuning : null,
       trackIndex: typeof parsed.trackIndex === 'number' ? parsed.trackIndex % TRACKS.length : 0,
       laps: parsed.laps === 5 ? 5 : 3,
       mode: parsed.mode === 'timetrial' ? 'timetrial' : 'race',

@@ -8,6 +8,24 @@ let policeGlbCache = null;
 let policeGlbLoading = false;
 const policeGlbWaiters = [];
 const sharedPoliceLoader = new GLTFLoader();
+let cachedPoliceFlareTex = null;
+
+function getPoliceFlareTexture() {
+  if (cachedPoliceFlareTex) return cachedPoliceFlareTex;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  g.addColorStop(0.0, 'rgba(255,255,255,0.95)');
+  g.addColorStop(0.28, 'rgba(255,255,255,0.55)');
+  g.addColorStop(0.65, 'rgba(255,255,255,0.14)');
+  g.addColorStop(1.0, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  cachedPoliceFlareTex = new THREE.CanvasTexture(c);
+  return cachedPoliceFlareTex;
+}
 
 function loadPoliceCVPI(cb) {
   if (policeGlbCache) {
@@ -140,11 +158,41 @@ export function buildPoliceCar() {
   blueBulb.position.set(0.30, 1.34, -0.10);
   root.add(barBase, redBulb, blueBulb);
 
-  const redLight = new THREE.PointLight(0xff1e3c, 0, 26);
-  redLight.position.set(-0.85, 1.85, -0.10);
-  const blueLight = new THREE.PointLight(0x1e8cff, 0, 26);
-  blueLight.position.set(0.85, 1.85, -0.10);
-  root.add(redLight, blueLight);
+  // Additive emissive strobe flare sprites (zero dynamic PointLight shader cost across the scene!)
+  const flareTex = getPoliceFlareTexture();
+  const redFlareMat = new THREE.SpriteMaterial({
+    map: flareTex, color: 0xff1e3c, transparent: true, opacity: 0.9,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  const blueFlareMat = new THREE.SpriteMaterial({
+    map: flareTex, color: 0x1e8cff, transparent: true, opacity: 0.9,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  const redFlare = new THREE.Sprite(redFlareMat);
+  redFlare.position.set(-0.34, 1.44, -0.10);
+  redFlare.scale.set(2.4, 2.4, 1);
+  const blueFlare = new THREE.Sprite(blueFlareMat);
+  blueFlare.position.set(0.34, 1.44, -0.10);
+  blueFlare.scale.set(2.4, 2.4, 1);
+  root.add(redFlare, blueFlare);
+
+  // Lightweight intensity facade keeps existing police chase code driving strobe flare opacity cleanly!
+  const redLight = {
+    get intensity() { return redFlareMat.opacity * 5.2; },
+    set intensity(v) {
+      const a = Math.max(0, Math.min(1, v / 4.8));
+      redFlare.visible = a > 0.05;
+      redFlareMat.opacity = a * 0.88;
+    }
+  };
+  const blueLight = {
+    get intensity() { return blueFlareMat.opacity * 5.2; },
+    set intensity(v) {
+      const a = Math.max(0, Math.min(1, v / 4.8));
+      blueFlare.visible = a > 0.05;
+      blueFlareMat.opacity = a * 0.88;
+    }
+  };
 
   // Swap in real 2005 Ford Crown Victoria Police Interceptor GLB once loaded!
   const carObj = { root, redBulb, blueBulb, redLight, blueLight, wheels, isGLB: false };
@@ -153,13 +201,15 @@ export function buildPoliceCar() {
     const glbWheels = [];
     clone.traverse((child) => {
       if (child.isMesh) {
-        child.castShadow = true;
-        child.receiveShadow = true;
+        const n = child.name || '';
+        const isMain = /^(Body|Front|Middle|Rear|Tire|Door|Hood|Trunk|Roof)/i.test(n);
+        child.castShadow = isMain;
+        child.receiveShadow = false;
+        // Share cached template materials directly instead of cloning 76 materials per cruiser!
         if (child.material && child.material.isMeshStandardMaterial) {
-          child.material = child.material.clone();
-          child.material.envMapIntensity = 1.25;
+          child.material.envMapIntensity = 1.15;
         }
-        if (/^Tire/i.test(child.name)) glbWheels.push(child);
+        if (/^Tire/i.test(n)) glbWheels.push(child);
       }
     });
     // Ensure GLB rests squarely on Y=0 & faces +Z forward (glTF from Blender -Y nose)

@@ -8,8 +8,26 @@ import {
   SIDE_BET_OPTIONS,
   getCrewById
 } from './CampaignData.js';
+import {
+  CAREER_LEVELS,
+  CAREER_MISSIONS,
+  CAREER_TYPE_LABELS,
+  getMissionsForTier
+} from './CareerData.js';
 
-export { CREWS, CHAPTERS, MISSIONS, WORLD_ACTIVITIES, RACE_TYPE_LABELS, SIDE_BET_OPTIONS, getCrewById };
+export {
+  CREWS,
+  CHAPTERS,
+  MISSIONS,
+  WORLD_ACTIVITIES,
+  RACE_TYPE_LABELS,
+  SIDE_BET_OPTIONS,
+  getCrewById,
+  CAREER_LEVELS,
+  CAREER_MISSIONS,
+  CAREER_TYPE_LABELS,
+  getMissionsForTier
+};
 
 export const MISSION_STORAGE_KEY = 'palm_missions_v1';
 
@@ -26,7 +44,95 @@ export const MEDAL_RANK = { none: 0, bronze: 1, silver: 2, gold: 3 };
 export const CHAMPIONSHIP_POINTS = [10, 6, 4, 3, 2, 1];
 
 export function getMissionById(id) {
-  return MISSIONS.find((m) => m.id === id) || WORLD_ACTIVITIES.find((a) => a.id === id) || null;
+  return (
+    CAREER_MISSIONS.find((m) => m.id === id) ||
+    MISSIONS.find((m) => m.id === id) ||
+    WORLD_ACTIVITIES.find((a) => a.id === id) ||
+    null
+  );
+}
+
+export function getCareerCompletion(progress = {}) {
+  const completed = progress.completed || {};
+  let cleared = 0;
+  let golds = 0;
+  let tiersCompleted = 0;
+  for (const lvl of CAREER_LEVELS) {
+    const list = getMissionsForTier(lvl.id);
+    let tierDone = 0;
+    for (const m of list) {
+      const rec = completed[m.id];
+      if (rec && rec.medal && rec.medal !== 'none') {
+        cleared++;
+        tierDone++;
+        if (rec.medal === 'gold') golds++;
+      }
+    }
+    if (tierDone >= list.length) tiersCompleted++;
+  }
+  const total = CAREER_MISSIONS.length;
+  return {
+    cleared,
+    total,
+    pct: Math.round((cleared / Math.max(1, total)) * 100),
+    golds,
+    tiersCompleted
+  };
+}
+
+export function getTierStats(tierId, progress = {}) {
+  const list = getMissionsForTier(tierId);
+  const completed = progress.completed || {};
+  let done = 0;
+  let golds = 0;
+  for (const m of list) {
+    const rec = completed[m.id];
+    if (rec && rec.medal && rec.medal !== 'none') {
+      done++;
+      if (rec.medal === 'gold') golds++;
+    }
+  }
+  const level = CAREER_LEVELS.find((l) => l.id === tierId);
+  const totalCleared = progress?.totalCleared ?? Object.values(completed).filter((e) => e && e.medal && e.medal !== 'none').length;
+  const unlocked = totalCleared >= (level?.unlockCleared || 0);
+  return { done, total: list.length, golds, unlocked };
+}
+
+export function getNextCareerUnlock(progress = {}) {
+  const completed = progress?.completed || {};
+  const totalCleared = progress?.totalCleared ?? Object.values(completed).filter((e) => e && e.medal && e.medal !== 'none').length;
+  for (const lvl of CAREER_LEVELS) {
+    const req = lvl.unlockCleared || 0;
+    if (totalCleared < req) {
+      return {
+        nextLevel: lvl,
+        remaining: req - totalCleared,
+        totalCleared
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Balanced replay payout scaling to prevent infinite farming while rewarding skill upgrades.
+ * - First clear: 100% cash & XP
+ * - Upgrading medal (e.g. Bronze -> Silver/Gold): 100% cash & XP
+ * - Replaying same/lower medal: 40% cash, 35% XP
+ */
+export function computeReplayMultiplier(prevEntry, newEval) {
+  if (!newEval || !newEval.passed) {
+    return { cashMult: 1, xpMult: 1, isReplay: false, upgradedMedal: false };
+  }
+  const prevRank = MEDAL_RANK[prevEntry?.medal || 'none'] || 0;
+  const newRank = MEDAL_RANK[newEval.medal || 'none'] || 0;
+  if (prevRank === 0) {
+    return { cashMult: 1, xpMult: 1, isReplay: false, upgradedMedal: false };
+  }
+  if (newRank > prevRank) {
+    return { cashMult: 1, xpMult: 1, isReplay: true, upgradedMedal: true };
+  }
+  return { cashMult: 0.4, xpMult: 0.35, isReplay: true, upgradedMedal: false };
 }
 
 export function getDefaultProgress() {
@@ -131,6 +237,19 @@ export function evaluateMissionResult(mission, metrics = {}) {
     else if (driftScore >= (mission.silverDrift || 3400)) { passed = true; medal = 'silver'; }
     else if (driftScore >= (mission.driftTarget || 2000)) { passed = true; medal = 'bronze'; }
     else failReason = `Reached ${driftScore.toLocaleString()} / ${(mission.driftTarget || 2000).toLocaleString()} drift points`;
+  } else if (t === 'stunt') {
+    const stuntScore = driftScore + tokensCollected * 350;
+    if (stuntScore >= (mission.goldStunt || 5600)) { passed = true; medal = 'gold'; }
+    else if (stuntScore >= (mission.silverStunt || 4000)) { passed = true; medal = 'silver'; }
+    else if (stuntScore >= (mission.stuntTarget || 2800)) { passed = true; medal = 'bronze'; }
+    else failReason = `Stunt score ${stuntScore.toLocaleString()} / ${(mission.stuntTarget || 2800).toLocaleString()}`;
+  } else if (t === 'roadblock') {
+    if (busted) failReason = 'Pinned at a police roadblock!';
+    else if (collisions > (mission.collisionLimit ?? 3)) failReason = `Too many barricade hits (${collisions} / max ${mission.collisionLimit ?? 3})`;
+    else if (!completedCourse) failReason = 'Did not escape the roadblock corridor in time';
+    else if (collisions === 0) { passed = true; medal = 'gold'; }
+    else if (collisions === 1) { passed = true; medal = 'silver'; }
+    else { passed = true; medal = 'bronze'; }
   } else if (t === 'speed_trap') {
     if (peakSpeedKmh >= (mission.goldSpeedKmh || 260)) { passed = true; medal = 'gold'; }
     else if (peakSpeedKmh >= (mission.silverSpeedKmh || 235)) { passed = true; medal = 'silver'; }
@@ -154,7 +273,7 @@ export function evaluateMissionResult(mission, metrics = {}) {
     else failReason = `Finished P${rank} — survive into the top 2!`;
   } else if (timedOut) {
     failReason = 'Time expired before reaching the finish';
-  } else if (t === 'race' || t === 'sprint' || t === 'circuit' || t === 'endurance' || t === 'rival' || t === 'drag') {
+  } else if (t === 'race' || t === 'bridge_race' || t === 'city_race' || t === 'sprint' || t === 'circuit' || t === 'endurance' || t === 'rival' || t === 'drag') {
     if (!completedCourse) failReason = 'Did not reach the finish before time ran out';
     else if (rank === 1) { passed = true; medal = 'gold'; }
     else if (rank === 2 && t !== 'rival' && t !== 'drag') { passed = true; medal = 'silver'; }

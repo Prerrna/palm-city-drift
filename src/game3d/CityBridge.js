@@ -7,33 +7,49 @@ export const BRIDGE_X1 = 425;
 export const ISLAND_X1 = 450;
 
 /**
- * Closed elevated Mumbai Bandra-Worli Sea Link inspired Arabian Sea viaduct loop.
- * Sweeps dramatically out over the Arabian Sea past twin V-base cable-stayed towers,
- * coastal Worli Sea Face skyline, Bandra Reclamation promenade & Harbor Lighthouse.
+ * Expanded seamless connected world loop (~4,100 m):
+ *   1. SEA LINK BRIDGE (East Half — elevated cable-stayed viaduct over Arabian Sea, y=10..16m)
+ *   2. COASTAL HIGHWAY (South gentle off-ramp descending from bridge deck to ground)
+ *   3. CITY ENTRY (Touchdown at ground level y=0.3m entering Miami/Palm City)
+ *   4. INDUSTRIAL DISTRICT (West wide boulevard carved right past warehouses & towers)
+ *   5. MAIN CITY (North skyscraper canyon returning smoothly up the on-ramp to the Sea Link!)
  */
 const CONTROL_PTS = [
-  [208, -280, 9.6],
-  [208, -110, 10.6],
-  [222, -52, 12.0],
-  [305, -2, 14.2],
-  [412, 34, 15.6],
-  [424, 125, 13.8],
-  [412, 224, 12.0],
-  [308, 296, 10.4],
-  [218, 312, 9.6],
-  [0, 312, 9.5],
-  [-178, 312, 9.8],
-  [-208, 280, 10.6],
-  [-208, 0, 14.0],
-  [-208, -280, 10.6],
-  [-178, -312, 9.8],
-  [0, -312, 9.5],
-  [178, -312, 9.6]
+  // 1. SEA LINK BRIDGE (East Half — elevated over Arabian Sea)
+  [208, -295, 10.4],
+  [212, -120, 11.8],
+  [264, -26, 14.0],
+  [398, 28, 15.8],
+  [428, 142, 14.0],
+  [392, 268, 11.6],
+
+  // 2. COASTAL HIGHWAY (Smooth ~3.5% off-ramp descent from bridge to dry city street y=2.35!)
+  [248, 348, 8.8],
+  [75, 365, 5.4],
+  [-90, 365, 2.7],
+
+  // 3. CITY ENTRY (Raised dry ground level y=2.35m — well above ocean swells!)
+  [-320, 365, 2.35],
+  [-515, 348, 2.35],
+
+  // 4. INDUSTRIAL DISTRICT (West wide boulevard framed by real skyscrapers!)
+  [-555, 225, 2.35],
+  [-555, 0, 2.35],
+  [-555, -225, 2.35],
+
+  // 5. MAIN CITY (North Downtown skyscraper canyon!)
+  [-515, -342, 2.35],
+  [-340, -355, 2.35],
+  [-110, -348, 2.35],
+
+  // 6. ON-RAMP BACK TO SEA LINK BRIDGE (Smooth climb back to elevated deck!)
+  [35, -346, 4.4],
+  [145, -340, 8.0]
 ];
 
 let cachedCurve = null;
 let cachedStations = null;
-const STATION_COUNT = 420;
+const STATION_COUNT = 540;
 
 export function getBridgeCurve() {
   if (cachedCurve) return cachedCurve;
@@ -70,7 +86,8 @@ export function getBridgeStations() {
 export function sampleBridgeStation(idx) {
   const list = getBridgeStations();
   const n = list.length;
-  return list[((idx % n) + n) % n];
+  const i = ((Math.floor(idx) % n) + n) % n;
+  return list[i];
 }
 
 export function getBridgeWaypoints(count = 12) {
@@ -115,6 +132,13 @@ export function sampleBridgeHeight(x, z) {
   };
 }
 
+export function isNearRoadCorridor(x, z, clearance = 21.0) {
+  const info = sampleBridgeHeight(x, z);
+  const dx = x - info.station.x;
+  const dz = z - info.station.z;
+  return Math.hypot(dx, dz) < DECK_HALF_W + clearance;
+}
+
 export function constrainToBridge(state, radius = 1.85, events = {}) {
   const info = sampleBridgeHeight(state.x, state.z);
   const limit = DECK_HALF_W - radius - 0.72;
@@ -152,12 +176,12 @@ export function constrainToBridge(state, radius = 1.85, events = {}) {
   return info;
 }
 
-function makeSeaLinkSignTexture() {
+function makeZoneSignTexture(title, subtitle, bgHex = '#0e5b3a') {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 112;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#0e5b3a';
+  ctx.fillStyle = bgHex;
   ctx.fillRect(0, 0, 512, 112);
   ctx.strokeStyle = '#f2f5f2';
   ctx.lineWidth = 6;
@@ -166,10 +190,10 @@ function makeSeaLinkSignTexture() {
   ctx.font = 'bold 26px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('BANDRA - WORLI SEA LINK', 256, 36);
+  ctx.fillText(title, 256, 36);
   ctx.fillStyle = '#ffe082';
-  ctx.font = 'bold 19px system-ui, sans-serif';
-  ctx.fillText('MUMBAI  ·  SOUTHBOUND WORLI  ↓   |   80 KM/H', 256, 76);
+  ctx.font = 'bold 18px system-ui, sans-serif';
+  ctx.fillText(subtitle, 256, 76);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -350,7 +374,7 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
   const cableBeadPts = [];
 
   const curve = getBridgeCurve();
-  const segs = 240;
+  const segs = 300;
 
   const deckPos = [];
   const deckUV = [];
@@ -443,8 +467,8 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
     dummy.updateMatrix();
     medianMats.push(dummy.matrix.clone());
 
-    if (i % 4 === 0) {
-      // Realistic modular steel finger expansion joints between bridge deck spans
+    if (i % 4 === 0 && my >= 4.2) {
+      // Realistic modular steel finger expansion joints ONLY on elevated bridge spans!
       dummy.position.set(mx, my + 0.025, mz);
       dummy.scale.set(DECK_HALF_W * 2 - 1.4, 0.03, 0.58);
       dummy.updateMatrix();
@@ -484,10 +508,12 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
       dummy.updateMatrix();
       railMats.push(dummy.matrix.clone());
 
-      dummy.position.set(mx + nx * side * (DECK_HALF_W + 0.18), my - 0.88, mz + nz * side * (DECK_HALF_W + 0.18));
-      dummy.scale.set(0.7, 1.8, segLen);
-      dummy.updateMatrix();
-      fasciaMats.push(dummy.matrix.clone());
+      if (my >= 4.2) {
+        dummy.position.set(mx + nx * side * (DECK_HALF_W + 0.18), my - 0.88, mz + nz * side * (DECK_HALF_W + 0.18));
+        dummy.scale.set(0.7, 1.8, segLen);
+        dummy.updateMatrix();
+        fasciaMats.push(dummy.matrix.clone());
+      }
 
       if (i % 2 === 0) {
         dummy.position.set(mx + nx * side * (DECK_HALF_W - 0.78), my + 0.32, mz + nz * side * (DECK_HALF_W - 0.78));
@@ -497,7 +523,7 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
       }
     }
 
-    if (i % 7 === 0) {
+    if (i % 7 === 0 && my >= 4.2) {
       const pierH = my + 6.5;
       for (const side of [-1, 1]) {
         dummy.position.set(mx + nx * side * 7.8, (my - 6.5) * 0.5, mz + nz * side * 7.8);
@@ -574,9 +600,9 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
   });
   group.add(new THREE.Points(dustGeo, dustMat));
 
-  // 2. Twin Bandra-Worli Sea Link Cable-Stayed Towers placed on the 4 dead-straight spans!
+  // 2. Twin Bandra-Worli Sea Link Cable-Stayed Towers placed strictly on the elevated OCEAN half!
   const stations = getBridgeStations();
-  const pylonUs = [0.048, 0.43, 0.71, 0.9];
+  const pylonUs = [0.055, 0.21];
   const pylonAnchors = [];
   const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff2828 });
   const beaconGeo = new THREE.SphereGeometry(0.45, 8, 8);
@@ -616,26 +642,35 @@ export function buildCityBridge(cityGroup, _cityColliders, lampBulbMaterials, pr
     group.add(beadInst);
   }
 
-  // 3. Tubular Steel Overhead Highway Gantry + Green/White Mumbai Sea Link Sign!
-  const s0 = stations[12];
-  const gantryAnchor = new THREE.Group();
-  gantryAnchor.position.set(s0.x, s0.y, s0.z);
-  gantryAnchor.rotation.y = s0.yaw;
-  const signTex = makeSeaLinkSignTexture();
-  const signBoard = new THREE.Mesh(
-    new THREE.BoxGeometry(17.5, 3.0, 0.38),
-    new THREE.MeshBasicMaterial({ map: signTex })
-  );
-  signBoard.position.set(0, 8.9, 0);
-  gantryAnchor.add(signBoard);
-  group.add(gantryAnchor);
+  // 3. Tubular Steel Overhead Highway Gantries marking EVERY connected zone transition!
+  const zoneSigns = [
+    { u: 0.025, title: 'BANDRA - WORLI SEA LINK', sub: 'OCEAN SPAN  ·  COASTAL HWY  ↓', bg: '#0e5b3a' },
+    { u: 0.36, title: 'CITY ENTRY  ·  COASTAL HWY', sub: 'INDUSTRIAL DISTRICT  ←  |  MAIN CITY  ↑', bg: '#163a66' },
+    { u: 0.56, title: 'INDUSTRIAL DISTRICT', sub: 'DOCKS BOULEVARD  ·  SPEED ZONE', bg: '#4a3518' },
+    { u: 0.79, title: 'MAIN CITY DOWNTOWN', sub: 'SEA LINK ON-RAMP  →  |  EXPRESSWAY', bg: '#1c2b48' }
+  ];
+  const gantryAnchors = [];
+  for (const zs of zoneSigns) {
+    const st = stations[Math.floor(zs.u * stations.length) % stations.length];
+    const anc = new THREE.Group();
+    anc.position.set(st.x, st.y, st.z);
+    anc.rotation.y = st.yaw;
+    const sb = new THREE.Mesh(
+      new THREE.BoxGeometry(17.5, 3.0, 0.38),
+      new THREE.MeshBasicMaterial({ map: makeZoneSignTexture(zs.title, zs.sub, zs.bg) })
+    );
+    sb.position.set(0, 8.9, 0);
+    anc.add(sb);
+    group.add(anc);
+    gantryAnchors.push(anc);
+  }
 
   const loader = new GLTFLoader();
   loader.load('./models/sealink_pylon.glb', (gltf) => {
     pylonAnchors.forEach((anchor) => anchor.add(gltf.scene.clone(true)));
   }, undefined, () => {});
   loader.load('./models/mumbai_gantry.glb', (gltf) => {
-    gantryAnchor.add(gltf.scene);
+    gantryAnchors.forEach((anchor) => anchor.add(gltf.scene.clone(true)));
   }, undefined, () => {});
 
   return { group, deckMat, lampPoolMat, lampMat, curbDotMat, cableBeadMat };

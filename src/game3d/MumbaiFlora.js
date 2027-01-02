@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { isNearRoadCorridor } from './CityBridge.js';
 
 function hash(n) {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
@@ -80,22 +81,28 @@ export function buildMumbaiFlora(parent) {
     envMapIntensity: 0.1
   });
 
-  // Define natural coastal vegetation clusters (Worli Sea Face, Bandra headland, East Lighthouse Island!)
+  // Natural grounded coastal & city park greenbelt zones — ZERO overlap with road corridors!
   const zones = [
-    { xMin: -540, xMax: -366, zMin: -420, zMax: 420, yBase: 3.1, count: 65 }, // Worli Sea Face park strip
-    { xMin: -310, xMax: 180, zMin: -610, zMax: -542, yBase: 4.5, count: 42 }, // Bandra Reclamation coast
-    { xMin: 486, xMax: 554, zMin: 96, zMax: 158, yBase: 8.5, count: 16 } // Lighthouse island ridge
+    { xMin: -58, xMax: -34, zMin: -440, zMax: 440, yBase: 2.0, count: 86 },   // Coastal seawall park promenade
+    { xMin: -310, xMax: 180, zMin: -610, zMax: -545, yBase: 2.8, count: 72 }, // North Bandra headland
+    { xMin: 486, xMax: 554, zMin: 96, zMax: 158, yBase: 6.4, count: 28 },     // East Lighthouse island ridge
+    { xMin: -480, xMax: -90, zMin: -280, zMax: 290, yBase: 2.2, count: 68 }   // Interior City park greenbelts!
   ];
 
-  // 1. Broad Branching Banyan & Rain Trees (multi-lobe canopies + splayed trunks!)
+  // 1. Broad Branching Banyan & Rain Trees (strictly outside road corridors, trunks seated below ground!)
   const treeSpots = [];
   let seed = 1;
   for (const z of zones) {
-    for (let i = 0; i < z.count; i++) {
+    let attempts = 0;
+    let placed = 0;
+    while (placed < z.count && attempts < z.count * 6) {
+      attempts++;
       const tx = z.xMin + hash(seed++) * (z.xMax - z.xMin);
       const tz = z.zMin + hash(seed++) * (z.zMax - z.zMin);
-      const sc = 0.72 + hash(seed++) * 0.95;
+      if (isNearRoadCorridor(tx, tz, 18)) continue;
+      const sc = 0.72 + hash(seed++) * 0.88;
       treeSpots.push({ x: tx, y: z.yBase, z: tz, sc });
+      placed++;
     }
   }
 
@@ -149,97 +156,108 @@ export function buildMumbaiFlora(parent) {
   if (canopyInst.instanceColor) canopyInst.instanceColor.needsUpdate = true;
   group.add(trunksInst, canopyInst);
 
-  // 2. Dense Tropical Shrubs, Roadside Bushes & Coastal Undergrowth (clustered naturally!)
-  const shrubCount = 260;
-  const shrubGeo = new THREE.DodecahedronGeometry(1.0, 1);
-  const shrubInst = new THREE.InstancedMesh(shrubGeo, shrubMat, shrubCount);
-  for (let i = 0; i < shrubCount; i++) {
+  // 2. Dense Tropical Shrubs, Roadside Bushes & Coastal Undergrowth (grounded firmly, zero road overlap!)
+  const shrubPositions = [];
+  for (let i = 0; i < 420 && shrubPositions.length < 180; i++) {
     const zone = zones[i % zones.length];
-    // Cluster near existing trees or seawall edge for organic look
-    const useEdge = i % 3 !== 0;
     let sx;
     let sz;
     let sy;
     if (zone === zones[0]) {
-      sx = useEdge ? (-364 - hash(i * 4.3) * 18) : (zone.xMin + hash(i * 4.3) * 165);
+      sx = zone.xMin + hash(i * 4.3) * (zone.xMax - zone.xMin);
       sz = zone.zMin + hash(i * 7.7) * (zone.zMax - zone.zMin);
-      sy = 3.2;
+      sy = 2.0;
     } else if (zone === zones[1]) {
       sx = zone.xMin + hash(i * 5.9) * (zone.xMax - zone.xMin);
-      sz = useEdge ? (-536 - hash(i * 8.1) * 16) : (zone.zMin + hash(i * 8.1) * 65);
-      sy = 4.3;
+      sz = zone.zMin + hash(i * 8.1) * (zone.zMax - zone.zMin);
+      sy = 2.8;
     } else {
       const a = hash(i * 6.7) * Math.PI * 2;
       const r = 16 + hash(i * 9.3) * 30;
       sx = 520 + Math.cos(a) * r;
       sz = 125 + Math.sin(a) * r;
-      sy = 7.2 + Math.max(0, 1 - r / 48) * 6.5;
+      sy = 5.4 + Math.max(0, 1 - r / 48) * 4.5;
     }
-    const rad = 1.6 + hash(i * 11.7) * 2.8;
-    dummy.position.set(sx, sy + rad * 0.32, sz);
-    dummy.scale.set(rad * 1.25, rad * (0.62 + hash(i * 3.3) * 0.35), rad);
-    dummy.rotation.set(0, hash(i * 13.1) * Math.PI * 2, 0);
-    dummy.updateMatrix();
-    shrubInst.setMatrixAt(i, dummy.matrix);
-    tmpCol.setHSL(0.26 + (hash(i * 2.7) - 0.5) * 0.09, 0.36 + hash(i * 4.9) * 0.22, 0.24 + hash(i * 6.1) * 0.16);
-    shrubInst.setColorAt(i, tmpCol);
+    if (isNearRoadCorridor(sx, sz, 16)) continue;
+    shrubPositions.push({ sx, sy, sz, idx: i });
   }
+  const shrubGeo = new THREE.DodecahedronGeometry(1.0, 1);
+  const shrubInst = new THREE.InstancedMesh(shrubGeo, shrubMat, shrubPositions.length);
+  shrubPositions.forEach(({ sx, sy, sz, idx }, outIdx) => {
+    const rad = 1.4 + hash(idx * 11.7) * 2.2;
+    dummy.position.set(sx, sy + rad * 0.25, sz);
+    dummy.scale.set(rad * 1.25, rad * (0.58 + hash(idx * 3.3) * 0.3), rad);
+    dummy.rotation.set(0, hash(idx * 13.1) * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    shrubInst.setMatrixAt(outIdx, dummy.matrix);
+    tmpCol.setHSL(0.26 + (hash(idx * 2.7) - 0.5) * 0.08, 0.34 + hash(idx * 4.9) * 0.18, 0.24 + hash(idx * 6.1) * 0.14);
+    shrubInst.setColorAt(outIdx, tmpCol);
+  });
   shrubInst.instanceMatrix.needsUpdate = true;
   if (shrubInst.instanceColor) shrubInst.instanceColor.needsUpdate = true;
   group.add(shrubInst);
 
-  // 3. Decorative Flowering Bougainvillea Plants (coastal magenta/coral/amber accents!)
-  const flowerCount = 68;
-  const flowerGeo = new THREE.IcosahedronGeometry(0.9, 1);
-  const flowerInst = new THREE.InstancedMesh(flowerGeo, flowerMat, flowerCount);
-  const flowerPalette = [0xd93872, 0xe85a4f, 0xe68a2e, 0xc23a8a, 0xf26b8a];
-  for (let i = 0; i < flowerCount; i++) {
-    const isPromenade = i < 46;
-    const fx = isPromenade ? (-358 - hash(i * 12.1) * 18) : (-280 + hash(i * 12.1) * 440);
-    const fz = isPromenade ? (-340 + hash(i * 15.7) * 680) : (-534 - hash(i * 15.7) * 14);
-    const fy = isPromenade ? 3.9 : 5.0;
-    const s = 0.75 + hash(i * 17.3) * 1.1;
-    dummy.position.set(fx, fy, fz);
-    dummy.scale.set(s * 1.35, s * 0.72, s * 1.1);
-    dummy.rotation.y = hash(i * 19.9) * Math.PI * 2;
-    dummy.updateMatrix();
-    flowerInst.setMatrixAt(i, dummy.matrix);
-    tmpCol.setHex(flowerPalette[i % flowerPalette.length]);
-    flowerInst.setColorAt(i, tmpCol);
+  // 3. Decorative Flowering Bougainvillea Plants (coastal magenta/coral/amber accents, grounded!)
+  const flowerPos = [];
+  for (let i = 0; i < 140 && flowerPos.length < 52; i++) {
+    const isPromenade = i < 95;
+    const fx = isPromenade ? (-52 + hash(i * 12.1) * 16) : (-280 + hash(i * 12.1) * 440);
+    const fz = isPromenade ? (-360 + hash(i * 15.7) * 720) : (-548 - hash(i * 15.7) * 16);
+    const fy = isPromenade ? 2.25 : 3.0;
+    if (isNearRoadCorridor(fx, fz, 16)) continue;
+    flowerPos.push({ fx, fy, fz, idx: i });
   }
+  const flowerGeo = new THREE.IcosahedronGeometry(0.9, 1);
+  const flowerInst = new THREE.InstancedMesh(flowerGeo, flowerMat, flowerPos.length);
+  const flowerPalette = [0xd93872, 0xe85a4f, 0xe68a2e, 0xc23a8a, 0xf26b8a];
+  flowerPos.forEach(({ fx, fy, fz, idx }, outIdx) => {
+    const s = 0.72 + hash(idx * 17.3) * 0.95;
+    dummy.position.set(fx, fy, fz);
+    dummy.scale.set(s * 1.3, s * 0.68, s * 1.1);
+    dummy.rotation.y = hash(idx * 19.9) * Math.PI * 2;
+    dummy.updateMatrix();
+    flowerInst.setMatrixAt(outIdx, dummy.matrix);
+    tmpCol.setHex(flowerPalette[outIdx % flowerPalette.length]);
+    flowerInst.setColorAt(outIdx, tmpCol);
+  });
   flowerInst.instanceMatrix.needsUpdate = true;
   if (flowerInst.instanceColor) flowerInst.instanceColor.needsUpdate = true;
   group.add(flowerInst);
 
-  // 4. Coastal Grass Tufts & Ground Cover along seawalls and island rocks
-  const grassCount = 190;
+  // 4. Coastal Grass Tufts & Ground Cover along seawall edge and island rocks (grounded!)
+  const grassPos = [];
+  for (let i = 0; i < 320 && grassPos.length < 150; i++) {
+    const onIsland = i >= 220;
+    const gx = onIsland ? (492 + hash(i * 5.2) * 58) : (-54 + hash(i * 5.2) * 18);
+    const gz = onIsland ? (96 + hash(i * 8.8) * 58) : (-380 + hash(i * 8.8) * 760);
+    const gy = onIsland ? 5.8 : 1.98;
+    if (isNearRoadCorridor(gx, gz, 15)) continue;
+    grassPos.push({ gx, gy, gz, idx: i });
+  }
   const grassGeo = new THREE.ConeGeometry(0.9, 1.8, 5);
   grassGeo.translate(0, 0.9, 0);
-  const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassCount);
-  for (let i = 0; i < grassCount; i++) {
-    const onIsland = i >= 140;
-    const gx = onIsland ? (492 + hash(i * 5.2) * 58) : (-360 - hash(i * 5.2) * 22);
-    const gz = onIsland ? (96 + hash(i * 8.8) * 58) : (-380 + hash(i * 8.8) * 760);
-    const gy = onIsland ? 6.5 : 2.9;
-    const s = 0.8 + hash(i * 6.4) * 1.2;
+  const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassPos.length);
+  grassPos.forEach(({ gx, gy, gz, idx }, outIdx) => {
+    const s = 0.75 + hash(idx * 6.4) * 1.0;
     dummy.position.set(gx, gy, gz);
-    dummy.scale.set(s, s * (0.65 + hash(i * 3.1) * 0.55), s);
-    dummy.rotation.set((hash(i) - 0.5) * 0.25, hash(i * 2.1) * Math.PI, (hash(i * 4.1) - 0.5) * 0.25);
+    dummy.scale.set(s, s * (0.62 + hash(idx * 3.1) * 0.45), s);
+    dummy.rotation.set((hash(idx) - 0.5) * 0.22, hash(idx * 2.1) * Math.PI, (hash(idx * 4.1) - 0.5) * 0.22);
     dummy.updateMatrix();
-    grassInst.setMatrixAt(i, dummy.matrix);
-    tmpCol.setHSL(0.24 + (hash(i * 1.9) - 0.5) * 0.08, 0.35 + hash(i * 3.7) * 0.18, 0.28 + hash(i * 7.1) * 0.14);
-    grassInst.setColorAt(i, tmpCol);
-  }
+    grassInst.setMatrixAt(outIdx, dummy.matrix);
+    tmpCol.setHSL(0.24 + (hash(idx * 1.9) - 0.5) * 0.08, 0.34 + hash(idx * 3.7) * 0.16, 0.26 + hash(idx * 7.1) * 0.12);
+    grassInst.setColorAt(outIdx, tmpCol);
+  });
   grassInst.instanceMatrix.needsUpdate = true;
   if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
   group.add(grassInst);
 
-  // 5. Poly Haven CC0 Brown Karoo Photogrammetry Boulders (preserving real PBR rock texture & normal map!)
+  // 5. Poly Haven CC0 Coastal Boulders — strictly on rocky shoreline, seawall toe & lighthouse island!
   const rockClusters = [
-    { cx: -358, cz: -320, rx: 14, rz: 140 },
-    { cx: -358, cz: 180, rx: 14, rz: 160 },
-    { cx: 10, cz: -522, rx: 160, rz: 14 },
-    { cx: 472, cz: 125, rx: 22, rz: 48 }
+    { cx: -22, cz: -210, rx: 6, rz: 110, yBase: -0.6 },  // East seawall shoreline toe (far from roads!)
+    { cx: -22, cz: 190, rx: 6, rz: 120, yBase: -0.6 },   // South seawall shoreline toe
+    { cx: 10, cz: -522, rx: 160, rz: 14, yBase: -0.4 },  // North rocky headland
+    { cx: 472, cz: 125, rx: 22, rz: 48, yBase: -0.4 },   // East Lighthouse Island cliff base
+    { cx: 562, cz: 125, rx: 18, rz: 52, yBase: -0.5 }    // Outer sea cliff rocks
   ];
   const loader = new GLTFLoader();
   loader.load('./models/boulder_coast.glb', (gltf) => {
@@ -254,32 +272,35 @@ export function buildMumbaiFlora(parent) {
     if (!rockGeoSrc) return;
     const mat = rockMatSrc ? rockMatSrc.clone() : rockMat;
     if (mat) {
-      mat.envMapIntensity = 0.24;
+      mat.envMapIntensity = 0.22;
       mat.roughness = Math.max(mat.roughness ?? 0.9, 0.88);
     }
-    const rockCount = 96;
-    const rockInst = new THREE.InstancedMesh(rockGeoSrc, mat, rockCount);
-    for (let i = 0; i < rockCount; i++) {
+    const validRocks = [];
+    for (let i = 0; i < 220 && validRocks.length < 96; i++) {
       const cl = rockClusters[i % rockClusters.length];
       const rx = cl.cx + (hash(i * 7.3) - 0.5) * cl.rx * 2;
       const rz = cl.cz + (hash(i * 11.1) - 0.5) * cl.rz * 2;
-      const rs = 2.4 + hash(i * 13.7) * 5.0;
-      dummy.position.set(rx, -0.25 + hash(i * 4.7) * 1.4, rz);
-      dummy.scale.set(rs * (1.0 + hash(i * 2.1) * 0.45), rs * (0.65 + hash(i * 3.3) * 0.35), rs);
-      dummy.rotation.set((hash(i) - 0.5) * 0.35, hash(i * 5.9) * Math.PI * 2, (hash(i * 8.3) - 0.5) * 0.35);
-      dummy.updateMatrix();
-      rockInst.setMatrixAt(i, dummy.matrix);
-      // Slight natural basalt-to-sandstone wet/dry shade variation while preserving full PBR map!
-      const v = 0.62 + hash(i * 9.7) * 0.36;
-      tmpCol.setRGB(v, v * 0.97, v * 0.93);
-      rockInst.setColorAt(i, tmpCol);
+      if (isNearRoadCorridor(rx, rz, 24)) continue;
+      validRocks.push({ rx, rz, ry: cl.yBase + hash(i * 4.7) * 1.1, i });
     }
+    const rockInst = new THREE.InstancedMesh(rockGeoSrc, mat, validRocks.length);
+    validRocks.forEach(({ rx, rz, ry, i }, outIdx) => {
+      const rs = 2.0 + hash(i * 13.7) * 4.8;
+      dummy.position.set(rx, ry, rz);
+      dummy.scale.set(rs * (1.0 + hash(i * 2.1) * 0.45), rs * (0.58 + hash(i * 3.3) * 0.36), rs);
+      dummy.rotation.set((hash(i) - 0.5) * 0.3, hash(i * 5.9) * Math.PI * 2, (hash(i * 8.3) - 0.5) * 0.3);
+      dummy.updateMatrix();
+      rockInst.setMatrixAt(outIdx, dummy.matrix);
+      const v = 0.56 + hash(i * 9.7) * 0.34;
+      tmpCol.setRGB(v, v * 0.96, v * 0.91);
+      rockInst.setColorAt(outIdx, tmpCol);
+    });
     rockInst.instanceMatrix.needsUpdate = true;
     if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
     group.add(rockInst);
   }, undefined, () => {});
 
-  // 6. Poly Haven CC0 Wood Sorrel Botanical Plants (real photogrammetry flowering coastal ground cover!)
+  // 6. Poly Haven CC0 Wood Sorrel Botanical Plants (strictly grounded off-road!)
   loader.load('./models/coastal_shrub.glb', (gltf) => {
     let plantGeo = null;
     let plantMat = null;
@@ -295,22 +316,25 @@ export function buildMumbaiFlora(parent) {
     mat.transparent = false;
     mat.side = THREE.DoubleSide;
     mat.envMapIntensity = 0.2;
-    const plantCount = 84;
-    const plantInst = new THREE.InstancedMesh(plantGeo, mat, plantCount);
-    for (let i = 0; i < plantCount; i++) {
-      const onIsland = i >= 64;
-      const onNorth = !onIsland && i >= 44;
-      const px = onIsland ? (492 + hash(i * 4.9) * 56) : (onNorth ? (-290 + hash(i * 4.9) * 440) : (-358 - hash(i * 4.9) * 26));
-      const pz = onIsland ? (96 + hash(i * 8.1) * 56) : (onNorth ? (-535 - hash(i * 8.1) * 20) : (-380 + hash(i * 8.1) * 760));
-      const py = onIsland ? 6.8 : (onNorth ? 4.4 : 3.15);
-      // Raw Poly Haven scan is ~0.06 m tall; scale to lush ~1.8–3.2 m tropical coastal plant clusters!
-      const sc = 34 + hash(i * 12.3) * 24;
+    const validPlants = [];
+    for (let i = 0; i < 180 && validPlants.length < 72; i++) {
+      const onIsland = i >= 120;
+      const onNorth = !onIsland && i >= 65;
+      const px = onIsland ? (492 + hash(i * 4.9) * 56) : (onNorth ? (-290 + hash(i * 4.9) * 440) : (-54 + hash(i * 4.9) * 18));
+      const pz = onIsland ? (96 + hash(i * 8.1) * 56) : (onNorth ? (-548 - hash(i * 8.1) * 18) : (-380 + hash(i * 8.1) * 760));
+      const py = onIsland ? 6.1 : (onNorth ? 2.8 : 2.0);
+      if (isNearRoadCorridor(px, pz, 16)) continue;
+      validPlants.push({ px, py, pz, i });
+    }
+    const plantInst = new THREE.InstancedMesh(plantGeo, mat, validPlants.length);
+    validPlants.forEach(({ px, py, pz, i }, outIdx) => {
+      const sc = 30 + hash(i * 12.3) * 20;
       dummy.position.set(px, py, pz);
       dummy.scale.setScalar(sc);
       dummy.rotation.set(0, hash(i * 6.7) * Math.PI * 2, 0);
       dummy.updateMatrix();
-      plantInst.setMatrixAt(i, dummy.matrix);
-    }
+      plantInst.setMatrixAt(outIdx, dummy.matrix);
+    });
     plantInst.instanceMatrix.needsUpdate = true;
     group.add(plantInst);
   }, undefined, () => {});

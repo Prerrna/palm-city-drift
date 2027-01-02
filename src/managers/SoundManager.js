@@ -1,5 +1,9 @@
-// Procedural Web Audio synth sound manager — SFX only (engine, dual-bank exhaust,
-// gear shifts, tire screech, drifting, collisions, braking, horns, UI clicks).
+// Procedural Web Audio synth sound manager — SFX (engine, dual-bank exhaust,
+// gear shifts, tire screech, drifting, collisions, braking, horns, UI clicks)
+// plus the custom looping PALM CITY DRIFT background music track.
+
+const BGM_SRC = './audio/palm_city_bgm.m4a';
+const BGM_VOL_KEY = 'palm_bgm_vol_v1';
 
 class SoundManagerImpl {
   constructor() {
@@ -19,10 +23,67 @@ class SoundManagerImpl {
     this.enginePitchMult = 1.0;
     this.lastGear = 1;
     this.noiseBuffer = null;
+    this.bgm = null;
+    this.bgmStarted = false;
+    this.bgmVolume = this._loadBgmVolume();
     this._bindIOSResume();
   }
 
-  // CrazyGames / iOS WebKit fix: resume interrupted/suspended AudioContext on user gesture
+  _loadBgmVolume() {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(BGM_VOL_KEY) : null;
+      const n = Number(raw);
+      if (raw !== null && Number.isFinite(n)) return Math.max(0, Math.min(1, n));
+    } catch { /* ignore */ }
+    return 0.34;
+  }
+
+  _ensureBgm() {
+    if (this.bgm || typeof Audio === 'undefined') return this.bgm;
+    try {
+      const a = new Audio(BGM_SRC);
+      a.loop = true;
+      a.preload = 'auto';
+      a.volume = this.muted ? 0 : this.bgmVolume;
+      this.bgm = a;
+    } catch {
+      this.bgm = null;
+    }
+    return this.bgm;
+  }
+
+  startBgm() {
+    const a = this._ensureBgm();
+    if (!a) return;
+    a.volume = this.muted ? 0 : this.bgmVolume;
+    if (this.muted) return;
+    if (!a.paused) {
+      this.bgmStarted = true;
+      return;
+    }
+    const p = a.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => { this.bgmStarted = true; }).catch(() => {});
+    } else {
+      this.bgmStarted = true;
+    }
+  }
+
+  setMusicVolume(vol = 0.34) {
+    this.bgmVolume = Math.max(0, Math.min(1, Number(vol) || 0));
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(BGM_VOL_KEY, String(this.bgmVolume));
+    } catch { /* ignore */ }
+    if (this.bgm && !this.muted) {
+      this.bgm.volume = this.bgmVolume;
+    }
+  }
+
+  getMusicVolume() {
+    return this.bgmVolume;
+  }
+
+  // CrazyGames / iOS WebKit fix: resume interrupted/suspended AudioContext & BGM on user gesture
   _bindIOSResume() {
     if (typeof document === 'undefined' || this._resumeBound) return;
     this._resumeBound = true;
@@ -30,9 +91,20 @@ class SoundManagerImpl {
       if (this.ctx && (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted')) {
         this.ctx.resume().catch(() => {});
       }
+      if (!this.muted && !document.hidden) {
+        this.startBgm();
+      }
     };
     document.addEventListener('touchend', resumeIfNeeded, { passive: true });
     document.addEventListener('click', resumeIfNeeded, { passive: true });
+    document.addEventListener('visibilitychange', () => {
+      if (!this.bgm) return;
+      if (document.hidden) {
+        this.bgm.pause();
+      } else if (!this.muted && this.bgmStarted) {
+        this.startBgm();
+      }
+    });
   }
 
   setEnginePitch(mult = 1.0) {
@@ -44,6 +116,7 @@ class SoundManagerImpl {
       if (this.ctx && (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted')) {
         this.ctx.resume().catch(() => {});
       }
+      if (!this.muted) this.startBgm();
       return;
     }
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -144,6 +217,7 @@ class SoundManagerImpl {
       this.windSource.start();
 
       this.initialized = true;
+      if (!this.muted) this.startBgm();
     } catch {
       // Web Audio blocked or unavailable
     }
@@ -156,6 +230,15 @@ class SoundManagerImpl {
         this.ctx.resume().catch(() => {});
       }
       this.master.gain.setTargetAtTime(this.muted ? 0 : 0.72, this.ctx.currentTime, 0.03);
+    }
+    if (this.bgm) {
+      if (this.muted) {
+        this.bgm.volume = 0;
+        this.bgm.pause();
+      } else {
+        this.bgm.volume = this.bgmVolume;
+        this.startBgm();
+      }
     }
   }
 

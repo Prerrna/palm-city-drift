@@ -1,0 +1,8 @@
+{
+  "atlases": {},
+  "audio": {},
+  "data": {
+    "cars": "data/cars.json",
+    "chunks": "data/chunks.json"
+  }
+}

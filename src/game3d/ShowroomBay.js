@@ -144,18 +144,77 @@ export function buildShowroomBay(scene) {
     group.add(panel);
   }
 
-  // Balanced studio 3-point automotive lighting rig inside the bay (hot-pink + electric-blue rims!)
-  const key = new THREE.PointLight(0xfff5ea, 16, 28, 1.45);
+  // Underground workshop props tucked safely at perimeter (tool cabinets, tire racks, illuminated signage, industrial bay door)
+  const cabMat = new THREE.MeshStandardMaterial({ color: 0x1e2432, metalness: 0.65, roughness: 0.38 });
+  const redCabMat = new THREE.MeshStandardMaterial({ color: 0x8f1d3a, metalness: 0.55, roughness: 0.36 });
+  const rubberMat = new THREE.MeshStandardMaterial({ color: 0x12151b, roughness: 0.88, metalness: 0.08 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x2a3140, metalness: 0.78, roughness: 0.28 });
+
+  // Illuminated workshop sign panel behind the turntable
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = 512;
+  signCanvas.height = 128;
+  const sCtx = signCanvas.getContext('2d');
+  sCtx.fillStyle = '#090b14';
+  sCtx.fillRect(0, 0, 512, 128);
+  sCtx.strokeStyle = '#ff2ea6';
+  sCtx.lineWidth = 5;
+  sCtx.strokeRect(8, 8, 496, 112);
+  sCtx.fillStyle = '#f8fafc';
+  sCtx.font = 'bold 42px Inter, Arial, sans-serif';
+  sCtx.textAlign = 'center';
+  sCtx.fillText('PALM CITY TUNING', 256, 62);
+  sCtx.fillStyle = '#38bdf8';
+  sCtx.font = 'bold 20px Inter, Arial, sans-serif';
+  sCtx.fillText('UNDERGROUND PERFORMANCE BAY', 256, 98);
+  const signTex = new THREE.CanvasTexture(signCanvas);
+  signTex.colorSpace = THREE.SRGBColorSpace;
+  const signMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.6, 1.4),
+    new THREE.MeshBasicMaterial({ map: signTex })
+  );
+  signMesh.position.set(0, 3.6, -11.4);
+  group.add(signMesh);
+
+  // Industrial roll-up bay door frame behind signage
+  const bayDoor = new THREE.Mesh(new THREE.BoxGeometry(6.2, 4.2, 0.22), steelMat);
+  bayDoor.position.set(0, 1.85, -11.8);
+  group.add(bayDoor);
+
+  // Rolling tool cabinets & workbenches flanking rear bay
+  for (const side of [-1, 1]) {
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.15, 0.72), side === -1 ? redCabMat : cabMat);
+    cab.position.set(side * 5.2, 0.34, -9.6);
+    cab.rotation.y = side * -0.25;
+    group.add(cab);
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.92, 0.8), cabMat);
+    bench.position.set(side * 7.8, 0.22, -7.8);
+    bench.rotation.y = side * -0.45;
+    group.add(bench);
+    // Performance tire stack
+    const tireGeo = new THREE.TorusGeometry(0.32, 0.14, 10, 18);
+    for (let t = 0; t < 3; t++) {
+      const tire = new THREE.Mesh(tireGeo, rubberMat);
+      tire.rotation.x = Math.PI / 2;
+      tire.position.set(side * 6.4, -0.06 + t * 0.28, -9.2);
+      group.add(tire);
+    }
+  }
+
+  // Subtle floor neon strip accents framing workshop bay
+  const stripMat = new THREE.MeshBasicMaterial({ color: 0xff2ea6 });
+  for (const sx of [-4.6, 4.6]) {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.03, 5.2), stripMat);
+    strip.position.set(sx, -0.22, -6.2);
+    group.add(strip);
+  }
+
+  // Balanced studio 3-point automotive lighting rig (2 PointLights total — zero scene-wide shader bloat!)
+  const key = new THREE.PointLight(0xfff5ea, 18, 28, 1.45);
   key.position.set(5.4, 5.4, 5.8);
-  const blueRim = new THREE.PointLight(0x38bdf8, 13, 26, 1.45);
+  const blueRim = new THREE.PointLight(0x38bdf8, 14, 26, 1.45);
   blueRim.position.set(-6.2, 3.8, -4.6);
-  const pinkRim = new THREE.PointLight(0xff2ea6, 12, 26, 1.45);
-  pinkRim.position.set(5.8, 2.9, -5.0);
-  const fill = new THREE.PointLight(0xc4b5fd, 7, 24, 1.55);
-  fill.position.set(-4.5, 2.2, 5.4);
-  const overhead = new THREE.PointLight(0xeef6ff, 6.5, 22, 1.6);
-  overhead.position.set(0, 5.0, 0);
-  group.add(key, blueRim, pinkRim, fill, overhead);
+  group.add(key, blueRim);
 
   return { group, turntable, outerLed, innerLed };
 }

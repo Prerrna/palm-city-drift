@@ -10,6 +10,15 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
+export const SURFACE_PROFILES = {
+  asphalt:  { id: 'asphalt',  label: 'ASPHALT',  gripMult: 1.00, dragMult: 1.00, bumpAmp: 0.00 },
+  wet:      { id: 'wet',      label: 'WET ROAD', gripMult: 0.86, dragMult: 1.02, bumpAmp: 0.005 },
+  shoulder: { id: 'shoulder', label: 'SHOULDER', gripMult: 0.84, dragMult: 1.08, bumpAmp: 0.024 },
+  dirt:     { id: 'dirt',     label: 'DIRT',     gripMult: 0.72, dragMult: 1.16, bumpAmp: 0.036 },
+  grass:    { id: 'grass',    label: 'GRASS',    gripMult: 0.66, dragMult: 1.24, bumpAmp: 0.042 },
+  sand:     { id: 'sand',     label: 'SAND',     gripMult: 0.62, dragMult: 1.32, bumpAmp: 0.048 }
+};
+
 export const HANDLING_PRESETS = {
   arcade: {
     id: 'arcade',
@@ -135,9 +144,14 @@ export const DrivingPhysics3D = {
     const brakeMult = (stats.brakeMult || 1.0) * preset.brakeScale;
     const drivetrain = events.drivetrain || stats.drivetrain || 'RWD';
     const isAWD = drivetrain === 'AWD';
+    const surface = SURFACE_PROFILES[events.surface] || SURFACE_PROFILES.asphalt;
+    const massRatio = clamp((stats.massKg || 1480) / 1480, 0.75, 1.35);
+    const suspStiff = clamp(stats.suspensionStiff || 1.0, 0.7, 1.45);
+    const boostPower = clamp(stats.boostPower || 1.65, 1.3, 2.25);
 
-    // Car-specific baseline turn rate (AWD slightly calmer entry, RWD slightly sharper bite)
-    const handlingNorm = (stats.handling || 3.3) * (isAWD ? 0.355 : 0.38) * preset.turnScale;
+    // Car-specific baseline turn rate (AWD slightly calmer entry, RWD slightly sharper bite, lighter cars rotate nimbler)
+    const weightAgility = 1 + (1 - massRatio) * 0.16;
+    const handlingNorm = (stats.handling || 3.3) * (isAWD ? 0.355 : 0.38) * weightAgility * preset.turnScale;
 
     const fwdX = Math.sin(state.yaw);
     const fwdZ = Math.cos(state.yaw);
@@ -160,7 +174,8 @@ export const DrivingPhysics3D = {
       if (events.onBoost) events.onBoost();
     }
 
-    const boostMult = state.boostActive ? 1.3 : 1.0;
+    // Connect Nitro upgrades, Turbo upgrades & NITRO BURST tuning directly to real speed/thrust!
+    const boostMult = state.boostActive ? clamp(1.18 + (boostPower - 1.55) * 0.65, 1.22, 1.48) : 1.0;
     const driftRequested = Boolean(input.handbrake) && speed > 9;
 
     // ─── 1. Smooth, frame-rate-independent steering input filter ───
@@ -284,7 +299,7 @@ export const DrivingPhysics3D = {
         // Realistic torque curve: punchy launch, natural progressive taper near top speed
         const speedFrac = clamp(Math.abs(forwardSpeed) / Math.max(18, cap), 0, 1);
         const torqueCurve = 1.08 - 0.38 * Math.pow(speedFrac, 1.45);
-        const effThrottle = state.boostActive ? 1.56 : Math.max(0.22, state.smoothThrottle);
+        const effThrottle = state.boostActive ? clamp(1.42 + (boostPower - 1.55) * 0.75, 1.44, 1.88) : Math.max(0.22, state.smoothThrottle);
         if (state.gearMode === 'R' && !input.autoForwardFromReverse) {
           forwardSpeed -= accelMs * 0.88 * Math.max(0.35, state.smoothThrottle) * safeDt;
         } else if (state.gearMode === 'R' && forwardSpeed < -1.6) {
@@ -301,9 +316,14 @@ export const DrivingPhysics3D = {
           forwardSpeed -= accelMs * 0.86 * safeDt;
         }
       } else {
-        forwardSpeed *= Math.pow(state.gearMode === 'R' ? 0.42 : 0.58, safeDt);
+        forwardSpeed *= Math.pow(state.gearMode === 'R' ? 0.42 : 0.58 * (1 / surface.dragMult), safeDt);
         if (Math.abs(forwardSpeed) < 0.2) forwardSpeed = 0;
       }
+    }
+
+    // Subtle rolling resistance on off-road surfaces (sand / grass / dirt / shoulder)
+    if (surface.dragMult > 1.01 && Math.abs(forwardSpeed) > 1.0) {
+      forwardSpeed *= Math.exp(-((surface.dragMult - 1) * 1.1) * safeDt);
     }
 
     if (forwardSpeed > cap) forwardSpeed += (cap - forwardSpeed) * (1 - Math.exp(-5.0 * safeDt));
@@ -311,7 +331,7 @@ export const DrivingPhysics3D = {
     state.isReversing = state.gearMode === 'R';
 
     // ─── 6. Lateral tire friction, progressive drift slip & recovery ───
-    const gripMult = (events.gripMult || 1.0) * preset.gripScale;
+    const gripMult = (events.gripMult || 1.0) * surface.gripMult * preset.gripScale;
     const baseGrip = (isAWD ? 12.0 : 11.0) + (stats.grip || 60) * 0.065;
     const driftGrip = ds.driftAssist ? (isAWD ? 3.8 : 3.2) : (isAWD ? 2.8 : 2.3);
     const grip = (baseGrip * (1 - db) + driftGrip * db) * gripMult;
@@ -384,10 +404,17 @@ export const DrivingPhysics3D = {
       state.boostCharge = Math.min(100, state.boostCharge + (finalSpeed / maxSpeedMs) * 4 * safeDt);
     }
 
-    const targetRoll = state.smoothSteer * Math.min(1, finalSpeed / 30) * (0.048 + db * 0.042);
-    const targetPitch = state.boostActive ? -0.045 : state.smoothThrottle > 0.1 ? -0.022 * state.smoothThrottle : state.smoothBrake > 0.1 && forwardSpeed > 4 ? 0.036 * state.smoothBrake : 0;
-    state.roll += (targetRoll - state.roll) * (1 - Math.exp(-10 * safeDt));
-    state.pitch += (targetPitch - state.pitch) * (1 - Math.exp(-10 * safeDt));
+    // Vehicle-specific suspension roll, dive/squat & subtle surface bump response
+    const rollScale = massRatio / suspStiff;
+    const targetRoll = state.smoothSteer * Math.min(1, finalSpeed / 30) * (0.048 + db * 0.042) * rollScale;
+    const targetPitch = (state.boostActive ? -0.045 : state.smoothThrottle > 0.1 ? -0.022 * state.smoothThrottle : state.smoothBrake > 0.1 && forwardSpeed > 4 ? 0.036 * state.smoothBrake : 0) * Math.min(1.25, rollScale);
+    const suspDamp = 9.0 + suspStiff * 2.2;
+    state.roll += (targetRoll - state.roll) * (1 - Math.exp(-suspDamp * safeDt));
+    state.pitch += (targetPitch - state.pitch) * (1 - Math.exp(-suspDamp * safeDt));
+    state.surface = surface.id;
+    state.surfaceBump = surface.bumpAmp > 0 && finalSpeed > 4
+      ? Math.sin((state.wheelSpin || 0) * 1.45) * surface.bumpAmp * Math.min(1, finalSpeed / 26)
+      : 0;
     state.wheelSpin += (forwardSpeed / 0.37) * safeDt;
   }
 };

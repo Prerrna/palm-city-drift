@@ -1,0 +1,6 @@
+node_modules/
+dist/
+UPLOAD_TO_CRAZYGAMES/
+.playwright-mcp/
+test-results/
+assets/

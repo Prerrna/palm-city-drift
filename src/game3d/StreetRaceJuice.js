@@ -279,30 +279,10 @@ export class GhostLapSystem {
       // ignore corrupted ghost data
     }
 
-    // Sleek glowing holographic cyan supercar silhouette (2 meshes!)
+    // Disable blocky cyan wireframe ghost placeholder mesh in normal gameplay
+    // (lap-time recording & best-lap persistence continue working identically!)
+    this.showGhostVisual = false;
     this.mesh = new THREE.Group();
-    const gMat = new THREE.MeshBasicMaterial({
-      color: 0x00f0ff,
-      transparent: true,
-      opacity: 0.46,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    });
-    const wMat = new THREE.MeshBasicMaterial({
-      color: 0x9ef9ff,
-      wireframe: true,
-      transparent: true,
-      opacity: 0.62
-    });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.72, 4.45), gMat);
-    body.position.y = 0.62;
-    const bodyWire = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.74, 4.48), wMat);
-    bodyWire.position.y = 0.62;
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.48, 2.05), gMat);
-    cabin.position.set(0, 1.15, -0.2);
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.1, 0.36), wMat);
-    wing.position.set(0, 1.16, -2.02);
-    this.mesh.add(body, bodyWire, cabin, wing);
     this.mesh.visible = false;
     this.scene.add(this.mesh);
   }
@@ -350,7 +330,7 @@ export class GhostLapSystem {
   }
 
   updateReplay(lapMs, active) {
-    if (!active || this.bestSamples.length < 5) {
+    if (!this.showGhostVisual || !active || this.bestSamples.length < 5) {
       this.mesh.visible = false;
       return;
     }
