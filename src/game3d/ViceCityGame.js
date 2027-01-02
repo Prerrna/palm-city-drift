@@ -41,6 +41,7 @@ import {
 } from './MissionSystem.js';
 import { ICON } from './Icons.js';
 import { buildShowroomBay, SHOWROOM_POS } from './ShowroomBay.js';
+import { createWorldAssetManager } from './WorldAssets.js';
 import { DriftSparksFX } from './DriftSparksFX.js';
 import { RaceFXPlus, CIRCUITS, BRIDGE_CITY_WAYPOINTS, FLAT_CITY_WAYPOINTS } from './RaceFXPlus.js';
 import { buildNFSRaceTrackFX } from './RaceTrackFX.js';
@@ -157,6 +158,7 @@ export class ViceCityGame {
     // Heroic launch sequence + dedicated luxury 3D Showroom Garage Bay!
     this.intro = new IntroCutscene(this.scene);
     this.showroomBay = buildShowroomBay(this.scene);
+    this.worldAssets = createWorldAssetManager(this.scene, SHOWROOM_POS, { isPhone: this.isPhone });
     this.driftSparks = new DriftSparksFX(this.scene);
     this.fxPlus = new RaceFXPlus(this.scene);
     this.atmosphereFX = buildAtmosphereFX(this.scene);
@@ -4277,14 +4279,69 @@ export class ViceCityGame {
   }
 
   updatePoliceAndTraps(dt, tSec) {
-    // Ground-level police stay parked off the elevated Sky-Bridge during bridge races!
-    if (this.isFullBridgeActive()) {
-      for (const c of this.cops) c.model.root.visible = false;
-      return;
-    }
-    for (const c of this.cops) c.model.root.visible = true;
     const p = this.playerState;
     const flash = Math.sin(tSec * 16) > 0;
+    const bridgePursuit = this.isFullBridgeActive() && this.activeMission?.type === 'pursuit' && this.heatLevel > 0;
+
+    // On-bridge pursuit: real Crown Victoria Police Interceptors chase RIGHT behind the player on the Sea Link deck!
+    if (this.isFullBridgeActive()) {
+      if (!bridgePursuit) {
+        for (const c of this.cops) c.model.root.visible = false;
+        return;
+      }
+      const pfx = Math.sin(p.yaw);
+      const pfz = Math.cos(p.yaw);
+      const prx = pfz;
+      const prz = -pfx;
+      this.cops.forEach((c, idx) => {
+        if (idx >= 2) {
+          c.model.root.visible = false;
+          return;
+        }
+        c.model.root.visible = true;
+        c.chasing = true;
+        c.model.redBulb.material.color.setHex(flash ? 0xff1e3c : 0x3a0812);
+        c.model.blueBulb.material.color.setHex(flash ? 0x091c3a : 0x1e8cff);
+        c.model.redLight.intensity = flash ? 5.2 : 0;
+        c.model.blueLight.intensity = !flash ? 5.2 : 0;
+
+        // Place clearly behind/flanking player on bridge deck
+        const side = idx === 0 ? -2.8 : 2.8;
+        const desiredDist = idx === 0 ? 8.5 : 14.5;
+        const tx = p.x - pfx * desiredDist + prx * side;
+        const tz = p.z - pfz * desiredDist + prz * side;
+        if (!c._bridgeInit || Math.hypot(c.x - p.x, c.z - p.z) > 65) {
+          c.x = tx;
+          c.z = tz;
+          c.yaw = p.yaw;
+          c.speed = Math.max(12, p.speed);
+          c._bridgeInit = true;
+        }
+        const lerp = this.phase === 'playing' ? Math.min(1, dt * (2.6 + idx * 0.4)) : 1;
+        c.x += (tx - c.x) * lerp;
+        c.z += (tz - c.z) * lerp;
+        const cState = { x: c.x, z: c.z, vx: 0, vz: 0, yaw: c.yaw };
+        constrainToBridge(cState, 1.9);
+        if (Number.isFinite(cState.x) && Number.isFinite(cState.z)) {
+          c.x = cState.x;
+          c.z = cState.z;
+        }
+        const desiredYaw = Math.atan2(p.x - c.x, p.z - c.z);
+        const yawErr = normalizeAngle(desiredYaw - c.yaw);
+        c.yaw = normalizeAngle(c.yaw + Math.max(-2.8, Math.min(2.8, yawErr * 4.5)) * dt);
+        const deckY = sampleBridgeHeight(c.x, c.z).y;
+        c.speed = Math.max(0, p.speed);
+        c.wheelSpin += (c.speed / 0.36) * dt;
+        c.model.root.position.set(c.x, deckY, c.z);
+        c.model.root.rotation.y = c.yaw;
+        for (const w of c.model.wheels) w.rotation.x = c.wheelSpin;
+      });
+      return;
+    }
+    for (const c of this.cops) {
+      c._bridgeInit = false;
+      c.model.root.visible = true;
+    }
     let closestCop = Infinity;
 
     for (const c of this.cops) {
@@ -4535,7 +4592,8 @@ export class ViceCityGame {
           geometries: ri.memory.geometries,
           textures: ri.memory.textures,
           dpr: this.renderer.getPixelRatio(),
-          heavyFX: this.heavyFXEnabled
+          heavyFX: this.heavyFXEnabled,
+          assets: this.worldAssets?.status || null
         };
       }
       if (fps < 36) {
@@ -4965,6 +5023,7 @@ export class ViceCityGame {
         this.biomeFX.aurora.position.x = -100 + Math.sin(tSec * 0.25) * 40;
       }
       this.updatePoliceAndTraps(dt, tSec);
+      this.worldAssets?.update(dt, tSec);
       this.updateCrossGameSystems(dt, tSec);
       updateRainSystem(this.rainLines, dt, carPos, p.speed);
       this.updateRivals(dt);

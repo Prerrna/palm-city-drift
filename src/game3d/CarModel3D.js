@@ -4,10 +4,14 @@ import { ACCESSORY_OPTIONS, DEFAULT_CUSTOM } from '../data/catalog.js';
 
 const STYLE_TO_GLB = {
   cyber: './models/car_cyber.glb',
-  redwing: './models/car_redwing.glb'
+  redwing: './models/car_redwing.glb',
+  gt3r: './models/car_gt3r.glb',
+  '155ti': './models/car_155ti.glb',
+  gtam: './models/car_gtam.glb'
 };
 
-const CAR_GLB_URLS = Object.values(STYLE_TO_GLB);
+// Only preload the 2 starter cars before gameplayStart() so CrazyGames initial download stays < 20 MB!
+const CAR_GLB_URLS = ['./models/car_cyber.glb', './models/car_redwing.glb'];
 
 const glbCache = new Map();
 const glbWaiters = new Map();
@@ -394,10 +398,10 @@ export function buildCarModel3D(carDef, options = {}) {
   const tintOpt = findOpt(ACCESSORY_OPTIONS.tint, custom.tint);
   const flameOpt = findOpt(ACCESSORY_OPTIONS.flames, custom.flames);
 
-  const style = carDef.style === 'cyber' ? 'cyber' : 'redwing';
-  const len = style === 'cyber' ? 4.62 : 4.56;
+  const style = STYLE_TO_GLB[carDef.style] ? carDef.style : 'redwing';
+  const len = style === 'cyber' ? 4.62 : style === 'gt3r' ? 4.68 : style === '155ti' ? 4.44 : style === 'gtam' ? 4.64 : 4.56;
   const halfLen = len * 0.5;
-  const wid = style === 'cyber' ? 2.04 : 2.06;
+  const wid = style === '155ti' ? 1.82 : 2.04;
 
   const root = new THREE.Group();
   const bodyTilt = new THREE.Group();
@@ -485,16 +489,20 @@ export function buildCarModel3D(carDef, options = {}) {
   requestBlenderCarGLB(style, (template) => {
     const inst = template.clone(true);
     const isExactScan = style === 'redwing';
+    const isLiveryGLB = style === 'gt3r' || style === '155ti' || style === 'gtam';
 
     inst.traverse((node) => {
-      if (!isExactScan && node.name === 'SpoilerWing' && options.isPlayer && custom.spoiler === 'none') {
+      if (!isExactScan && !isLiveryGLB && node.name === 'SpoilerWing' && options.isPlayer && custom.spoiler === 'none') {
         node.visible = false;
       }
       if (node.isMesh && node.material) {
         const mats = Array.isArray(node.material) ? node.material.map((m) => m.clone()) : [node.material.clone()];
         mats.forEach((m) => {
           const mName = (m.name || '').replace(/\.\d+$/, '');
-          if (isExactScan) {
+          if (isLiveryGLB) {
+            m.envMapIntensity = 0.82;
+            m.side = THREE.DoubleSide;
+          } else if (isExactScan) {
             if (mName === 'paint_red') {
               if (carDef.id !== 'red-wing-rs' || (carDef.paintId && carDef.paintId !== 'factory')) {
                 m.color.setHex(carDef.primaryColor);
@@ -595,6 +603,27 @@ export function buildCarModel3D(carDef, options = {}) {
     mapWheel(['Wheel_FR', 'wheel_FR'], 'fr');
     mapWheel(['Wheel_RL', 'wheel_RL'], 'rl');
     mapWheel(['Wheel_RR', 'wheel_RR'], 'rr');
+
+    // Auto-ground & center newly imported race cars cleanly on Y=0
+    if (style === 'gt3r' || style === '155ti' || style === 'gtam') {
+      inst.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(inst);
+      const sz = new THREE.Vector3();
+      const ct = new THREE.Vector3();
+      b.getSize(sz);
+      b.getCenter(ct);
+      const span = Math.max(sz.x, sz.z, 0.01);
+      const sc = 4.65 / span;
+      inst.scale.multiplyScalar(sc);
+      if (sz.x > sz.z) inst.rotation.y = Math.PI / 2;
+      inst.updateMatrixWorld(true);
+      const b2 = new THREE.Box3().setFromObject(inst);
+      const c2 = new THREE.Vector3();
+      b2.getCenter(c2);
+      inst.position.x -= c2.x;
+      inst.position.z -= c2.z;
+      inst.position.y -= b2.min.y;
+    }
 
     bodyTilt.add(inst);
   });

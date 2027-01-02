@@ -1,11 +1,48 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+
+// Model: Ford Crown Victoria Police Interceptor 2005 — BlendSwap #89245 (CC-BY 3.0).
+// Optimized & re-finished with original Palm City PD glossy black-and-white PBR materials.
+const POLICE_GLB_URL = './models/police_cvpi.glb';
+let policeGlbCache = null;
+let policeGlbLoading = false;
+const policeGlbWaiters = [];
+const sharedPoliceLoader = new GLTFLoader();
+
+function loadPoliceCVPI(cb) {
+  if (policeGlbCache) {
+    cb(policeGlbCache);
+    return;
+  }
+  policeGlbWaiters.push(cb);
+  if (policeGlbLoading) return;
+  policeGlbLoading = true;
+  sharedPoliceLoader.load(
+    POLICE_GLB_URL,
+    (gltf) => {
+      policeGlbCache = gltf.scene;
+      policeGlbLoading = false;
+      while (policeGlbWaiters.length) {
+        const fn = policeGlbWaiters.shift();
+        try { fn(policeGlbCache); } catch { /* ignore */ }
+      }
+    },
+    undefined,
+    () => {
+      policeGlbLoading = false;
+      policeGlbWaiters.length = 0;
+    }
+  );
+}
 
 /**
- * Builds a menacing black-and-white 3D Police Interceptor with
+ * Builds a realistic 2005 Ford Crown Victoria Police Interceptor with
  * flashing red/blue rooftop lightbar casting real dynamic glare.
+ * Swaps in the real optimized Blender GLB as soon as it streams in.
  */
 export function buildPoliceCar() {
   const root = new THREE.Group();
+  const fallback = new THREE.Group();
 
   const blackMat = new THREE.MeshPhysicalMaterial({
     color: 0x0c1018,
@@ -28,7 +65,7 @@ export function buildPoliceCar() {
     clearcoat: 1.0
   });
 
-  // Sculpted beveled interceptor body (+Z forward)
+  // Fallback silhouette shown only while police_cvpi.glb streams in
   const beltShape = new THREE.Shape();
   beltShape.moveTo(-2.36, 0.32);
   beltShape.lineTo(-2.38, 0.86);
@@ -43,29 +80,19 @@ export function buildPoliceCar() {
     bevelEnabled: true,
     bevelThickness: 0.14,
     bevelSize: 0.07,
-    bevelSegments: 3
+    bevelSegments: 2
   });
   baseGeom.translate(0, 0, -0.91);
   baseGeom.rotateY(-Math.PI / 2);
   baseGeom.computeVertexNormals();
   const base = new THREE.Mesh(baseGeom, blackMat);
   base.castShadow = true;
-  root.add(base);
+  fallback.add(base);
 
-  // Crisp white cruiser door panel band
   const doors = new THREE.Mesh(new THREE.BoxGeometry(2.13, 0.56, 2.02), whiteMat);
   doors.position.set(0, 0.68, -0.06);
-  root.add(doors);
+  fallback.add(doors);
 
-  // Aggressive front push-bar bull bumper
-  const bar = new THREE.Mesh(
-    new THREE.BoxGeometry(1.48, 0.44, 0.24),
-    new THREE.MeshStandardMaterial({ color: 0x1e222b, metalness: 0.85, roughness: 0.3 })
-  );
-  bar.position.set(0, 0.54, 2.48);
-  root.add(bar);
-
-  // Sloped glass cabin + white roof
   const cabShape = new THREE.Shape();
   cabShape.moveTo(-1.55, 0.94);
   cabShape.lineTo(-0.98, 1.44);
@@ -77,65 +104,74 @@ export function buildPoliceCar() {
     bevelEnabled: true,
     bevelThickness: 0.08,
     bevelSize: 0.05,
-    bevelSegments: 3
+    bevelSegments: 2
   });
   cabGeom.translate(0, 0, -0.78);
   cabGeom.rotateY(-Math.PI / 2);
   cabGeom.computeVertexNormals();
-  const cabin = new THREE.Mesh(cabGeom, glassMat);
-  root.add(cabin);
+  fallback.add(new THREE.Mesh(cabGeom, glassMat));
 
   const roof = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.07, 1.18), whiteMat);
   roof.position.set(0, 1.5, -0.38);
-  root.add(roof);
+  fallback.add(roof);
 
-  // Rooftop lightbar mount
-  const barBase = new THREE.Mesh(
-    new THREE.BoxGeometry(1.36, 0.12, 0.34),
-    new THREE.MeshStandardMaterial({ color: 0x11151d })
-  );
-  barBase.position.set(0, 1.64, -0.05);
-  root.add(barBase);
-
-  const redMat = new THREE.MeshBasicMaterial({ color: 0xff1e3c });
-  const blueMat = new THREE.MeshBasicMaterial({ color: 0x1e8cff });
-  const redBulb = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.18, 0.32), redMat);
-  redBulb.position.set(-0.36, 1.68, -0.05);
-  const blueBulb = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.18, 0.32), blueMat);
-  blueBulb.position.set(0.36, 1.68, -0.05);
-  root.add(redBulb, blueBulb);
-
-  // Real alternating red & blue light casting glow on the street!
-  const redLight = new THREE.PointLight(0xff1e3c, 0, 22);
-  redLight.position.set(-0.8, 2.1, -0.05);
-  const blueLight = new THREE.PointLight(0x1e8cff, 0, 22);
-  blueLight.position.set(0.8, 2.1, -0.05);
-  root.add(redLight, blueLight);
-
-  // Wheels
   const wm = new THREE.MeshStandardMaterial({ color: 0x14171e, roughness: 0.9 });
   const wheels = [];
   for (const [wx, wz] of [[-1.06, 1.48], [1.06, 1.48], [-1.06, -1.48], [1.06, -1.48]]) {
     const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.28, 14), wm);
     wh.rotation.z = Math.PI / 2;
     wh.position.set(wx, 0.38, wz);
-    root.add(wh);
+    fallback.add(wh);
     wheels.push(wh);
   }
+  root.add(fallback);
 
-  // Headlights & Taillights
-  const hm = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const tm = new THREE.MeshBasicMaterial({ color: 0xff2244 });
-  for (const lx of [-0.68, 0.68]) {
-    const hMesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.15, 0.12), hm);
-    hMesh.position.set(lx, 0.68, 2.42);
-    root.add(hMesh);
-    const tMesh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.15, 0.12), tm);
-    tMesh.position.set(lx, 0.68, -2.42);
-    root.add(tMesh);
-  }
+  // Rooftop flashing red/blue lightbar + real alternating dynamic street glare
+  const redMat = new THREE.MeshBasicMaterial({ color: 0xff1e3c });
+  const blueMat = new THREE.MeshBasicMaterial({ color: 0x1e8cff });
+  const barBase = new THREE.Mesh(
+    new THREE.BoxGeometry(1.16, 0.07, 0.24),
+    new THREE.MeshStandardMaterial({ color: 0x11151d, metalness: 0.7, roughness: 0.3 })
+  );
+  barBase.position.set(0, 1.30, -0.10);
+  const redBulb = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.11, 0.22), redMat);
+  redBulb.position.set(-0.30, 1.34, -0.10);
+  const blueBulb = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.11, 0.22), blueMat);
+  blueBulb.position.set(0.30, 1.34, -0.10);
+  root.add(barBase, redBulb, blueBulb);
 
-  return { root, redBulb, blueBulb, redLight, blueLight, wheels };
+  const redLight = new THREE.PointLight(0xff1e3c, 0, 26);
+  redLight.position.set(-0.85, 1.85, -0.10);
+  const blueLight = new THREE.PointLight(0x1e8cff, 0, 26);
+  blueLight.position.set(0.85, 1.85, -0.10);
+  root.add(redLight, blueLight);
+
+  // Swap in real 2005 Ford Crown Victoria Police Interceptor GLB once loaded!
+  const carObj = { root, redBulb, blueBulb, redLight, blueLight, wheels, isGLB: false };
+  loadPoliceCVPI((src) => {
+    const clone = src.clone(true);
+    const glbWheels = [];
+    clone.traverse((child) => {
+      if (child.isMesh) {
+        child.castShadow = true;
+        child.receiveShadow = true;
+        if (child.material && child.material.isMeshStandardMaterial) {
+          child.material = child.material.clone();
+          child.material.envMapIntensity = 1.25;
+        }
+        if (/^Tire/i.test(child.name)) glbWheels.push(child);
+      }
+    });
+    // Ensure GLB rests squarely on Y=0 & faces +Z forward (glTF from Blender -Y nose)
+    clone.position.set(0, 0, 0);
+    clone.rotation.set(0, 0, 0);
+    fallback.visible = false;
+    root.add(clone);
+    if (glbWheels.length) carObj.wheels = glbWheels;
+    carObj.isGLB = true;
+  });
+
+  return carObj;
 }
 
 /**

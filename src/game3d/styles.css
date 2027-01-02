@@ -1273,7 +1273,7 @@ body {
 
 .vc-heat-bar {
   position: fixed;
-  top: 20px;
+  top: 108px;
   left: 50%;
   transform: translateX(-50%);
   background: rgba(14, 6, 18, 0.82);
