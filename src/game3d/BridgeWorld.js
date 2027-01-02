@@ -60,17 +60,24 @@ function makeNightWindowEmissiveTex() {
  * Builds a naturally proportioned articulated 3D human pedestrian (varied Mumbai outfits,
  * skin tones, hair caps, opposing arm/leg walking animation & smooth turning!).
  */
-function createRealisticPedestrian(idx) {
-  const skins = [0xc58d63, 0xa86f49, 0xd8a67e, 0x8f5b3a, 0xbc8258];
-  const shirts = [0xe8eef4, 0x2c6fa8, 0xd6534f, 0xe8b038, 0x3b8f68, 0x7056a8, 0xe07842];
-  const pants = [0x222c3c, 0x3c434d, 0x1e2530, 0x5c4b3a, 0x2b3d54];
-  const hairCols = [0x171412, 0x241c16, 0x101012, 0x362418];
+const _pedMatCache = { skins: [], shirts: [], pants: [], hair: [], shoe: null, shadow: null };
+function _initPedMats() {
+  if (_pedMatCache.shoe) return;
+  [0xc58d63, 0xa86f49, 0xd8a67e, 0x8f5b3a, 0xbc8258].forEach((c) => _pedMatCache.skins.push(new THREE.MeshStandardMaterial({ color: c, roughness: 0.72 })));
+  [0xe8eef4, 0x2c6fa8, 0xd6534f, 0xe8b038, 0x3b8f68, 0x7056a8, 0xe07842].forEach((c) => _pedMatCache.shirts.push(new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 })));
+  [0x222c3c, 0x3c434d, 0x1e2530, 0x5c4b3a, 0x2b3d54].forEach((c) => _pedMatCache.pants.push(new THREE.MeshStandardMaterial({ color: c, roughness: 0.88 })));
+  [0x171412, 0x241c16, 0x101012, 0x362418].forEach((c) => _pedMatCache.hair.push(new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 })));
+  _pedMatCache.shoe = new THREE.MeshStandardMaterial({ color: 0x181a1f, roughness: 0.75 });
+  _pedMatCache.shadow = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false });
+}
 
-  const skinMat = new THREE.MeshStandardMaterial({ color: skins[idx % skins.length], roughness: 0.72 });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: shirts[(idx * 3) % shirts.length], roughness: 0.85 });
-  const pantMat = new THREE.MeshStandardMaterial({ color: pants[(idx * 5) % pants.length], roughness: 0.88 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: hairCols[idx % hairCols.length], roughness: 0.9 });
-  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x181a1f, roughness: 0.75 });
+function createRealisticPedestrian(idx) {
+  _initPedMats();
+  const skinMat = _pedMatCache.skins[idx % _pedMatCache.skins.length];
+  const shirtMat = _pedMatCache.shirts[(idx * 3) % _pedMatCache.shirts.length];
+  const pantMat = _pedMatCache.pants[(idx * 5) % _pedMatCache.pants.length];
+  const hairMat = _pedMatCache.hair[idx % _pedMatCache.hair.length];
+  const shoeMat = _pedMatCache.shoe;
 
   const g = new THREE.Group();
   const body = new THREE.Group();
@@ -78,8 +85,8 @@ function createRealisticPedestrian(idx) {
 
   // Subtle grounded contact shadow
   const sh = new THREE.Mesh(
-    new THREE.CircleGeometry(0.42, 10),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false })
+    new THREE.CircleGeometry(0.42, 8),
+    _pedMatCache.shadow
   );
   sh.rotation.x = -Math.PI / 2;
   sh.position.y = 0.03;
@@ -422,7 +429,8 @@ export function buildBridgeWorld(scene, preset) {
       }
     `
   });
-  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(3800, 3800, 180, 180), bayWaterMat);
+  // Optimized 72×72 grid (10,368 tris vs 64,800 tris!) — identical wave shading via ocean_normal.jpg
+  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(3800, 3800, 72, 72), bayWaterMat);
   ocean.rotation.x = -Math.PI / 2;
   ocean.position.y = -0.35;
   group.add(ocean);

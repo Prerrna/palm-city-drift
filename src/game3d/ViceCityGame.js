@@ -3979,14 +3979,14 @@ export class ViceCityGame {
     // Update world shader time, swaying palms, NFS racing line & sun shadow center
     CityBuilder.update(this.world, tSec, carPos, dt, p.nextGate);
 
-    // Balanced exposure & bloom per time-of-day (deep navy night, crisp day, warm afternoon!)
+    // Balanced filmic exposure & bloom per time-of-day (signature golden-violet Dusk, crisp Day, rich Night!)
     const isNight = this.timeKey === 'night';
     const isDay = this.timeKey === 'day';
-    this.renderer.toneMappingExposure = isNight ? 1.02 : isDay ? 0.88 : 0.86;
+    this.renderer.toneMappingExposure = isNight ? 1.06 : isDay ? 0.90 : 0.94;
     if (this.postFX?.bloomPass) {
-      this.postFX.bloomPass.strength = isNight ? 0.14 : isDay ? 0.04 : 0.06;
-      this.postFX.bloomPass.radius = isNight ? 0.24 : 0.18;
-      this.postFX.bloomPass.threshold = isNight ? 1.15 : isDay ? 1.55 : 1.45;
+      this.postFX.bloomPass.strength = isNight ? 0.12 : isDay ? 0.03 : 0.08;
+      this.postFX.bloomPass.radius = isNight ? 0.22 : 0.20;
+      this.postFX.bloomPass.threshold = isNight ? 1.15 : isDay ? 1.60 : 1.38;
     }
     if (this.world?.bridge?.deckMat) {
       this.world.bridge.deckMat.roughness = this.rainEnabled ? 0.56 : (isNight ? 0.82 : 1.0);
@@ -4030,8 +4030,22 @@ export class ViceCityGame {
     this.fpsFrames++;
     if (this.fpsAccum >= 1.2) {
       const fps = this.fpsFrames / this.fpsAccum;
+      this.lastMeasuredFps = Math.round(fps);
       this.fpsAccum = 0;
       this.fpsFrames = 0;
+      const ri = this.renderer.info;
+      if (typeof window !== 'undefined') {
+        window.__palmPerf = {
+          fps: this.lastMeasuredFps,
+          frameMs: Number((1000 / Math.max(1, fps)).toFixed(1)),
+          calls: ri.render.calls,
+          triangles: ri.render.triangles,
+          geometries: ri.memory.geometries,
+          textures: ri.memory.textures,
+          dpr: this.renderer.getPixelRatio(),
+          heavyFX: this.heavyFXEnabled
+        };
+      }
       if (fps < 36) {
         this.lowFpsStreak++;
         this.highFpsStreak = 0;

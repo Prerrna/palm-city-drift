@@ -24,75 +24,75 @@ export const OCEAN_X = 240; // East of this is beach & ocean
 export const TIME_PRESETS = {
   sunset: {
     id: 'sunset',
-    label: 'MUMBAI AFTERNOON',
-    skyTop: 0x3b76b8,
-    skyMid: 0x8ea9c4,
-    skyHorizon: 0xebc9a0,
-    sunColor: 0xffe4b8,
-    sunDir: new THREE.Vector3(-0.74, 0.28, -0.52).normalize(),
-    fogColor: 0xc2b8a8,
-    fogDensity: 0.00072,
-    ambientColor: 0xd8cdb8,
-    ambientIntensity: 0.56,
-    hemiSky: 0x9ec4e8,
-    hemiGround: 0x3d4852,
-    hemiIntensity: 0.72,
-    dirColor: 0xffe0b0,
-    dirIntensity: 1.85,
-    lampGlow: 0.35,
-    windowGlow: 0.22,
-    waterColor: 0x0f4d66,
-    waterDeep: 0x0a253d,
-    roadRoughness: 0.88,
-    roadMetalness: 0.04
+    label: 'GOLDEN DUSK',
+    skyTop: 0x1b2f66,       // deep twilight sapphire-indigo zenith
+    skyMid: 0x76587e,       // natural dusty violet-mauve transition
+    skyHorizon: 0xf4a068,   // luminous warm golden-apricot coastal horizon
+    sunColor: 0xffcfa0,     // natural golden-hour sun disc & sheen
+    sunDir: new THREE.Vector3(-0.82, 0.16, -0.45).normalize(),
+    fogColor: 0x9e7d78,     // soft atmospheric rose-amber coastal mist
+    fogDensity: 0.00056,
+    ambientColor: 0xc29fa0,
+    ambientIntensity: 0.54,
+    hemiSky: 0x8f7ab0,
+    hemiGround: 0x3b3536,
+    hemiIntensity: 0.78,
+    dirColor: 0xffc88c,
+    dirIntensity: 2.05,
+    lampGlow: 0.76,         // streetlights gracefully coming alive at dusk!
+    windowGlow: 0.58,       // warm skyline windows beginning to glow!
+    waterColor: 0x1b4662,
+    waterDeep: 0x0b1d36,
+    roadRoughness: 0.78,
+    roadMetalness: 0.08
   },
   night: {
     id: 'night',
     label: 'NIGHT DRIVE',
-    skyTop: 0x01040c,
-    skyMid: 0x050e24,
-    skyHorizon: 0x0e2040,
-    sunColor: 0xbcd8ff,
+    skyTop: 0x030817,
+    skyMid: 0x091836,
+    skyHorizon: 0x1b3054,
+    sunColor: 0xc6ddff,
     sunDir: new THREE.Vector3(-0.55, 0.42, -0.48).normalize(),
-    fogColor: 0x061022,
-    fogDensity: 0.00085,
-    ambientColor: 0x1e3868,
-    ambientIntensity: 0.36,
-    hemiSky: 0x3b76cc,
+    fogColor: 0x081326,
+    fogDensity: 0.00068,
+    ambientColor: 0x244070,
+    ambientIntensity: 0.40,
+    hemiSky: 0x4278cc,
     hemiGround: 0x0c1424,
-    hemiIntensity: 0.62,
-    dirColor: 0x7cb0ff,
-    dirIntensity: 1.25,
-    lampGlow: 1.25,
-    windowGlow: 0.92,
-    waterColor: 0x061a36,
-    waterDeep: 0x020918,
-    roadRoughness: 0.72,
-    roadMetalness: 0.08
+    hemiIntensity: 0.68,
+    dirColor: 0x9cc0f2,
+    dirIntensity: 1.22,
+    lampGlow: 1.22,
+    windowGlow: 1.15,
+    waterColor: 0x071e3a,
+    waterDeep: 0x020a18,
+    roadRoughness: 0.68,
+    roadMetalness: 0.10
   },
   day: {
     id: 'day',
-    label: 'PALM DAY',
-    skyTop: 0x0d5ed6,
-    skyMid: 0x4caef5,
-    skyHorizon: 0xdff2ff,
-    sunColor: 0xfff8dc,
-    sunDir: new THREE.Vector3(0.42, 0.78, -0.35).normalize(),
-    fogColor: 0x8fd0f5,
-    fogDensity: 0.00072,
+    label: 'COASTAL DAY',
+    skyTop: 0x0f5cc4,
+    skyMid: 0x59a6e8,
+    skyHorizon: 0xd8effc,
+    sunColor: 0xfff6e2,
+    sunDir: new THREE.Vector3(0.45, 0.76, -0.35).normalize(),
+    fogColor: 0x9fd2f0,
+    fogDensity: 0.00050,
     ambientColor: 0xddeeff,
-    ambientIntensity: 0.62,
+    ambientIntensity: 0.60,
     hemiSky: 0x8ecaff,
     hemiGround: 0x4f4b44,
-    hemiIntensity: 0.78,
+    hemiIntensity: 0.80,
     dirColor: 0xfff4de,
-    dirIntensity: 1.85,
+    dirIntensity: 1.98,
     lampGlow: 0.04,
     windowGlow: 0.03,
-    waterColor: 0x0b739c,
-    waterDeep: 0x043456,
-    roadRoughness: 0.94,
-    roadMetalness: 0.02
+    waterColor: 0x0b6c94,
+    waterDeep: 0x052e4f,
+    roadRoughness: 0.90,
+    roadMetalness: 0.03
   }
 };
 
@@ -241,19 +241,20 @@ export class CityBuilder {
           vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.24, h));
           col = mix(col, topColor, smoothstep(0.22, 0.82, h));
 
-          // Soft atmospheric Mie scattering & crisp solar / FULL MOON disc!
+          // Soft atmospheric Mie scattering, golden-hour horizon rim & solar/moon disc!
           float sunDot = max(dot(dir, normalize(sunDir)), 0.0);
-          float halo = pow(sunDot, 10.0) * (isNight > 0.5 ? 0.34 : 0.42) + pow(sunDot, 64.0) * 0.32;
-          float disc = smoothstep(0.9968, 0.9988, sunDot) * (isNight > 0.5 ? 1.15 : 1.45);
-          col += sunColor * (halo + disc);
+          float halo = pow(sunDot, 8.0) * (isNight > 0.5 ? 0.34 : 0.52) + pow(sunDot, 48.0) * 0.38;
+          float disc = smoothstep(0.9968, 0.9988, sunDot) * (isNight > 0.5 ? 1.15 : 1.55);
+          float duskRim = (1.0 - smoothstep(0.0, 0.16, h)) * pow(sunDot, 2.5) * (isNight > 0.5 ? 0.08 : 0.34);
+          col += sunColor * (halo + disc + duskRim);
 
-          // Procedural drifting volumetric cloud deck above horizon
+          // Procedural drifting volumetric cloud deck lit warmly underneath at sunset
           if (dir.y > 0.04) {
             vec2 cuv = dir.xz / (dir.y + 0.18) * 1.45 + vec2(time * 0.008, time * 0.004);
             float cl = fbm(cuv);
-            float mask = smoothstep(0.46, 0.78, cl) * smoothstep(0.04, 0.22, dir.y) * (1.0 - smoothstep(0.7, 0.98, dir.y));
-            vec3 cloudCol = mix(midColor * 0.95, sunColor * 1.15, pow(sunDot, 2.0) * 0.72 + 0.25);
-            col = mix(col, cloudCol, mask * (isNight > 0.5 ? 0.28 : 0.62));
+            float mask = smoothstep(0.44, 0.76, cl) * smoothstep(0.04, 0.22, dir.y) * (1.0 - smoothstep(0.72, 0.98, dir.y));
+            vec3 cloudShade = mix(midColor * 0.88, sunColor * 1.18, pow(sunDot, 1.8) * 0.78 + 0.22);
+            col = mix(col, cloudShade, mask * (isNight > 0.5 ? 0.30 : 0.68));
           }
 
           // Subtle crisp starfield visible in Night mode

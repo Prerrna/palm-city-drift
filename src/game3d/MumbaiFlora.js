@@ -103,8 +103,8 @@ export function buildMumbaiFlora(parent) {
   trunkGeo.translate(0, 3.6, 0);
   const trunksInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeSpots.length);
 
-  // 3 overlapping irregular canopy puffs per tree -> organic lush wide rain-tree silhouette!
-  const puffGeo = new THREE.IcosahedronGeometry(1.0, 2);
+  // 3 overlapping irregular canopy puffs per tree (detail=1 cuts 88,800 tris while staying lush!)
+  const puffGeo = new THREE.IcosahedronGeometry(1.0, 1);
   const canopyInst = new THREE.InstancedMesh(puffGeo, canopyMat, treeSpots.length * 3);
   const swayAnchors = [];
   const dummy = new THREE.Object3D();
@@ -320,7 +320,8 @@ export function buildMumbaiFlora(parent) {
 
 export function updateMumbaiFlora(flora, timeSec) {
   if (!flora || !flora.grassInst) return;
-  // Subtle gentle coastal sea-breeze lean on the entire grass cluster (zero heavy per-tree matrix rebuild!)
-  flora.grassInst.rotation.z = Math.sin(timeSec * 1.15) * 0.012;
-  flora.canopyInst.position.x = Math.sin(timeSec * 0.72) * 0.22;
+  // Subtle gentle coastal sea-breeze sway on grass & tree canopies (zero heavy per-tree matrix rebuild!)
+  flora.grassInst.rotation.z = Math.sin(timeSec * 1.15) * 0.015;
+  flora.canopyInst.position.x = Math.sin(timeSec * 0.68) * 0.28;
+  flora.canopyInst.position.z = Math.cos(timeSec * 0.54) * 0.14;
 }
