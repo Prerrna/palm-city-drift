@@ -6288,3 +6288,429 @@ body.vc-is-touch .vc-mob-only {
     padding: 7px 9px;
   }
 }
+
+/* ── Music & Radio Settings Panel + Licensed Track Loader ── */
+.vc-music-settings-card {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: rgba(16, 19, 32, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 3px solid var(--pc-pink);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vc-ms-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vc-ms-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #fff;
+}
+
+.vc-ms-now {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--pc-pink);
+}
+
+.vc-ms-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vc-ms-toggle {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(226, 232, 240, 0.78);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.vc-ms-toggle.active {
+  background: linear-gradient(90deg, rgba(255, 46, 166, 0.85), rgba(155, 93, 229, 0.75));
+  border-color: rgba(255, 160, 220, 0.65);
+  color: #fff;
+}
+
+.vc-ms-vol {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--pc-muted);
+  flex: 1;
+  min-width: 160px;
+}
+
+.vc-ms-vol b {
+  min-width: 34px;
+  text-align: right;
+  color: #fff;
+  font-size: 11px;
+}
+
+.vc-ms-stations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vc-ms-note {
+  font-size: 11px;
+  color: rgba(203, 213, 225, 0.68);
+  line-height: 1.35;
+}
+
+.vc-radio-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.vc-radio-upload {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 5px;
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  background: rgba(56, 189, 248, 0.14);
+  color: #e0f2fe;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.vc-radio-upload:hover {
+  background: rgba(56, 189, 248, 0.28);
+  border-color: var(--pc-blue);
+}
+
+.vc-radio-clear {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 46, 166, 0.5);
+  background: rgba(255, 46, 166, 0.16);
+  color: #fbcfe8;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.vc-radio-clear.hidden {
+  display: none !important;
+}
+
+/* ── Premium Car Infotainment Radio UI (Indian Stations Only) ── */
+.vc-radio-art {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: inline-flex;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.vc-radio-art svg,
+.vc-info-art svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.vc-radio-minibar {
+  height: 2px;
+  margin-top: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.vc-radio-minifill {
+  height: 100%;
+  width: 0%;
+  background: var(--pc-pink);
+  transition: width 0.4s linear;
+}
+
+.vc-radio-seek-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--pc-muted);
+}
+
+.vc-radio-seek {
+  flex: 1;
+  accent-color: var(--pc-pink);
+  cursor: pointer;
+  height: 4px;
+}
+
+.vc-radio-ctrl-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.vc-radio-ctrl-row .vc-radio-slider {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+}
+
+.vc-radio-btn.active {
+  border-color: var(--pc-blue) !important;
+  color: var(--pc-blue) !important;
+  background: rgba(56, 189, 248, 0.16) !important;
+}
+
+.vc-radio-btn.fav-on {
+  color: var(--pc-pink) !important;
+  border-color: rgba(255, 46, 166, 0.6) !important;
+}
+
+/* Settings Infotainment Deck */
+.vc-info-deck {
+  padding: 14px !important;
+  gap: 10px !important;
+}
+
+.vc-info-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.vc-info-now {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.vc-info-art {
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.48);
+}
+
+.vc-info-meta {
+  min-width: 0;
+}
+
+.vc-info-eyebrow {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--pc-pink);
+}
+
+.vc-info-title {
+  font-size: 16px;
+  font-weight: 900;
+  color: #fff;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vc-info-artist {
+  font-size: 11px;
+  color: var(--pc-muted);
+}
+
+.vc-info-transport {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.vc-info-playbtn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 160, 220, 0.6);
+  background: linear-gradient(135deg, var(--pc-pink), var(--pc-purple));
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.vc-info-stations {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.vc-info-stbtn {
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #e2e8f0;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.vc-info-stbtn strong {
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.vc-info-stbtn span {
+  font-size: 11px;
+  color: var(--pc-muted);
+}
+
+.vc-info-stbtn.active {
+  border-color: var(--st-acc, var(--pc-pink));
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: 0 0 16px rgba(255, 46, 166, 0.18);
+}
+
+.vc-info-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.vc-info-tab {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--pc-muted);
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.vc-info-tab.active {
+  border-color: var(--pc-blue);
+  color: #fff;
+  background: rgba(56, 189, 248, 0.18);
+}
+
+.vc-info-list {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  max-height: 118px;
+  overflow-y: auto;
+}
+
+.vc-info-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.03);
+  color: #e2e8f0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vc-info-row.active {
+  border-color: var(--pc-pink);
+  background: rgba(255, 46, 166, 0.16);
+}
+
+.vc-info-row-play {
+  color: var(--pc-blue);
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.vc-info-row-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.vc-info-row-meta b {
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vc-info-row-meta small {
+  font-size: 11px;
+  color: var(--pc-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vc-info-row-fav.on {
+  color: var(--pc-pink);
+}
+
+.vc-info-empty {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  color: var(--pc-muted);
+  padding: 8px;
+}
+
+@media (max-width: 680px) {
+  .vc-info-stations,
+  .vc-info-list {
+    grid-template-columns: 1fr;
+  }
+}
