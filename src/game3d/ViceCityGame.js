@@ -22,9 +22,17 @@ import { CrazyGamesSDK } from './CrazyGamesSDK.js';
 import { getCarEnvMap } from './EnvMap.js';
 import { IntroCutscene } from './IntroCutscene.js';
 import {
+  CREWS,
+  CHAPTERS,
   MISSIONS,
+  WORLD_ACTIVITIES,
+  RACE_TYPE_LABELS,
+  SIDE_BET_OPTIONS,
   CHAMPIONSHIP_POINTS,
+  MISSION_STATES,
+  getCrewById,
   getMissionById,
+  getMissionState,
   loadMissionProgress,
   getPlayerLevelInfo,
   isMissionUnlocked,
@@ -325,10 +333,24 @@ export class ViceCityGame {
     this.playerName = CrazyGamesSDK.getItem('vice_driver_name') || `DRIVER ${Math.floor(10 + Math.random() * 89)}`;
     this.missionProgress = loadMissionProgress();
     this.activeMission = null;
+    this.missionTab = 'ch1';
+    this.briefingMission = null;
+    this.selectedSideBet = 0;
+    this.activeSideBet = 0;
     this.missionCollisions = 0;
     this.missionCollisionCooldown = 0;
     this.missionIntegrity = 100;
     this.missionTimerRemaining = 0;
+    this.missionPeakSpeed = 0;
+    this.missionSpeedSum = 0;
+    this.missionSpeedSamples = 0;
+    this.missionElimTimer = 0;
+    this.missionEliminated = false;
+    this.missionEscapeTimer = 0;
+    this.missionEscapeGoal = 45;
+    this.missionBustTimer = 0;
+    this.missionBusted = false;
+    this.missionEscaped = false;
     this.missionTokens = [];
     this.missionTokensCollected = 0;
     this.missionTraffic = [];
@@ -498,8 +520,9 @@ export class ViceCityGame {
     if (this.atmosphereFX?.group) this.atmosphereFX.group.visible = !this.isFullBridgeActive();
       if (this.checkpointBeacon) this.checkpointBeacon.visible = true;
 
-      // Boss "Pink Slip" 1v1 duel every 3 wins (if at least 1 car is unowned!)
-      if (this.isBossReady()) {
+      // Boss "Pink Slip" 1v1 duel every 3 wins (skipped when running a campaign mission!)
+      const isDuelMission = this.activeMission && (this.activeMission.type === 'rival' || this.activeMission.type === 'drag');
+      if (!this.activeMission && this.isBossReady()) {
         this.bossMode = true;
         this.bossCarIndex = CARS.findIndex((_, i) => !this.isCarOwned(i));
         this.bossDef = BOSS_DEFS[(Math.floor(this.raceWins / 3) - 1) % BOSS_DEFS.length];
@@ -538,27 +561,39 @@ export class ViceCityGame {
         this.bossCarIndex = -1;
         this.spawnRivals();
         this.setRivalsVisible(true);
+        const crew = this.activeMission?.crewId ? getCrewById(this.activeMission.crewId) : null;
+        const crewLeadName = this.activeMission?.rivalName || crew?.leader || null;
         const laneChoices = [-4.2, -2.1, 0, 2.1, 4.2];
         this.rivals.forEach((r, i) => {
           const slot = i + 1;
-          const rCol = slot % 2 === 0 ? -2.8 : 2.8;
-          const rRow = Math.floor(slot / 2) * 10;
+          const rCol = isDuelMission ? 2.8 : (slot % 2 === 0 ? -2.8 : 2.8);
+          const rRow = isDuelMission ? 0 : Math.floor(slot / 2) * 10;
           r.x = c.startX + rightX * rCol + backX * rRow;
           r.z = c.startZ + rightZ * rCol + backZ * rRow;
           r.y = this.isFullBridgeActive() ? sampleBridgeHeight(r.x, r.z).y : 0;
-          r.laneOff = laneChoices[i % laneChoices.length];
+          r.laneOff = isDuelMission ? 2.8 : laneChoices[i % laneChoices.length];
           r.yaw = c.startYaw;
           r.speed = 0;
           r.nextGate = 1;
           r.lap = 1;
           r.totalProgress = 0;
           r.finished = false;
-          r.isBoss = false;
-          r.label = RIVAL_DRIVER_NAMES[i % RIVAL_DRIVER_NAMES.length];
+          r.eliminated = false;
+          r.isBoss = Boolean(i === 0 && (this.activeMission?.isBoss || isDuelMission));
+          r.label = (i === 0 && crewLeadName) ? crewLeadName : RIVAL_DRIVER_NAMES[i % RIVAL_DRIVER_NAMES.length];
+          if (i === 0 && crew && r.model.root) {
+            r.maxSpeed = Math.max(46, Math.min(72, 42 + crew.aggression * 24));
+          }
+          if (isDuelMission && i > 0) {
+            r.model.root.visible = false;
+            r.finished = true;
+            r.eliminated = true;
+            r.totalProgress = -999;
+          }
           r.model.root.position.set(r.x, r.y, r.z);
           r.model.root.rotation.y = c.startYaw;
         });
-        this.prevRacePos = this.rivals.length + 1;
+        this.prevRacePos = isDuelMission ? 2 : this.rivals.length + 1;
       }
     } else if (this.mode === 'royale') {
       // PUBG × Burnout Battle Royale drop!
@@ -785,7 +820,7 @@ export class ViceCityGame {
   }
 
   triggerPursuit(heat = 1) {
-    if (this.mode === 'race') return;
+    if (this.mode === 'race' && this.activeMission?.type !== 'pursuit') return;
     if (this.heatLevel === 0) {
       SoundManager.playPursuitStart();
       this.showCallout('PURSUIT INITIATED! ESCAPE!', 1.8);
@@ -1323,19 +1358,30 @@ export class ViceCityGame {
     `;
     this.container.appendChild(this.resultsEl);
 
-    // 4c. Luxury Mission Select Modal (8 playable missions + Level/XP/Medals/Trophies!)
+    // 4c. PALM CITY: RISE OF THE STREETS — Campaign Hub (5 Chapters · 28 Missions · Crews · Activities · World Map)
     this.missionsEl = document.createElement('div');
     this.missionsEl.className = 'vc-missions-modal hidden';
     this.missionsEl.innerHTML = `
-      <div class="vc-missions-card">
+      <div class="vc-missions-card vc-campaign-card">
         <div class="vc-missions-head">
           <div>
-            <div class="vc-garage-eyebrow">OPEN-WORLD CAREER</div>
-            <div class="vc-missions-title">COASTAL MISSIONS</div>
+            <div class="vc-garage-eyebrow">OPEN-WORLD STREET CAMPAIGN</div>
+            <div class="vc-missions-title">PALM CITY: RISE OF THE STREETS</div>
           </div>
           <div class="vc-missions-stats" id="missions-profile-bar"></div>
           <button class="vc-help-close" id="btn-missions-close" title="Close">${ICON.close(15)}</button>
         </div>
+        <div class="vc-camp-tabs" id="camp-tabs">
+          <button class="vc-camp-tab active" data-ctab="ch1">CH 01</button>
+          <button class="vc-camp-tab" data-ctab="ch2">CH 02</button>
+          <button class="vc-camp-tab" data-ctab="ch3">CH 03</button>
+          <button class="vc-camp-tab" data-ctab="ch4">CH 04</button>
+          <button class="vc-camp-tab" data-ctab="ch5">CH 05</button>
+          <button class="vc-camp-tab is-accent" data-ctab="crews">CREWS</button>
+          <button class="vc-camp-tab is-accent" data-ctab="activities">ACTIVITIES</button>
+          <button class="vc-camp-tab is-accent" data-ctab="map">WORLD MAP</button>
+        </div>
+        <div class="vc-camp-banner hidden" id="camp-banner"></div>
         <div class="vc-missions-grid" id="missions-grid"></div>
       </div>
     `;
@@ -1344,6 +1390,20 @@ export class ViceCityGame {
       SoundManager.playClick();
       this.missionsEl.classList.add('hidden');
     };
+    this.missionsEl.querySelectorAll('[data-ctab]').forEach((btn) => {
+      btn.onclick = () => {
+        SoundManager.unlock();
+        SoundManager.playClick();
+        this.missionTab = btn.dataset.ctab;
+        this.renderMissionGrid();
+      };
+    });
+
+    // 4d. Pre-Race Cinematic Briefing & Side-Bet Modal
+    this.briefingEl = document.createElement('div');
+    this.briefingEl.className = 'vc-briefing-modal hidden';
+    this.briefingEl.innerHTML = `<div class="vc-briefing-card" id="briefing-card"></div>`;
+    this.container.appendChild(this.briefingEl);
 
     // 5. Settings & Controls Modal (with Handling Presets + SFX Toggle — zero radio/music!)
     this.helpEl = document.createElement('div');
@@ -1446,7 +1506,7 @@ export class ViceCityGame {
             return;
           }
           if (this.activeMission) {
-            this.startMission(this.activeMission.id);
+            this.startMission(this.activeMission.id, this.activeSideBet);
             return;
           }
           this.mode = 'race';
@@ -1457,14 +1517,19 @@ export class ViceCityGame {
     this.resultsEl.querySelector('#btn-res-next').onclick = () => {
       this.resultsEl.classList.add('hidden');
       if (this._nextMissionId) {
-        this.startMission(this._nextMissionId);
-      } else {
-        this.activeMission = null;
-        this.championshipState = null;
-        this.cleanupMissionProps();
-        this.returnToMenu();
-        this.openMissionSelect();
+        const nextM = getMissionById(this._nextMissionId);
+        if (nextM) {
+          this.openMissionBriefing(nextM);
+          return;
+        }
       }
+      this.activeMission = null;
+      this.activeSideBet = 0;
+      this.championshipState = null;
+      this.heatLevel = 0;
+      this.cleanupMissionProps();
+      this.returnToMenu();
+      this.openMissionSelect();
     };
     this.resultsEl.querySelector('#btn-res-menu').onclick = () => {
       this.resultsEl.classList.add('hidden');
@@ -1679,8 +1744,18 @@ export class ViceCityGame {
       if (this.phase === 'finished') this.startSession();
       else this.togglePause();
     };
-    this.pauseEl.querySelector('#btn-restart').onclick = () => this.startSession();
-    this.pauseEl.querySelector('#btn-menu').onclick = () => this.returnToMenu();
+    this.pauseEl.querySelector('#btn-restart').onclick = () => {
+      if (this.activeMission) this.startMission(this.activeMission.id, this.activeSideBet);
+      else this.startSession();
+    };
+    this.pauseEl.querySelector('#btn-menu').onclick = () => {
+      this.activeMission = null;
+      this.activeSideBet = 0;
+      this.championshipState = null;
+      this.heatLevel = 0;
+      this.cleanupMissionProps();
+      this.returnToMenu();
+    };
 
     // Paint swatches
     const swWrap = this.menuEl.querySelector('#menu-swatches');
@@ -2970,38 +3045,251 @@ export class ViceCityGame {
   renderMissionGrid() {
     const bar = this.missionsEl.querySelector('#missions-profile-bar');
     const grid = this.missionsEl.querySelector('#missions-grid');
+    const banner = this.missionsEl.querySelector('#camp-banner');
     if (!bar || !grid) return;
+
     const prog = this.missionProgress;
     const lvl = getPlayerLevelInfo(prog.xp);
+    const storyCleared = MISSIONS.filter((m) => prog.completed[m.id]?.medal && prog.completed[m.id].medal !== 'none').length;
     const goldCount = Object.values(prog.completed).filter((e) => e.medal === 'gold').length;
     bar.innerHTML = `
       <div class="vc-mp-chip"><strong>LV ${lvl.level}</strong><span>${lvl.xp} XP</span></div>
-      <div class="vc-mp-chip"><strong>${prog.totalCleared}/${MISSIONS.length}</strong><span>CLEARED</span></div>
+      <div class="vc-mp-chip"><strong>${storyCleared}/${MISSIONS.length}</strong><span>CLEARED</span></div>
       <div class="vc-mp-chip is-gold">${ICON.star(12)}<strong>${goldCount}</strong><span>GOLD</span></div>
+      <div class="vc-mp-chip is-cash"><strong>$${this.cash.toLocaleString()}</strong><span>CASH</span></div>
       ${prog.trophies > 0 ? `<div class="vc-mp-chip is-gold">${ICON.trophy(12)}<strong>${prog.trophies}</strong><span>TROPHY</span></div>` : ''}
     `;
 
-    grid.innerHTML = '';
+    this.missionsEl.querySelectorAll('[data-ctab]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.ctab === this.missionTab);
+    });
+
     const diffClass = (d) => d === 'EASY' ? 'easy' : d === 'MEDIUM' ? 'med' : d === 'HARD' ? 'hard' : 'vhard';
-    for (const m of MISSIONS) {
-      const unlocked = isMissionUnlocked(m, prog);
+    grid.className = 'vc-missions-grid';
+    grid.innerHTML = '';
+
+    // ── CREWS TAB ──
+    if (this.missionTab === 'crews') {
+      if (banner) {
+        banner.classList.remove('hidden');
+        banner.style.setProperty('--camp-accent', '#ff2ea6');
+        banner.innerHTML = `<div class="vc-cb-text"><b>RIVAL CREWS OF PALM CITY</b><span>Defeat all four crew leaders to earn their respect and unlock the Grand Championship.</span></div><span class="vc-cb-tag">${(prog.defeatedRivals || []).length}/${CREWS.length} RIVALS BEATEN</span>`;
+      }
+      grid.classList.add('is-crews');
+      for (const c of CREWS) {
+        const beaten = (prog.defeatedRivals || []).includes(c.leader);
+        const bossMission = MISSIONS.find((m) => m.rivalName === c.leader && m.isBoss) || MISSIONS.find((m) => m.crewId === c.id);
+        const unlocked = bossMission ? isMissionUnlocked(bossMission, prog) : false;
+        const card = document.createElement('div');
+        card.className = `vc-crew-card${beaten ? ' is-beaten' : ''}`;
+        card.style.setProperty('--crew-c', c.color);
+        card.innerHTML = `
+          <div class="vc-crew-top">
+            <div class="vc-crew-portrait">${c.portraitSvg}</div>
+            <div class="vc-crew-id">
+              <div class="vc-crew-emblem-row"><span class="vc-crew-emblem">${c.emblemSvg}</span><span class="vc-crew-name">${c.name}</span></div>
+              <div class="vc-crew-leader">${c.fullName}</div>
+              <div class="vc-crew-role">${c.title}</div>
+            </div>
+            ${beaten ? '<span class="vc-mcard-medal gold">BEATEN</span>' : `<span class="vc-mcard-diff ${diffClass(c.difficulty)}">${c.difficulty}</span>`}
+          </div>
+          <div class="vc-crew-bio">${c.bio}</div>
+          <div class="vc-crew-specs">
+            <span><b>STYLE:</b> ${c.style}</span>
+            <span><b>RIDE:</b> ${c.carPref}</span>
+          </div>
+          <div class="vc-crew-quote">"${c.taunt}"</div>
+          <div class="vc-mcard-foot">
+            <span class="vc-mcard-reward">${bossMission ? `BOSS: ${bossMission.title}` : c.name}</span>
+            ${bossMission && unlocked
+    ? `<button class="vc-mcard-btn" data-cid="${bossMission.id}">${beaten ? 'REMATCH' : 'CHALLENGE'}</button>`
+    : `<span class="vc-mcard-lock">${ICON.lock(11)}<span>${bossMission?.unlockLabel || 'LOCKED'}</span></span>`
+}
+          </div>
+        `;
+        card.querySelector('[data-cid]')?.addEventListener('click', () => {
+          SoundManager.unlock();
+          SoundManager.playClick();
+          this.openMissionBriefing(bossMission);
+        });
+        grid.appendChild(card);
+      }
+      return;
+    }
+
+    // ── ACTIVITIES TAB (6 Repeatable Open-World Challenges) ──
+    if (this.missionTab === 'activities') {
+      if (banner) {
+        banner.classList.remove('hidden');
+        banner.style.setProperty('--camp-accent', '#38bdf8');
+        banner.innerHTML = `<div class="vc-cb-text"><b>OPEN-WORLD ACTIVITIES</b><span>Repeatable Sea Link challenges — always unlocked for extra Cash, REP, and mastery.</span></div><span class="vc-cb-tag">${WORLD_ACTIVITIES.length} EVENTS</span>`;
+      }
+      for (const a of WORLD_ACTIVITIES) {
+        const rec = prog.completed[a.id];
+        const medal = rec?.medal && rec.medal !== 'none' ? rec.medal.toUpperCase() : '';
+        const card = document.createElement('div');
+        card.className = `vc-mcard${medal ? ` has-${rec.medal}` : ''}`;
+        card.style.setProperty('--crew-c', '#38bdf8');
+        card.innerHTML = `
+          <div class="vc-mcard-top">
+            <span class="vc-mcard-type">${RACE_TYPE_LABELS[a.type] || a.type.toUpperCase()}</span>
+            <span class="vc-mcard-diff ${diffClass(a.difficulty)}">${a.difficulty}</span>
+            ${medal ? `<span class="vc-mcard-medal ${rec.medal}">${medal}</span>` : ''}
+          </div>
+          <div class="vc-mcard-title">${a.title}</div>
+          <div class="vc-mcard-loc">${a.location} · ${(a.timeKey || 'day').toUpperCase()}</div>
+          <div class="vc-mcard-desc">${a.description}</div>
+          <div class="vc-mcard-foot">
+            <span class="vc-mcard-reward">+$${a.rewardCash.toLocaleString()} · +${a.rewardXp} XP</span>
+            <button class="vc-mcard-btn" data-aid="${a.id}">${medal ? 'REPLAY' : 'RUN'}</button>
+          </div>
+        `;
+        card.querySelector('[data-aid]')?.addEventListener('click', () => {
+          SoundManager.unlock();
+          SoundManager.playClick();
+          this.openMissionBriefing(a);
+        });
+        grid.appendChild(card);
+      }
+      return;
+    }
+
+    // ── WORLD MAP TAB (Interactive SVG Sea Link Map) ──
+    if (this.missionTab === 'map') {
+      if (banner) {
+        banner.classList.remove('hidden');
+        banner.style.setProperty('--camp-accent', '#f5b942');
+        banner.innerHTML = `<div class="vc-cb-text"><b>PALM CITY · BANDRA–WORLI SEA LINK MAP</b><span>Select any glowing event marker to open its briefing and launch straight onto the deck.</span></div><span class="vc-cb-tag">INTERACTIVE</span>`;
+      }
+      grid.classList.add('is-map');
+      const actCoords = [
+        [22, 72], [35, 76], [49, 76], [62, 74], [75, 70], [83, 56]
+      ];
+      const storyCoords = [
+        [18, 56], [26, 46], [34, 34], [43, 28], [52, 26],
+        [62, 26], [71, 30], [78, 38], [67, 46], [56, 52],
+        [44, 56], [31, 60]
+      ];
+      const mapPoints = [
+        ...WORLD_ACTIVITIES.map((a, i) => ({ item: a, x: actCoords[i]?.[0] || 50, y: actCoords[i]?.[1] || 72, color: '#38bdf8', kind: 'ACT' })),
+        ...MISSIONS.slice(0, 12).map((m, i) => ({
+          item: m,
+          x: storyCoords[i]?.[0] || 50,
+          y: storyCoords[i]?.[1] || 40,
+          color: getCrewById(m.crewId).color,
+          kind: `C${m.chapter}`
+        }))
+      ];
+      const pinsSvg = mapPoints.map((pt, idx) => {
+        const unlocked = pt.kind === 'ACT' || isMissionUnlocked(pt.item, prog);
+        const rec = prog.completed[pt.item.id];
+        const done = rec?.medal && rec.medal !== 'none';
+        return `
+          <g class="vc-map-pin ${unlocked ? '' : 'is-locked'} ${done ? 'is-done' : ''}" data-midx="${idx}" transform="translate(${pt.x * 8.4}, ${pt.y * 3.4})">
+            <circle r="${done ? 9 : 11}" fill="${pt.color}" fill-opacity="${unlocked ? '0.24' : '0.08'}"/>
+            <circle r="5.5" fill="${unlocked ? pt.color : '#64748b'}" stroke="#0b0d16" stroke-width="1.8"/>
+            <text y="-10" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="800">${pt.kind}</text>
+          </g>`;
+      }).join('');
+
+      grid.innerHTML = `
+        <div class="vc-map-wrap">
+          <svg class="vc-map-svg" viewBox="0 0 840 340" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="seaGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#0b172c"/>
+                <stop offset="55%" stop-color="#0f2544"/>
+                <stop offset="100%" stop-color="#171430"/>
+              </linearGradient>
+              <linearGradient id="bridgeLine" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#ff2ea6"/>
+                <stop offset="50%" stop-color="#38bdf8"/>
+                <stop offset="100%" stop-color="#f5b942"/>
+              </linearGradient>
+            </defs>
+            <rect width="840" height="340" fill="url(#seaGrad)" rx="12"/>
+            <!-- Coastal shoreline silhouettes -->
+            <path d="M0,0 L210,0 Q180,90 140,145 Q110,205 150,340 L0,340 Z" fill="#171b2e" stroke="rgba(255,255,255,0.12)" stroke-width="1.5"/>
+            <path d="M840,0 L690,0 Q660,110 705,190 Q730,260 660,340 L840,340 Z" fill="#171b2e" stroke="rgba(255,255,255,0.12)" stroke-width="1.5"/>
+            <!-- Distant Western Ghats ridges -->
+            <path d="M0,44 L80,26 L160,40 L185,0" fill="none" stroke="rgba(167,139,250,0.22)" stroke-width="1.5"/>
+            <path d="M680,280 L760,248 L840,268" fill="none" stroke="rgba(56,189,248,0.2)" stroke-width="1.5"/>
+            <!-- Sea Link highway span -->
+            <path d="M125,215 Q300,115 470,155 T710,130" fill="none" stroke="rgba(56,189,248,0.28)" stroke-width="14" stroke-linecap="round"/>
+            <path d="M125,215 Q300,115 470,155 T710,130" fill="none" stroke="url(#bridgeLine)" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="10 6"/>
+            <!-- Labels -->
+            <text x="64" y="196" fill="rgba(248,250,252,0.75)" font-size="11" font-weight="800" letter-spacing="1.5">WORLI</text>
+            <text x="720" y="128" fill="rgba(248,250,252,0.75)" font-size="11" font-weight="800" letter-spacing="1.5">BANDRA</text>
+            <text x="380" y="298" fill="rgba(125,211,252,0.55)" font-size="12" font-weight="700" letter-spacing="4">ARABIAN SEA</text>
+            ${pinsSvg}
+          </svg>
+          <div class="vc-map-info" id="map-info-bar">Hover or tap any marker on the Palm City Sea Link map to inspect &amp; launch events.</div>
+        </div>
+      `;
+      const infoBar = grid.querySelector('#map-info-bar');
+      grid.querySelectorAll('.vc-map-pin').forEach((g) => {
+        const pt = mapPoints[Number(g.dataset.midx)];
+        if (!pt) return;
+        const unlocked = pt.kind === 'ACT' || isMissionUnlocked(pt.item, prog);
+        g.onmouseenter = () => {
+          if (infoBar) {
+            infoBar.innerHTML = `<b style="color:${pt.color}">${pt.item.title}</b> · ${RACE_TYPE_LABELS[pt.item.type] || pt.item.type} · ${pt.item.location} · ${unlocked ? 'Click to brief &amp; launch' : (pt.item.unlockLabel || 'Locked')}`;
+          }
+        };
+        g.onclick = () => {
+          if (!unlocked) {
+            SoundManager.playBump(0.4);
+            if (infoBar) infoBar.innerHTML = `<b>${pt.item.title}</b> is locked — ${pt.item.unlockLabel || 'clear earlier events'}`;
+            return;
+          }
+          SoundManager.unlock();
+          SoundManager.playClick();
+          this.openMissionBriefing(pt.item);
+        };
+      });
+      return;
+    }
+
+    // ── CHAPTER 1..5 MISSIONS TAB ──
+    const chNum = Math.max(1, Math.min(5, Number(String(this.missionTab).replace('ch', '')) || 1));
+    const ch = CHAPTERS.find((c) => c.id === chNum) || CHAPTERS[0];
+    const chMissions = MISSIONS.filter((m) => m.chapter === chNum);
+    const chDone = chMissions.filter((m) => prog.completed[m.id]?.medal && prog.completed[m.id].medal !== 'none').length;
+    if (banner) {
+      banner.classList.remove('hidden');
+      banner.style.setProperty('--camp-accent', ch.accent);
+      banner.innerHTML = `
+        <div class="vc-cb-text">
+          <b>${ch.code} · ${ch.title}</b>
+          <span>${ch.subtitle}</span>
+        </div>
+        <span class="vc-cb-tag">${ch.timeTheme} · ${chDone}/${chMissions.length} CLEARED</span>
+      `;
+    }
+
+    for (const m of chMissions) {
+      const state = getMissionState(m, prog, this.activeMission?.id);
+      const unlocked = state !== MISSION_STATES.LOCKED;
       const rec = prog.completed[m.id];
       const medal = rec?.medal && rec.medal !== 'none' ? rec.medal.toUpperCase() : '';
+      const crew = getCrewById(m.crewId);
       const card = document.createElement('div');
-      card.className = `vc-mcard${unlocked ? '' : ' is-locked'}${medal ? ` has-${rec.medal}` : ''}`;
+      card.className = `vc-mcard${unlocked ? '' : ' is-locked'}${medal ? ` has-${rec.medal}` : ''}${m.isBoss ? ' is-boss' : ''}`;
+      card.style.setProperty('--crew-c', crew.color);
       card.innerHTML = `
         <div class="vc-mcard-top">
-          <span class="vc-mcard-num">0${m.num}</span>
+          <span class="vc-mcard-num">${String(m.num).padStart(2, '0')}</span>
+          <span class="vc-mcard-type">${RACE_TYPE_LABELS[m.type] || m.type.toUpperCase()}</span>
           <span class="vc-mcard-diff ${diffClass(m.difficulty)}">${m.difficulty}</span>
-          ${medal ? `<span class="vc-mcard-medal ${rec.medal}">${medal}</span>` : ''}
+          ${medal ? `<span class="vc-mcard-medal ${rec.medal}">${medal}</span>` : state === MISSION_STATES.FAILED ? '<span class="vc-mcard-medal fail">RETRY</span>' : ''}
         </div>
-        <div class="vc-mcard-title">${m.title}</div>
-        <div class="vc-mcard-loc">${m.location} · ${m.estimatedTime}</div>
+        <div class="vc-mcard-title">${m.title}${m.rivalName ? ` <em class="vc-rival-tag">vs ${m.rivalName}</em>` : ''}</div>
+        <div class="vc-mcard-loc">${m.location} · ${(m.timeKey || 'day').toUpperCase()}${m.rain ? ' · RAIN' : ''}</div>
         <div class="vc-mcard-desc">${m.description}</div>
         <div class="vc-mcard-foot">
           <span class="vc-mcard-reward">+$${m.rewardCash.toLocaleString()} · +${m.rewardXp} XP</span>
           ${unlocked
-    ? `<button class="vc-mcard-btn" data-mid="${m.id}">${medal ? 'REPLAY' : 'START'}</button>`
+    ? `<button class="vc-mcard-btn" data-mid="${m.id}">${medal ? 'REPLAY' : 'BRIEFING'}</button>`
     : `<span class="vc-mcard-lock">${ICON.lock(11)}<span>${m.unlockLabel}</span></span>`
 }
         </div>
@@ -3011,12 +3299,75 @@ export class ViceCityGame {
         btn.onclick = () => {
           SoundManager.unlock();
           SoundManager.playClick();
-          this.missionsEl.classList.add('hidden');
-          this.startMission(m.id);
+          this.openMissionBriefing(m);
         };
       }
       grid.appendChild(card);
     }
+  }
+
+  openMissionBriefing(mission) {
+    if (!mission || !this.briefingEl) return;
+    this.briefingMission = mission;
+    this.selectedSideBet = 0;
+    const crew = getCrewById(mission.crewId);
+    const card = this.briefingEl.querySelector('#briefing-card');
+    if (!card) return;
+    const canBet = mission.type !== 'explorer' && mission.type !== 'delivery';
+    const betBtns = canBet ? SIDE_BET_OPTIONS.map((amt) => {
+      const ok = this.cash >= amt;
+      return `<button type="button" class="vc-bet-btn${amt === 0 ? ' active' : ''}" data-bet="${amt}" ${ok ? '' : 'disabled'}>${amt === 0 ? 'NO BET' : `$${amt.toLocaleString()}`}</button>`;
+    }).join('') : '';
+
+    card.style.setProperty('--crew-c', crew.color);
+    card.innerHTML = `
+      <div class="vc-br-top">
+        <div class="vc-br-portrait">${crew.portraitSvg}</div>
+        <div class="vc-br-meta">
+          <div class="vc-br-eyebrow"><span class="vc-crew-emblem">${crew.emblemSvg}</span><span>${crew.name} · ${RACE_TYPE_LABELS[mission.type] || mission.type.toUpperCase()}</span></div>
+          <div class="vc-br-title">${mission.title}</div>
+          <div class="vc-br-sub">${mission.location} · ${(mission.timeKey || 'day').toUpperCase()}${mission.rain ? ' · RAIN' : ''} · ${mission.difficulty}</div>
+        </div>
+        <button class="vc-help-close" id="btn-br-close" title="Close">${ICON.close(15)}</button>
+      </div>
+      <div class="vc-br-dialogue">
+        <b>${crew.fullName}:</b> "${mission.dialogue || crew.taunt}"
+      </div>
+      <div class="vc-br-desc">${mission.description}</div>
+      <div class="vc-br-rewards">
+        <div><span>CASH</span><b class="is-green">+$${mission.rewardCash.toLocaleString()}</b></div>
+        <div><span>XP</span><b class="is-cyan">+${mission.rewardXp}</b></div>
+        ${mission.cleanBonus ? `<div><span>CLEAN</span><b class="is-gold">+$${mission.cleanBonus.toLocaleString()}</b></div>` : ''}
+        <div><span>YOUR CASH</span><b>$${this.cash.toLocaleString()}</b></div>
+      </div>
+      ${canBet ? `
+        <div class="vc-br-bets">
+          <span class="vc-br-bet-lbl">SIDE BET (WIN +100% / LOSE -100%)</span>
+          <div class="vc-br-bet-row">${betBtns}</div>
+        </div>` : ''}
+      <div class="vc-br-actions">
+        <button type="button" class="vc-dock-btn" id="btn-br-back">BACK</button>
+        <button type="button" class="vc-res-btn primary vc-br-launch" id="btn-br-launch">LAUNCH EVENT &rsaquo;</button>
+      </div>
+    `;
+    this.briefingEl.classList.remove('hidden');
+    card.querySelector('#btn-br-close').onclick = () => this.briefingEl.classList.add('hidden');
+    card.querySelector('#btn-br-back').onclick = () => this.briefingEl.classList.add('hidden');
+    card.querySelectorAll('[data-bet]').forEach((b) => {
+      b.onclick = () => {
+        SoundManager.playClick();
+        this.selectedSideBet = Number(b.dataset.bet) || 0;
+        card.querySelectorAll('[data-bet]').forEach((x) => x.classList.toggle('active', x === b));
+      };
+    });
+    card.querySelector('#btn-br-launch').onclick = () => {
+      SoundManager.unlock();
+      SoundManager.playClick();
+      const bet = Math.max(0, Math.min(5000, Math.min(this.cash, this.selectedSideBet)));
+      this.briefingEl.classList.add('hidden');
+      this.missionsEl.classList.add('hidden');
+      this.startMission(mission.id, bet);
+    };
   }
 
   cleanupMissionProps() {
@@ -3067,15 +3418,27 @@ export class ViceCityGame {
     }
   }
 
-  startMission(id) {
+  startMission(id, sideBet = 0) {
     const mission = getMissionById(id);
     if (!mission) return;
     this.activeMission = mission;
+    this.activeSideBet = Math.max(0, Math.min(5000, Math.min(this.cash, Math.floor(Number(sideBet) || 0))));
     this.missionCollisions = 0;
     this.missionCollisionCooldown = 0;
     this.missionIntegrity = 100;
     this.missionTimerRemaining = mission.timeLimitSec || 0;
+    this.missionPeakSpeed = 0;
+    this.missionSpeedSum = 0;
+    this.missionSpeedSamples = 0;
+    this.missionElimTimer = mission.elimIntervalSec || 22;
+    this.missionEliminated = false;
+    this.missionEscapeTimer = 0;
+    this.missionEscapeGoal = mission.escapeDurationSec || 45;
+    this.missionBustTimer = 0;
+    this.missionBusted = false;
+    this.missionEscaped = false;
     this.missionTokensCollected = 0;
+    this.heatLevel = 0;
     this._pendingChampNext = false;
     this._nextMissionId = null;
     this.mode = 'race';
@@ -3086,7 +3449,7 @@ export class ViceCityGame {
     }
     this.championshipState = null;
     this.raceTotalLaps = mission.laps || 1;
-    this.timeKey = mission.timeKey || 'day';
+    this.timeKey = mission.timeKey || 'sunset';
     CityBuilder.applyTimePreset(this.scene, this.world, this.timeKey);
     this.scene.environment = getCarEnvMap(this.renderer, this.timeKey);
     this.rainEnabled = Boolean(mission.rain);
@@ -3094,8 +3457,14 @@ export class ViceCityGame {
     this.startSession();
     this.setRivalsVisible(Boolean(mission.hasRivals));
     this.spawnMissionProps(mission);
+    if (mission.type === 'pursuit') {
+      this.heatLevel = mission.heatTarget || 2;
+      SoundManager.playPursuitStart();
+      this.showCallout(`HEAT ${this.heatLevel} · SURVIVE ${this.missionEscapeGoal}s!`, 2.4);
+    } else {
+      this.showCallout(`${mission.title.toUpperCase()}`, 2.0);
+    }
     this.updateMission(0);
-    this.showCallout(`${mission.title.toUpperCase()}`, 2.0);
   }
 
   startChampionshipRound() {
@@ -3174,6 +3543,87 @@ export class ViceCityGame {
           return;
         }
       }
+
+      // Track peak & rolling average speed for Speed Trap / Speed Zone events
+      const curKmh = Math.max(0, p.speed * 3.6);
+      if (this.phase === 'playing') {
+        if (curKmh > this.missionPeakSpeed) this.missionPeakSpeed = curKmh;
+        if (p.speed > 5) {
+          this.missionSpeedSum += curKmh;
+          this.missionSpeedSamples++;
+        }
+      }
+
+      if (m.type === 'speed_trap' && this.phase === 'playing' && p.totalProgress >= 0.55 && this.missionPeakSpeed > 0) {
+        this.endRaceWithResults(true, false);
+        return;
+      }
+      if (m.type === 'drag' && this.phase === 'playing' && p.totalProgress >= 0.48) {
+        this.endRaceWithResults(true, false);
+        return;
+      }
+      if (m.type === 'elimination' && this.phase === 'playing') {
+        this.missionElimTimer -= dt;
+        if (this.missionElimTimer <= 0) {
+          this.missionElimTimer = m.elimIntervalSec || 22;
+          const activeRivals = this.rivals.filter((r) => !r.eliminated && !r.finished);
+          if (activeRivals.length === 0) {
+            this.endRaceWithResults(true, false);
+            return;
+          }
+          const standing = [
+            { isMe: true, prog: p.totalProgress },
+            ...activeRivals.map((r) => ({ isMe: false, r, prog: r.totalProgress }))
+          ].sort((a, b) => a.prog - b.prog);
+          const drop = standing[0];
+          if (drop.isMe) {
+            this.missionEliminated = true;
+            this.showCallout('ELIMINATED!', 1.8);
+            this.endRaceWithResults(false, false);
+            return;
+          }
+          drop.r.eliminated = true;
+          drop.r.finished = true;
+          drop.r.totalProgress = -999;
+          drop.r.model.root.visible = false;
+          SoundManager.playBump(0.6);
+          this.showCallout(`ELIMINATED: ${drop.r.label || 'RIVAL'}`, 1.5);
+          if (activeRivals.length <= 1) {
+            this.endRaceWithResults(true, false);
+            return;
+          }
+        }
+      }
+      if (m.type === 'pursuit' && this.phase === 'playing') {
+        this.missionEscapeTimer += dt;
+        this.sirenTimer -= dt;
+        if (this.sirenTimer <= 0) {
+          this.sirenTimer = 0.48;
+          this.sirenHigh = !this.sirenHigh;
+          SoundManager.playSirenBlip(this.sirenHigh);
+        }
+        // Bust check: staying nearly stopped for 3.5s gets you busted!
+        if (curKmh < 12) {
+          this.missionBustTimer += dt;
+          if (this.missionBustTimer >= 3.5) {
+            this.missionBusted = true;
+            this.heatLevel = 0;
+            this.showCallout('BUSTED!', 2.2);
+            this.endRaceWithResults(false, false);
+            return;
+          }
+        } else {
+          this.missionBustTimer = Math.max(0, this.missionBustTimer - dt * 1.4);
+        }
+        if (this.missionEscapeTimer >= this.missionEscapeGoal) {
+          this.missionEscaped = true;
+          this.heatLevel = 0;
+          this.showCallout('PURSUIT ESCAPED!', 2.2);
+          this.endRaceWithResults(true, false);
+          return;
+        }
+      }
+
       if (m.type === 'precision' && this.missionCollisions > m.collisionLimit && this.phase === 'playing') {
         this.endRaceWithResults(false, false);
         return;
@@ -3190,9 +3640,28 @@ export class ViceCityGame {
       let pct = Math.min(100, (p.totalProgress / Math.max(1, this.raceTotalLaps)) * 100);
       let meta = `${Math.round(pct)}%`;
       const timerTxt = m.timeLimitSec > 0 ? ` · ${this.missionTimerRemaining.toFixed(1)}s` : '';
+      const avgKmh = this.missionSpeedSamples > 0 ? this.missionSpeedSum / this.missionSpeedSamples : 0;
       if (m.type === 'drift') {
         pct = Math.min(100, (this.driftScore / m.driftTarget) * 100);
         meta = `${Math.floor(this.driftScore)}/${m.driftTarget} PTS${timerTxt}`;
+      } else if (m.type === 'speed_trap') {
+        pct = Math.min(100, (this.missionPeakSpeed / (m.targetSpeedKmh || 210)) * 100);
+        meta = `PEAK ${Math.round(this.missionPeakSpeed)}/${m.targetSpeedKmh || 210} KM/H`;
+      } else if (m.type === 'speed_zone') {
+        pct = Math.min(100, (avgKmh / (m.targetAvgKmh || 160)) * 100);
+        meta = `AVG ${Math.round(avgKmh)}/${m.targetAvgKmh || 160} KM/H`;
+      } else if (m.type === 'pursuit') {
+        pct = Math.min(100, (this.missionEscapeTimer / Math.max(1, this.missionEscapeGoal)) * 100);
+        const left = Math.max(0, this.missionEscapeGoal - this.missionEscapeTimer);
+        meta = this.missionBustTimer > 0.3
+          ? `BUST RISK ${Math.round((this.missionBustTimer / 3.5) * 100)}%`
+          : `HEAT ${this.heatLevel} · ${left.toFixed(0)}s LEFT`;
+      } else if (m.type === 'elimination') {
+        const left = Math.max(0, this.missionElimTimer);
+        meta = `NEXT DROP ${left.toFixed(0)}s · ${Math.round(pct)}%`;
+      } else if (m.type === 'drag') {
+        pct = Math.min(100, (p.totalProgress / 0.48) * 100);
+        meta = `DRAG STRIP ${Math.round(pct)}%`;
       } else if (m.type === 'precision' || m.type === 'traffic') {
         meta = `HITS ${this.missionCollisions}/${m.collisionLimit}${timerTxt}`;
       } else if (m.type === 'delivery') {
@@ -3209,7 +3678,7 @@ export class ViceCityGame {
       if (tEl) tEl.textContent = m.title.toUpperCase();
       if (fEl) fEl.style.width = `${pct}%`;
       if (pEl) pEl.textContent = meta;
-      if (rEl) rEl.textContent = `+$${m.rewardCash.toLocaleString()}`;
+      if (rEl) rEl.textContent = `+$${m.rewardCash.toLocaleString()}${this.activeSideBet > 0 ? ` · BET $${this.activeSideBet}` : ''}`;
       return;
     }
 
@@ -3479,6 +3948,7 @@ export class ViceCityGame {
           this.championshipState = null;
         }
       } else {
+        const avgKmh = this.missionSpeedSamples > 0 ? this.missionSpeedSum / this.missionSpeedSamples : 0;
         const ev = evaluateMissionResult(m, {
           completedCourse,
           timedOut,
@@ -3487,23 +3957,40 @@ export class ViceCityGame {
           driftScore: this.driftScore,
           integrity: this.missionIntegrity,
           rank: myRank,
-          tokensCollected: this.missionTokensCollected
+          tokensCollected: this.missionTokensCollected,
+          peakSpeedKmh: this.missionPeakSpeed,
+          avgSpeedKmh: avgKmh,
+          eliminated: this.missionEliminated,
+          busted: this.missionBusted,
+          escaped: this.missionEscaped,
+          sideBet: this.activeSideBet
         });
-        const lv = recordMissionResult(this.missionProgress, m, ev, { elapsedSec, driftScore: this.driftScore });
+        const lv = recordMissionResult(this.missionProgress, m, ev, { elapsedSec, driftScore: this.driftScore, peakSpeedKmh: this.missionPeakSpeed });
         prize = ev.totalCash;
         repGain = ev.xpReward;
-        this.addReward(prize, repGain);
+        // Apply reward safely (never let cash drop below $0 on lost side-bet!)
+        const appliedCash = prize < 0 ? -Math.min(this.cash, Math.abs(prize)) : prize;
+        this.addReward(appliedCash, repGain);
         if (ev.passed && ev.medal === 'gold') CrazyGamesSDK.happytime();
-        if (eyebrowEl) eyebrowEl.textContent = `MISSION 0${m.num} · ${m.title.toUpperCase()}`;
+        const crew = getCrewById(m.crewId);
+        const betNote = ev.betDelta !== 0 ? ` · BET ${ev.betDelta > 0 ? '+' : '-'}$${Math.abs(ev.betDelta).toLocaleString()}` : '';
+        if (eyebrowEl) eyebrowEl.textContent = `${m.num ? `MISSION ${String(m.num).padStart(2, '0')} · ` : 'ACTIVITY · '}${m.title.toUpperCase()}`;
         if (medalEl) {
           medalEl.textContent = ev.passed ? `${ev.medal.toUpperCase()}${ev.cleanBonus > 0 ? ' · CLEAN' : ''}` : 'FAILED';
           medalEl.className = `vc-medal-pill ${ev.passed ? ev.medal : 'fail'}`;
         }
         this.resultsEl.querySelector('#res-title').textContent = ev.passed ? 'MISSION COMPLETE' : 'MISSION FAILED';
         this.resultsEl.querySelector('#res-sub').textContent = ev.passed
-          ? `${lv.leveledUp ? `LEVEL UP -> LV ${lv.newLevel} · ` : ''}${ev.cleanBonus > 0 ? `CLEAN BONUS +$${ev.cleanBonus.toLocaleString()}` : `${m.location}`}`
-          : ev.failReason;
-        if (s2Lbl) s2Lbl.textContent = m.type === 'delivery' ? 'INTEGRITY' : m.type === 'precision' || m.type === 'traffic' ? 'HITS' : m.type === 'explorer' ? 'TOKENS' : 'DRIFT';
+          ? `${lv.leveledUp ? `LEVEL UP -> LV ${lv.newLevel} · ` : ''}${crew.leader}: "${crew.victoryLine}"${betNote}`
+          : `${ev.failReason}${betNote}`;
+        if (s2Lbl) {
+          s2Lbl.textContent = m.type === 'delivery' ? 'INTEGRITY'
+            : m.type === 'precision' || m.type === 'traffic' ? 'HITS'
+              : m.type === 'explorer' ? 'TOKENS'
+                : m.type === 'speed_trap' ? 'PEAK KM/H'
+                  : m.type === 'speed_zone' ? 'AVG KM/H'
+                    : 'DRIFT';
+        }
         if (s4Lbl) s4Lbl.textContent = 'XP';
         if (againBtn) againBtn.textContent = 'RETRY';
         const curIdx = MISSIONS.findIndex((x) => x.id === m.id);
@@ -3512,8 +3999,9 @@ export class ViceCityGame {
           this._nextMissionId = nxt.id;
           if (nextBtn) nextBtn.textContent = 'NEXT MISSION';
         } else if (nextBtn) {
-          nextBtn.textContent = 'MISSIONS';
+          nextBtn.textContent = 'CAMPAIGN';
         }
+        this.heatLevel = 0;
         this.cleanupMissionProps();
       }
     } else {
@@ -3593,9 +4081,13 @@ export class ViceCityGame {
         ? `${this.missionCollisions}`
         : this.activeMission?.type === 'explorer'
           ? `${this.missionTokensCollected}/${this.activeMission.collectibleCount}`
-          : Math.floor(this.driftScore).toLocaleString();
+          : this.activeMission?.type === 'speed_trap'
+            ? `${Math.round(this.missionPeakSpeed)}`
+            : this.activeMission?.type === 'speed_zone'
+              ? `${Math.round(this.missionSpeedSamples > 0 ? this.missionSpeedSum / this.missionSpeedSamples : 0)}`
+              : Math.floor(this.driftScore).toLocaleString();
     this.resultsEl.querySelector('#res-drift').textContent = stat2;
-    this.resultsEl.querySelector('#res-cash').textContent = `+$${prize.toLocaleString()}`;
+    this.resultsEl.querySelector('#res-cash').textContent = prize >= 0 ? `+$${prize.toLocaleString()}` : `-$${Math.abs(prize).toLocaleString()}`;
     this.resultsEl.querySelector('#res-rep').textContent = `+${repGain.toLocaleString()}`;
     this.resultsEl.classList.remove('hidden');
   }
@@ -4649,11 +5141,22 @@ export class ViceCityGame {
     const heatBar = this.hudEl.querySelector('#hud-heat-bar');
     if (this.heatLevel > 0) {
       heatBar.classList.remove('hidden');
-      const escapeGoal = 9.0;
-      const pct = Math.min(100, (this.escapeTimer / escapeGoal) * 100);
-      this.hudEl.querySelector('#hud-heat-label').textContent =
-        pct > 2 ? `HEAT ${this.heatLevel} · EVADING` : `HEAT ${this.heatLevel} · PURSUIT`;
-      this.hudEl.querySelector('#hud-heat-fill').style.width = `${pct}%`;
+      if (this.activeMission?.type === 'pursuit') {
+        const goal = Math.max(1, this.missionEscapeGoal || 45);
+        const pct = Math.min(100, (this.missionEscapeTimer / goal) * 100);
+        const left = Math.max(0, goal - this.missionEscapeTimer).toFixed(0);
+        this.hudEl.querySelector('#hud-heat-label').textContent =
+          this.missionBustTimer > 0.3
+            ? `HEAT ${this.heatLevel} · BUSTING ${Math.round((this.missionBustTimer / 3.5) * 100)}%`
+            : `HEAT ${this.heatLevel} · SURVIVE ${left}s`;
+        this.hudEl.querySelector('#hud-heat-fill').style.width = `${pct}%`;
+      } else {
+        const escapeGoal = 9.0;
+        const pct = Math.min(100, (this.escapeTimer / escapeGoal) * 100);
+        this.hudEl.querySelector('#hud-heat-label').textContent =
+          pct > 2 ? `HEAT ${this.heatLevel} · EVADING` : `HEAT ${this.heatLevel} · PURSUIT`;
+        this.hudEl.querySelector('#hud-heat-fill').style.width = `${pct}%`;
+      }
     } else {
       heatBar.classList.add('hidden');
     }

@@ -6552,3 +6552,444 @@ body.vc-is-touch .vc-onboard {
     height: 84px !important;
   }
 }
+
+/* ══════════════════════════════════════════════════════════════════════
+   PALM CITY: RISE OF THE STREETS — Campaign Hub, Crews, World Map & Briefing
+   Obsidian Graphite · Hot Pink · Electric Blue · Championship Gold (>= 11px)
+   ══════════════════════════════════════════════════════════════════════ */
+.vc-campaign-card {
+  width: min(1040px, 100%) !important;
+  max-height: 92vh !important;
+  gap: 11px !important;
+  padding: 18px 20px !important;
+  background: linear-gradient(180deg, rgba(12, 14, 24, 0.97) 0%, rgba(7, 9, 16, 0.98) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 46, 166, 0.12) inset !important;
+}
+
+.vc-mp-chip.is-cash {
+  border-color: rgba(34, 197, 94, 0.42);
+  background: rgba(34, 197, 94, 0.1);
+}
+.vc-mp-chip.is-cash strong { color: #86efac; }
+
+.vc-camp-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.vc-camp-tab {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(226, 232, 240, 0.8);
+  font-family: var(--pc-sans, 'Inter', sans-serif);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.vc-camp-tab:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #fff;
+}
+
+.vc-camp-tab.active {
+  background: linear-gradient(90deg, rgba(255, 46, 166, 0.88) 0%, rgba(155, 93, 229, 0.58) 100%);
+  border-color: rgba(255, 102, 196, 0.72);
+  color: #fff;
+  box-shadow: 0 4px 16px rgba(255, 46, 166, 0.25);
+}
+
+.vc-camp-tab.is-accent.active {
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.85) 0%, rgba(99, 102, 241, 0.65) 100%);
+  border-color: rgba(125, 211, 252, 0.75);
+  box-shadow: 0 4px 16px rgba(56, 189, 248, 0.22);
+}
+
+.vc-camp-banner {
+  --camp-accent: #ff2ea6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.02) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-left: 3px solid var(--camp-accent);
+  flex-wrap: wrap;
+}
+
+.vc-cb-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.vc-cb-text b {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #f8fafc;
+}
+.vc-cb-text span {
+  font-size: 11px;
+  color: rgba(203, 213, 225, 0.78);
+}
+
+.vc-cb-tag {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--camp-accent);
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 10, 18, 0.65);
+}
+
+.vc-mcard {
+  border-left: 2px solid var(--crew-c, rgba(255, 255, 255, 0.2)) !important;
+}
+
+.vc-mcard.is-boss {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.06) 0%, rgba(239, 68, 68, 0.06) 100%) !important;
+  border-color: rgba(245, 185, 66, 0.35) !important;
+}
+
+.vc-mcard-type {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--crew-c, #7dd3fc);
+}
+
+.vc-mcard-medal.fail {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+}
+
+.vc-rival-tag {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--crew-c, #ff66c4);
+  margin-left: 4px;
+}
+
+/* ── Rival Crews Grid ── */
+.vc-missions-grid.is-crews {
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)) !important;
+}
+
+.vc-crew-card {
+  --crew-c: #ff2ea6;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 10px;
+  background: linear-gradient(165deg, rgba(20, 23, 36, 0.92) 0%, rgba(10, 12, 20, 0.95) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-top: 3px solid var(--crew-c);
+}
+
+.vc-crew-card.is-beaten {
+  border-color: rgba(245, 185, 66, 0.5);
+}
+
+.vc-crew-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vc-crew-portrait {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--crew-c);
+  flex-shrink: 0;
+}
+.vc-crew-portrait svg { width: 100%; height: 100%; display: block; }
+
+.vc-crew-id { flex: 1; min-width: 0; }
+
+.vc-crew-emblem-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vc-crew-emblem {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.vc-crew-emblem svg { width: 100%; height: 100%; }
+
+.vc-crew-name {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  color: var(--crew-c);
+}
+
+.vc-crew-leader {
+  font-size: 15px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.vc-crew-role {
+  font-size: 11px;
+  color: rgba(203, 213, 225, 0.72);
+}
+
+.vc-crew-bio {
+  font-size: 11px;
+  line-height: 1.45;
+  color: rgba(226, 232, 240, 0.85);
+}
+
+.vc-crew-specs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: rgba(203, 213, 225, 0.78);
+}
+.vc-crew-specs b { color: #f8fafc; }
+
+.vc-crew-quote {
+  font-size: 11px;
+  font-style: italic;
+  color: rgba(248, 250, 252, 0.82);
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border-left: 2px solid var(--crew-c);
+}
+
+/* ── Interactive World Map ── */
+.vc-missions-grid.is-map {
+  display: block !important;
+}
+
+.vc-map-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vc-map-svg {
+  width: 100%;
+  height: auto;
+  max-height: 52vh;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0b172c;
+}
+
+.vc-map-pin {
+  cursor: pointer;
+  transition: transform 0.14s ease;
+}
+.vc-map-pin:hover circle:nth-child(2) {
+  r: 7;
+}
+.vc-map-pin.is-locked {
+  opacity: 0.45;
+}
+
+.vc-map-info {
+  padding: 8px 12px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 12px;
+  color: rgba(226, 232, 240, 0.9);
+}
+
+/* ── Pre-Race Cinematic Briefing & Side-Bet Modal ── */
+.vc-briefing-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 56;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  background: rgba(4, 6, 12, 0.84);
+  backdrop-filter: blur(14px);
+  pointer-events: auto;
+}
+
+.vc-briefing-card {
+  --crew-c: #ff2ea6;
+  width: min(560px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 20px 22px;
+  border-radius: 12px;
+  background: linear-gradient(170deg, rgba(16, 19, 32, 0.98) 0%, rgba(8, 10, 18, 0.98) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: 3px solid var(--crew-c);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.78);
+}
+
+.vc-br-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.vc-br-portrait {
+  width: 64px;
+  height: 64px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1.5px solid var(--crew-c);
+  flex-shrink: 0;
+}
+.vc-br-portrait svg { width: 100%; height: 100%; display: block; }
+
+.vc-br-meta { flex: 1; min-width: 0; }
+.vc-br-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  color: var(--crew-c);
+}
+.vc-br-title {
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  color: #f8fafc;
+  margin-top: 2px;
+}
+.vc-br-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(203, 213, 225, 0.75);
+  margin-top: 2px;
+}
+
+.vc-br-dialogue {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #f1f5f9;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
+  border-left: 3px solid var(--crew-c);
+}
+
+.vc-br-desc {
+  font-size: 12px;
+  line-height: 1.48;
+  color: rgba(203, 213, 225, 0.85);
+}
+
+.vc-br-rewards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 8px;
+}
+.vc-br-rewards > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+.vc-br-rewards span {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgba(203, 213, 225, 0.65);
+}
+.vc-br-rewards b {
+  font-size: 14px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+.vc-br-rewards b.is-green { color: #86efac; }
+.vc-br-rewards b.is-cyan { color: #7dd3fc; }
+.vc-br-rewards b.is-gold { color: #fde68a; }
+
+.vc-br-bets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.vc-br-bet-lbl {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  color: rgba(203, 213, 225, 0.72);
+}
+.vc-br-bet-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.vc-bet-btn {
+  height: 34px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.vc-bet-btn.active {
+  border-color: rgba(245, 185, 66, 0.8);
+  background: rgba(245, 185, 66, 0.2);
+  color: #fde68a;
+}
+.vc-bet-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.vc-br-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 4px;
+}
+.vc-br-launch {
+  flex: 1;
+  background: linear-gradient(90deg, #ff2ea6 0%, #a855f7 100%) !important;
+  border-color: rgba(255, 102, 196, 0.8) !important;
+  color: #fff !important;
+  font-weight: 900 !important;
+}
+
+@media (max-width: 640px) {
+  .vc-campaign-card {
+    padding: 13px 12px !important;
+    max-height: 94dvh !important;
+  }
+  .vc-missions-title { font-size: 16px !important; }
+  .vc-camp-tab { height: 28px; padding: 0 9px; }
+  .vc-br-bet-row { grid-template-columns: repeat(2, 1fr); }
+}
